@@ -1,0 +1,27 @@
+[versions]
+compileSdk = "37"
+minSdk = "29"
+targetSdk = "37"
+
+agp = "9.5.3"
+kotlin = "2.4.21"
+composeBom = "2026.09.00" # Newest that compiles with SDK 37.0; later ones need 37.1.
+activity = "1.13.1"
+espresso = "3.7.0" # Compose brings an older one that fails on SDK 36 and later.
+junit = "4.13.2"
+robolectric = "4.18.1"
+
+[libraries]
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+androidx-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "espresso" }
+junit = { module = "junit:junit", version.ref = "junit" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

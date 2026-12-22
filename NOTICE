@@ -1,0 +1,15 @@
+Hitokoma
+Copyright 2026 Andrew (AnDr3w7911)
+
+This product's panel detection is based on the approach used in Komelia
+(https://github.com/Snd-R/Komelia), by Snd-R, licensed under the Apache License 2.0.
+
+The app downloads these models. They are not part of this repository.
+
+- rf-detr-nano, the panel model, by Snd-R
+  https://github.com/Snd-R/komelia-onnxruntime, Apache License 2.0
+  It uses the RF-DETR architecture by Roboflow
+  https://github.com/roboflow/rf-detr, Apache License 2.0
+
+- detector-v4-s_int8, the speech balloon model, by ogkalu
+  https://huggingface.co/ogkalu/comic-text-and-bubble-detector, Apache License 2.0

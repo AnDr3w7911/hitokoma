@@ -1,0 +1,77 @@
+# Hitokoma
+
+An Android comic reader for your own [Komga](https://komga.org) server that reads comics panel by panel. The name is
+Japanese for "one panel" (ひとコマ).
+
+A comic page is hard to read on a phone: fit the page to the screen and the lettering is tiny, zoom in and you spend your
+time dragging. Hitokoma finds the panels and speech balloons on each page, then moves from one to the next as you tap.
+Detection runs on the phone, so no page is sent to a cloud service.
+
+**Status: just started.** The app opens to an empty screen. Next is connecting to a Komga server.
+
+## What it will do
+
+- Browse the libraries, series and books on one Komga server
+- Guided view: step through a page panel by panel, zooming in on balloons when the text is too small
+- Bubble zoom: keep the whole page on screen and tap a balloon to enlarge it
+- Normal paged and webtoon reading
+- Sync reading progress with Komga, and download books to read offline
+
+It's built for phones running Android 10 or later.
+
+## Screenshots
+
+None yet. They'll go in [docs/screenshots](docs/screenshots) once there is a reader to show.
+
+## How detection works
+
+This is the design, tested in a separate prototype. The code isn't in this repo yet.
+
+1. **Find the panels.** The page is turned to grayscale, shrunk to 384×384 and run through rf-detr-nano, a small object
+   detection model trained to find comic panels.
+2. **Find the balloons.** A second model, ogkalu's detector-v4-s_int8, looks for speech balloons and lettering at 640 px.
+3. **Put them in order.** Panels are sorted into rows, then left to right, or right to left for manga.
+4. **Check the result.** If a balloon lies outside every panel, a panel was probably missed, so the reader shows the whole
+   page. It does the same when a model fails or isn't confident.
+
+Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). Detection happens in the background, once per page,
+and the results are saved so turning a page never waits for a model.
+
+In the prototype, tested on 50 pages from 23 books:
+
+| Measure | Result |
+| --- | --- |
+| Panels found | 88% |
+| Pages with every panel right | 36 of 50 |
+| Typical time per page on a Galaxy S24 Ultra, including decoding | 454 ms |
+
+Manga, borderless or overlapping panels, and dark pages with black gutters are the weak spots.
+
+## Building
+
+You need JDK 21 and Android SDK 37.0. Open the folder in Android Studio, or run:
+
+```
+./gradlew assembleDebug testDebugUnitTest :app:lintDebug
+```
+
+CI runs the same command on every push.
+
+| Module | Holds |
+| --- | --- |
+| `:app` | Screens and navigation |
+| `:data:komga` | Komga API client |
+| `:data:local` | Database, downloads and saved detection results |
+| `:reader` | Page renderer, guided view and bubble zoom |
+| `:detection` | Running the models and turning their output into panels and balloons |
+
+## Credits
+
+- [Komelia](https://github.com/Snd-R/Komelia) by Snd-R: the panel model and the approach to panel detection
+- [ogkalu](https://huggingface.co/ogkalu/comic-text-and-bubble-detector): the speech balloon model
+- [RF-DETR](https://github.com/roboflow/rf-detr) by Roboflow: the architecture behind the panel model
+- [Komga](https://github.com/gotson/komga) by gotson: the server. Hitokoma is a separate project, not affiliated with it
+
+## License
+
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for the models and the work this builds on.

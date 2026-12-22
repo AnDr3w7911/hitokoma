@@ -1,0 +1,35 @@
+# Comics are copyrighted: no loose page images, except app resources and the README's screenshots
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.gif
+*.avif
+!**/src/main/res/**/*.png
+!**/src/main/res/**/*.webp
+!docs/screenshots/*.png
+
+# Comic books
+*.cbz
+*.cbr
+*.cb7
+*.cbt
+*.pdf
+*.epub
+
+# Models are downloaded, never committed
+*.onnx
+
+# Build output
+.gradle/
+.kotlin/
+build/
+*.apk
+*.aab
+
+# Local setup
+.idea/
+*.iml
+local.properties
+*.jks
+*.keystore

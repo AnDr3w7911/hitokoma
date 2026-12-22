@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A comic page of three panels, with one picked out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M35,33 H73 V51 H35 Z"
+        android:strokeWidth="3"
+        android:strokeColor="#F4F1FA" />
+    <path
+        android:pathData="M35,57 H50 V75 H35 Z"
+        android:strokeWidth="3"
+        android:strokeColor="#F4F1FA" />
+    <path
+        android:fillColor="#FFC93C"
+        android:pathData="M54.5,55.5 H74.5 V76.5 H54.5 Z" />
+</vector>
