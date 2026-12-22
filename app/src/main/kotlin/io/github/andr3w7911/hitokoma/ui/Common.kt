@@ -54,13 +54,14 @@ fun errorText(error: KomgaException): String = when (error) {
 private fun Throwable.isAboutCertificate() =
     generateSequence(this) { it.cause }.take(10).any { it is CertificateException || it is SSLPeerUnverifiedException }
 
-/** Asks for the local network permission. [onAllowed] is called when the user allows it, or already had. */
+/**
+ * Asks for the local network permission, then calls [onAnswer]. Trying again makes sense whatever the answer: by now a VPN
+ * or another network may reach the server without the permission.
+ */
 @Composable
-fun rememberLocalNetworkRequest(onAllowed: () -> Unit): () -> Unit {
-    val latest by rememberUpdatedState(onAllowed)
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) latest()
-    }
+fun rememberLocalNetworkRequest(onAnswer: () -> Unit): () -> Unit {
+    val latest by rememberUpdatedState(onAnswer)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { latest() }
     return { launcher.launch(LOCAL_NETWORK_PERMISSION) }
 }
 
@@ -89,7 +90,7 @@ fun CenteredProgress(modifier: Modifier = Modifier) {
 @Composable
 fun CenteredError(error: KomgaException, modifier: Modifier = Modifier, onRetry: () -> Unit) {
     if (error is KomgaException.LocalNetworkBlocked) {
-        val ask = rememberLocalNetworkRequest(onAllowed = onRetry)
+        val ask = rememberLocalNetworkRequest(onAnswer = onRetry)
         CenteredMessage(errorText(error), modifier, stringResource(R.string.allow_access), onRetry = ask)
     } else {
         CenteredMessage(errorText(error), modifier, onRetry = onRetry)

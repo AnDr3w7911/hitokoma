@@ -37,15 +37,28 @@ class LocalNetworkInterceptor(
     private val lookUp: (host: String) -> List<InetAddress> = { InetAddress.getAllByName(it).asList() },
     private val ownNetworks: () -> List<NetworkPrefix> = ::connectedNetworks,
 ) : Interceptor {
+    /** Has to be added as a network interceptor. Those only run once there's a connection. */
+    val noteConnection = Interceptor { chain ->
+        chain.request().tag(Attempt::class.java)?.connected = true
+        chain.proceed(chain.request())
+    }
+
+    private class Attempt {
+        @Volatile
+        var connected = false
+    }
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val host = chain.request().url.host
         if (isAllowed() || !isLocal(host)) return chain.proceed(chain.request())
+        val attempt = Attempt()
+        val request = chain.request().newBuilder().tag(Attempt::class.java, attempt).build()
         return try {
-            chain.withConnectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS).proceed(chain.request())
+            chain.withConnectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS).proceed(request)
         } catch (e: SSLException) {
             throw e // Something answered, so it isn't blocked.
         } catch (e: IOException) {
-            throw if (e.isRefusal()) e else LocalNetworkException(e)
+            throw if (attempt.connected || e.isRefusal()) e else LocalNetworkException(e)
         }
     }
 

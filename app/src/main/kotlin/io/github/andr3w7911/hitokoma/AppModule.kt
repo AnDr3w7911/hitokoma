@@ -31,7 +31,11 @@ val appModule = module {
     }
     single<HttpClientEngine> {
         val context = androidContext()
-        OkHttp.create { addInterceptor(LocalNetworkInterceptor(isAllowed = context::mayUseLocalNetwork)) }
+        val localNetwork = LocalNetworkInterceptor(isAllowed = context::mayUseLocalNetwork)
+        OkHttp.create {
+            addInterceptor(localNetwork)
+            addNetworkInterceptor(localNetwork.noteConnection)
+        }
     }
     single {
         val store = get<ServerStore>()

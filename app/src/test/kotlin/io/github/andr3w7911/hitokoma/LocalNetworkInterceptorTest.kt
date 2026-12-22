@@ -9,8 +9,10 @@ import org.junit.Test
 import java.io.IOException
 import java.net.ConnectException
 import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 
 class LocalNetworkInterceptorTest {
@@ -70,6 +72,20 @@ class LocalNetworkInterceptorTest {
         failure = ConnectException("Failed to connect to /192.168.1.20:25600")
             .apply { initCause(ConnectException("isConnected failed: ECONNREFUSED (Connection refused)")) }
         assertEquals(ConnectException::class.java, failureFrom("192.168.1.20").javaClass)
+    }
+
+    @Test fun `isn't blocked when the server connects but doesn't answer`() {
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+            val localNetwork = LocalNetworkInterceptor({ false }, lookUp = { listOf(InetAddress.getByName("192.168.1.20")) })
+            val client = OkHttpClient.Builder()
+                .addInterceptor(localNetwork)
+                .addNetworkInterceptor(localNetwork.noteConnection)
+                .readTimeout(200, TimeUnit.MILLISECONDS)
+                .build()
+            val request = Request.Builder().url("http://127.0.0.1:${server.localPort}/").build()
+            val seen = assertThrows(IOException::class.java) { client.newCall(request).execute() }
+            assertEquals(SocketTimeoutException::class.java, seen.javaClass)
+        }
     }
 
     @Test fun `leaves everything alone once allowed`() {

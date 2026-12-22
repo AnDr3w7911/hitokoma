@@ -70,7 +70,7 @@ fun ConnectScreen(model: ConnectViewModel = koinViewModel()) {
             )
             model.error?.let { Text(connectErrorText(it), color = MaterialTheme.colorScheme.error) }
             val blocked = (model.error as? ConnectError.Komga)?.error is KomgaException.LocalNetworkBlocked
-            val ask = rememberLocalNetworkRequest(onAllowed = model::connect)
+            val ask = rememberLocalNetworkRequest(onAnswer = model::connect)
             Button(if (blocked) ask else model::connect, enabled = !model.connecting) {
                 if (model.connecting) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
