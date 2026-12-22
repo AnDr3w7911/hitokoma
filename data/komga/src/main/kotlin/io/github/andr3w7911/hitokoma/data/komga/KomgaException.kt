@@ -13,6 +13,9 @@ sealed class KomgaException(message: String, cause: Throwable? = null) : Excepti
     /** The server doesn't accept the API key. */
     class KeyRejected : KomgaException("The server rejected the API key")
 
+    /** The server doesn't accept the email or password. */
+    class LoginRejected : KomgaException("The server rejected the email or password")
+
     /** The key works, but its user isn't allowed to do this. */
     class NotAllowed : KomgaException("The user isn't allowed to do this")
 

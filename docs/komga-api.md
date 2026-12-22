@@ -10,7 +10,9 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 
 | For | Request |
 | --- | --- |
-| Checking the address and key | `GET /api/v2/users/me` |
+| Making an API key when signing in | `POST /api/v2/users/me/api-keys` |
+| Removing that key when signing out | `DELETE /api/v2/users/me/api-keys/{id}` |
+| Checking an address and a pasted key | `GET /api/v2/users/me` |
 | Libraries | `GET /api/v1/libraries` |
 | Series in a library | `POST /api/v1/series/list` |
 | Books in a series | `POST /api/v1/books/list` |
@@ -18,8 +20,23 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | A page image | `GET /api/v1/books/{id}/pages/{number}` |
 | Covers | `GET /api/v1/series/{id}/thumbnail`, `GET /api/v1/books/{id}/thumbnail` |
 
-Every request carries the API key in the `X-API-Key` header. A bad key gives 401. A user without the `PAGE_STREAMING`
-role can browse, but gets 403 for page images.
+Every request but the one that makes a key carries the API key in the `X-API-Key` header. A bad key gives 401. A user
+without the `PAGE_STREAMING` role can browse, but gets 403 for page images.
+
+## Making an API key
+
+`POST /api/v2/users/me/api-keys` takes the email and password as HTTP Basic authentication, and a body with the key's
+name: `{"comment": "Hitokoma on Pixel 9"}`. The answer has the key's `id` and the `key` itself.
+
+- **The key is only in that answer.** Komga stores a hash, and lists the key as `******`.
+- **Names are unique for each user,** ignoring case and spaces around them. A name that's taken gives 400 with `ERR_1034`
+  as its `message`. Pick another name then, and leave the old key alone: another phone may be using it.
+- **A wrong email or password gives 401.** So does a right one that isn't sent as UTF-8, if it has letters such as "é".
+- **On a demo server, only admins can make keys.** Other users get 403.
+- **A key can remove itself,** which is how signing out works without the password. The answer is 204, or 404 if the key
+  is already gone.
+- **Signing in with a password also starts a session,** in a `KOMGA-SESSION` cookie. The client keeps no cookies, so
+  nothing but the key gives access afterwards.
 
 ## Things to watch out for
 

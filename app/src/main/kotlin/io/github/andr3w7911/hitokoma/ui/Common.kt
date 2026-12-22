@@ -45,6 +45,7 @@ fun errorText(error: KomgaException): String = when (error) {
     )
     is KomgaException.LocalNetworkBlocked -> stringResource(R.string.error_local_network)
     is KomgaException.KeyRejected -> stringResource(R.string.error_key_rejected)
+    is KomgaException.LoginRejected -> stringResource(R.string.error_login_rejected)
     is KomgaException.NotAllowed -> stringResource(R.string.error_not_allowed)
     is KomgaException.NotFound -> stringResource(R.string.error_not_found)
     is KomgaException.UnexpectedAnswer -> stringResource(R.string.error_not_komga)

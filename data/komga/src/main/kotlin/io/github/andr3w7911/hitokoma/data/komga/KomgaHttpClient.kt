@@ -17,7 +17,7 @@ internal const val API_KEY_HEADER = "X-API-Key"
  * sends the pages of a PDF book as PDF files.
  */
 fun komgaHttpClient(engine: HttpClientEngine, server: () -> KomgaServer?): HttpClient = HttpClient(engine) {
-    // Komga's API never redirects. Following one could send the key to another host.
+    // Komga's API never redirects. Following one could send the key or password to another host.
     followRedirects = false
     expectSuccess = false
     install(HttpTimeout) {

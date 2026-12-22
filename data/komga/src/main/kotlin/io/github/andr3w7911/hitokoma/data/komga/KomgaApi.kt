@@ -2,6 +2,7 @@ package io.github.andr3w7911.hitokoma.data.komga
 
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.basicAuth
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.request
@@ -15,6 +16,7 @@ import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -35,6 +37,39 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
 
     /** Checks an address and key before they're saved. */
     suspend fun signIn(candidate: KomgaServer): KomgaUser = call("/api/v2/users/me", candidate)
+
+    /**
+     * Makes an API key for the app to use from now on. It's called [name], or "[name] (2)" and so on if the user already
+     * has a key by that name, which may belong to another phone.
+     */
+    suspend fun createKey(url: String, login: KomgaLogin, name: String): KomgaServer {
+        for (number in 1..MAX_KEY_NAMES) {
+            val answer = send(url + KEYS) {
+                method = HttpMethod.Post
+                basicAuth(login.email, login.password)
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { put("comment", if (number == 1) name else "$name ($number)") }.toString())
+            }
+            if (answer.status == 400 && KEY_NAME_TAKEN in answer.body) continue
+            if (answer.status == 401) throw KomgaException.LoginRejected()
+            val made = try {
+                json.decodeFromString<CreatedKey>(answer.bodyOrThrow())
+            } catch (_: SerializationException) {
+                throw KomgaException.UnexpectedAnswer() // Without the cause, which can quote the answer and so the key.
+            }
+            return KomgaServer(url, made.key, made.id)
+        }
+        throw KomgaException.UnexpectedAnswer()
+    }
+
+    /** Removes the server's key from Komga, but only if the app made it. A key the user made may be in use elsewhere. */
+    suspend fun removeKey(server: KomgaServer) {
+        val id = server.keyId ?: return
+        send("${server.url}$KEYS/${id.encodeURLPathPart()}") {
+            method = HttpMethod.Delete
+            header(API_KEY_HEADER, server.apiKey)
+        }.bodyOrThrow()
+    }
 
     suspend fun libraries(): List<KomgaLibrary> = call("/api/v1/libraries")
 
@@ -82,31 +117,10 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
         server: KomgaServer = currentServer(),
         crossinline configure: HttpRequestBuilder.() -> Unit = {},
     ): T {
-        val (status, body) = try {
-            val response = http.request(server.url + path) {
-                header(API_KEY_HEADER, server.apiKey)
-                header(HttpHeaders.Accept, ContentType.Application.Json)
-                configure()
-            }
-            response.status.value to response.bodyAsText()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: LocalNetworkException) {
-            throw KomgaException.LocalNetworkBlocked(e)
-        } catch (e: IOException) {
-            throw KomgaException.Unreachable(e)
-        } catch (e: Exception) {
-            // Ktor and OkHttp have their own exceptions for answers and addresses they can't make sense of.
-            throw KomgaException.UnexpectedAnswer(e)
-        }
-        when (status) {
-            in 200..299 -> Unit
-            401 -> throw KomgaException.KeyRejected()
-            403 -> throw KomgaException.NotAllowed()
-            404 -> throw KomgaException.NotFound()
-            in 500..599 -> throw KomgaException.ServerError(status)
-            else -> throw KomgaException.UnexpectedAnswer()
-        }
+        val body = send(server.url + path) {
+            header(API_KEY_HEADER, server.apiKey)
+            configure()
+        }.bodyOrThrow()
         return try {
             withContext(Dispatchers.Default) { json.decodeFromString<T>(body) }
         } catch (e: SerializationException) {
@@ -114,8 +128,43 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
         }
     }
 
+    private suspend fun send(url: String, configure: HttpRequestBuilder.() -> Unit): Answer = try {
+        val response = http.request(url) {
+            header(HttpHeaders.Accept, ContentType.Application.Json)
+            configure()
+        }
+        Answer(response.status.value, response.bodyAsText())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: LocalNetworkException) {
+        throw KomgaException.LocalNetworkBlocked(e)
+    } catch (e: IOException) {
+        throw KomgaException.Unreachable(e)
+    } catch (e: Exception) {
+        // Ktor and OkHttp have their own exceptions for answers and addresses they can't make sense of.
+        throw KomgaException.UnexpectedAnswer(e)
+    }
+
+    private class Answer(val status: Int, val body: String) {
+        fun bodyOrThrow(): String = when (status) {
+            in 200..299 -> body
+            401 -> throw KomgaException.KeyRejected()
+            403 -> throw KomgaException.NotAllowed()
+            404 -> throw KomgaException.NotFound()
+            in 500..599 -> throw KomgaException.ServerError(status)
+            else -> throw KomgaException.UnexpectedAnswer()
+        }
+    }
+
+    /** Not a data class, because its text would show the key. */
+    @Serializable
+    private class CreatedKey(val id: String, val key: String)
+
     companion object {
         const val SLICE_SIZE = 50
+        private const val KEYS = "/api/v2/users/me/api-keys"
+        private const val KEY_NAME_TAKEN = "ERR_1034"
+        private const val MAX_KEY_NAMES = 50 // Far more than anyone has, but a broken server mustn't keep the app busy.
         private val SHOWN_BY_ANDROID = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
     }
 }

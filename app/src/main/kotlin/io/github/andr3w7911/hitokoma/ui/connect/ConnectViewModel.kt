@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma.ui.connect
 
+import android.os.Build
 import android.security.NetworkSecurityPolicy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,18 +10,23 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
+import io.github.andr3w7911.hitokoma.data.komga.KomgaLogin
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import io.github.andr3w7911.hitokoma.data.komga.ServerAddress
 import io.github.andr3w7911.hitokoma.data.komga.parseServerAddress
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface ConnectError {
     data object NoAddress : ConnectError
     data object BadAddress : ConnectError
     data object NotHttps : ConnectError
+    data object NoLogin : ConnectError
     data object BadKey : ConnectError
+    data object KeysNotAllowed : ConnectError
     data object NotSaved : ConnectError
     data class Komga(val error: KomgaException) : ConnectError
 }
@@ -30,8 +36,17 @@ class ConnectViewModel(
     private val store: ServerStore,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
-    // Outlives the app being closed in the background, while the user makes a key in the browser. The key mustn't.
+    // These two outlive the app being closed in the background, while the user makes a key in the browser. The password and
+    // key mustn't.
     var address by mutableStateOf(savedState[ADDRESS] ?: "")
+        private set
+
+    /** True to sign in with a key the user made, false to have the app make one with their email and password. */
+    var usesOwnKey by mutableStateOf(savedState[USES_OWN_KEY] ?: false)
+        private set
+    var email by mutableStateOf("")
+        private set
+    var password by mutableStateOf("")
         private set
     var apiKey by mutableStateOf("")
         private set
@@ -46,12 +61,29 @@ class ConnectViewModel(
         error = null
     }
 
+    fun onEmailChange(text: String) {
+        email = text.firstLine()
+        error = null
+    }
+
+    fun onPasswordChange(text: String) {
+        password = text.trimStart('\n', '\r').lineSequence().first() // It may start or end with a space.
+        error = null
+    }
+
     fun onKeyChange(text: String) {
         apiKey = text.firstLine()
         error = null
     }
 
-    /** Checks the address and key with Komga, then saves them. Saving opens the libraries. */
+    fun switchMethod() {
+        usesOwnKey = !usesOwnKey
+        savedState[USES_OWN_KEY] = usesOwnKey
+        forgetSecrets()
+        error = null
+    }
+
+    /** Signs in to Komga and saves the address and API key. Saving opens the libraries. */
     fun connect() {
         if (connecting) return
         val url = when (val parsed = parseServerAddress(address, NetworkSecurityPolicy.getInstance()::isCleartextTrafficPermitted)) {
@@ -60,22 +92,56 @@ class ConnectViewModel(
             ServerAddress.NotHttps -> return fail(ConnectError.NotHttps)
             ServerAddress.Invalid -> return fail(ConnectError.BadAddress)
         }
-        val key = apiKey.trim()
-        // Other characters can't go in a request header.
-        if (key.isEmpty() || key.any { it !in '!'..'~' }) return fail(ConnectError.BadKey)
+        if (usesOwnKey) {
+            val key = apiKey.trim()
+            // Other characters can't go in a request header.
+            if (key.isEmpty() || key.any { it !in '!'..'~' }) return fail(ConnectError.BadKey)
+            val server = KomgaServer(url, key)
+            connect { check(server) ?: save(server) }
+        } else {
+            val login = KomgaLogin(email.trim(), password)
+            if (login.email.isEmpty() || login.password.isEmpty()) return fail(ConnectError.NoLogin)
+            connect { makeKey(url, login) }
+        }
+    }
 
+    private fun connect(signIn: suspend () -> ConnectError?) {
         connecting = true
         error = null
         viewModelScope.launch {
-            val server = KomgaServer(url, key)
-            error = check(server) ?: save(server)
-            if (error == null) apiKey = ""
+            error = signIn()
+            if (error == null) forgetSecrets()
             connecting = false
         }
     }
 
     private fun fail(reason: ConnectError) {
         error = reason
+    }
+
+    private fun forgetSecrets() {
+        password = ""
+        apiKey = ""
+    }
+
+    /** Once started, this finishes even if the app is closed. Otherwise a key nobody has could stay behind in Komga. */
+    private suspend fun makeKey(url: String, login: KomgaLogin): ConnectError? = withContext(NonCancellable) {
+        val server = try {
+            api.createKey(url, login, name = "Hitokoma on ${Build.MODEL}")
+        } catch (_: KomgaException.NotAllowed) {
+            return@withContext ConnectError.KeysNotAllowed
+        } catch (_: KomgaException.NotFound) {
+            return@withContext ConnectError.Komga(KomgaException.UnexpectedAnswer())
+        } catch (e: KomgaException) {
+            return@withContext ConnectError.Komga(e)
+        }
+        save(server)?.also {
+            try {
+                api.removeKey(server)
+            } catch (_: KomgaException) {
+                // It stays in Komga's list, but nobody has it.
+            }
+        }
     }
 
     private suspend fun check(server: KomgaServer): ConnectError? = try {
@@ -99,6 +165,7 @@ class ConnectViewModel(
 
     private companion object {
         const val ADDRESS = "address"
+        const val USES_OWN_KEY = "uses_own_key"
     }
 }
 

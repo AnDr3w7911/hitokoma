@@ -44,9 +44,11 @@ On a phone, update with `adb install -r`. Uninstalling the app also removes the 
 
 - **Komga:** read [docs/komga-api.md](docs/komga-api.md) before changing `:data:komga` or how images load. Add to it
   when Komga does something surprising, and make `FakeKomga` in the app's tests do the same.
-- **The API key** goes only to the server it belongs to, over HTTPS. Keep it out of logs, error text, `toString`, saved
-  state and navigation routes. The one exception to HTTPS is deliberate: debug builds accept `http://localhost`, for a
-  test server reached through `adb reverse`.
+- **The API key and password** go only to the server they belong to, over HTTPS. Keep them out of logs, error text,
+  `toString`, saved state and navigation routes. The password is never stored, not even encrypted: it's in memory while
+  signing in, to make an API key, and nowhere else. The one exception to HTTPS is deliberate: debug builds accept
+  `http://localhost`, for a test server reached through `adb reverse`.
+- **Keys in Komga:** only remove a key the app made itself. One the user pasted in may be in use elsewhere.
 - **Detection never gets in the way of reading.** If it fails or isn't sure, show the whole page.
 - **Some versions are held back on purpose.** Compose and Coil stay where they are until the project moves to SDK 37.1.
   The comments in [libs.versions.toml](gradle/libs.versions.toml) say why, and lint's "newer version" warnings for them

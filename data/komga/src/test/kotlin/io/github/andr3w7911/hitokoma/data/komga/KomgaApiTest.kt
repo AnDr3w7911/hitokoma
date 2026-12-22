@@ -12,6 +12,8 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -19,6 +21,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.util.Base64
 
 class KomgaApiTest {
     private val requests = mutableListOf<HttpRequestData>()
@@ -43,6 +46,58 @@ class KomgaApiTest {
         assertEquals("1", user.id)
         assertEquals("https://other.example.com/api/v2/users/me", requests.single().url.toString())
         assertEquals(listOf("candidate"), requests.single().headers.getAll(API_KEY_HEADER))
+    }
+
+    private val login = KomgaLogin("me@example.com", "café ü:€")
+
+    @Test fun `makes a key with the email and password`() = runTest {
+        body = """{"id":"0A","userId":"1","key":"made-key","comment":"My phone","createdDate":"2026-12-22T19:52:59Z"}"""
+        assertEquals(KomgaServer("https://other.example.com/komga", "made-key", keyId = "0A"), api.createKey("https://other.example.com/komga", login, "My phone"))
+        val request = requests.single()
+        assertEquals(HttpMethod.Post, request.method)
+        assertEquals("https://other.example.com/komga/api/v2/users/me/api-keys", request.url.toString())
+        val basic = request.headers[HttpHeaders.Authorization]!!.removePrefix("Basic ")
+        assertEquals("me@example.com:café ü:€", Base64.getDecoder().decode(basic).decodeToString())
+        assertNull(request.headers[API_KEY_HEADER])
+        assertEquals("""{"comment":"My phone"}""", request.body.toByteArray().decodeToString())
+        assertEquals("application/json", request.body.contentType.toString())
+    }
+
+    @Test fun `gives up on a server that says every name is taken`() {
+        status = HttpStatusCode.BadRequest
+        body = """{"status":400,"error":"Bad Request","message":"ERR_1034"}"""
+        assertThrows(KomgaException.UnexpectedAnswer::class.java) { runBlocking { api.createKey(server.url, login, "My phone") } }
+        val names = requests.take(3).map { Json.parseToJsonElement(runBlocking { it.body.toByteArray() }.decodeToString()) }
+        assertEquals(listOf("My phone", "My phone (2)", "My phone (3)").map { buildJsonObject { put("comment", it) } }, names)
+        requests.clear()
+        body = """{"violations":[{"fieldName":"comment","message":"must not be blank"}]}"""
+        assertThrows(KomgaException.UnexpectedAnswer::class.java) { runBlocking { api.createKey(server.url, login, "My phone") } }
+        assertEquals(1, requests.size)
+    }
+
+    @Test fun `keeps the password and the new key out of errors`() {
+        fun error() = runCatching { runBlocking { api.createKey(server.url, login, "My phone") } }.exceptionOrNull()!!
+        body = """{"id":"0A","key":"made-key"""" // Cut off.
+        assertTrue(error() is KomgaException.UnexpectedAnswer)
+        assertFalse("made-key" in error().stackTraceToString())
+        status = HttpStatusCode.Unauthorized
+        assertTrue(error() is KomgaException.LoginRejected)
+        failure = IOException("no route to host")
+        assertTrue(error() is KomgaException.Unreachable)
+        assertFalse("café" in error().stackTraceToString())
+        assertFalse("café" in login.toString())
+    }
+
+    @Test fun `removes a key the app made, and never one the user made`() = runTest {
+        status = HttpStatusCode.NoContent
+        body = ""
+        api.removeKey(KomgaServer("https://other.example.com", "pasted-key"))
+        assertEquals(0, requests.size)
+        api.removeKey(KomgaServer("https://other.example.com", "made-key", keyId = "0A"))
+        val request = requests.single()
+        assertEquals(HttpMethod.Delete, request.method)
+        assertEquals("https://other.example.com/api/v2/users/me/api-keys/0A", request.url.toString())
+        assertEquals(listOf("made-key"), request.headers.getAll(API_KEY_HEADER))
     }
 
     @Test fun `lists series that aren't deleted, by title`() = runTest {
