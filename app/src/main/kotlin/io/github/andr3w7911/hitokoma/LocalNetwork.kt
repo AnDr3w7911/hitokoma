@@ -9,9 +9,12 @@ import io.github.andr3w7911.hitokoma.data.komga.LocalNetworkException
 import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.IOException
+import java.net.ConnectException
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.NetworkInterface
+import java.net.SocketException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
@@ -26,10 +29,13 @@ fun Context.mayUseLocalNetwork() = Build.VERSION.SDK_INT < Build.VERSION_CODES.C
 /**
  * Tells a blocked local network apart from a server that's down, which Android doesn't: both end in a timeout. It still
  * tries, because a private address behind a VPN works without the permission.
+ *
+ * What counts as local is on https://developer.android.com/privacy-and-security/local-network-definition.
  */
 class LocalNetworkInterceptor(
     private val isAllowed: () -> Boolean,
     private val lookUp: (host: String) -> List<InetAddress> = { InetAddress.getAllByName(it).asList() },
+    private val ownNetworks: () -> List<NetworkPrefix> = ::connectedNetworks,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val host = chain.request().url.host
@@ -39,7 +45,7 @@ class LocalNetworkInterceptor(
         } catch (e: SSLException) {
             throw e // Something answered, so it isn't blocked.
         } catch (e: IOException) {
-            throw LocalNetworkException(e)
+            throw if (e.isRefusal()) e else LocalNetworkException(e)
         }
     }
 
@@ -47,7 +53,7 @@ class LocalNetworkInterceptor(
         // Looking these up already needs the permission.
         if (host.endsWith(".local")) return true
         return try {
-            lookUp(host).any { it.isLocal() }
+            lookUp(host).any { address -> address.isPrivate() || address is Inet6Address && ownNetworks().any { address in it } }
         } catch (_: UnknownHostException) {
             false
         }
@@ -58,7 +64,36 @@ class LocalNetworkInterceptor(
     }
 }
 
-private fun InetAddress.isLocal(): Boolean {
+/** The server's computer answered, only not on this port. */
+private fun IOException.isRefusal() = generateSequence<Throwable>(this) { it.cause }.take(10)
+    .any { it is ConnectException && "refused" in it.message.orEmpty() }
+
+/** The addresses that share the first [length] bits of [address]. */
+class NetworkPrefix(private val address: InetAddress, private val length: Int) {
+    operator fun contains(other: InetAddress): Boolean {
+        val own = address.address
+        val others = other.address
+        return own.size == others.size && (0 until length).all { bit ->
+            val mask = 0x80 shr bit % 8
+            own[bit / 8].toInt() and mask == others[bit / 8].toInt() and mask
+        }
+    }
+}
+
+/**
+ * The networks this phone is on. With IPv6, a server at home can have a public address, and only sharing a network with it
+ * shows that it's local.
+ */
+private fun connectedNetworks(): List<NetworkPrefix> = try {
+    NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+        .filter { it.isUp && !it.isLoopback && !it.isPointToPoint } // VPNs are point-to-point, and don't count as local.
+        .flatMap { it.interfaceAddresses }
+        .map { NetworkPrefix(it.address, it.networkPrefixLength.toInt()) }
+} catch (_: SocketException) {
+    emptyList()
+}
+
+private fun InetAddress.isPrivate(): Boolean {
     if (isSiteLocalAddress || isLinkLocalAddress) return true
     val first = address[0].toInt() and 0xff
     val second = address[1].toInt() and 0xff
