@@ -71,16 +71,23 @@ class ServerStore(
         }
     }
 
-    private fun read(stored: Preferences): SavedServer {
+    private suspend fun read(stored: Preferences): SavedServer {
         val url = stored[URL] ?: return SavedServer.None
-        val apiKey = stored[API_KEY]?.let(cipher::decrypt) ?: return SavedServer.None
-        return SavedServer.Found(KomgaServer(url, apiKey))
+        val encrypted = stored[API_KEY] ?: return SavedServer.None
+        // The Keystore can fail for a moment, and nothing else would try again before the app's next start.
+        repeat(DECRYPT_TRIES) { attempt ->
+            if (attempt > 0) delay(DECRYPT_RETRY_MILLIS)
+            cipher.decrypt(encrypted)?.let { return SavedServer.Found(KomgaServer(url, it)) }
+        }
+        return SavedServer.None
     }
 
     companion object {
         private val URL = stringPreferencesKey("server_url")
         private val API_KEY = stringPreferencesKey("server_api_key")
         private const val RETRY_MILLIS = 2_000L
+        private const val DECRYPT_TRIES = 3
+        private const val DECRYPT_RETRY_MILLIS = 300L
         private const val READ_BACK_MILLIS = 5_000L
         private const val UNREADABLE = "Can't read back the saved API key"
 

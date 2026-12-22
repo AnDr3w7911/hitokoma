@@ -21,9 +21,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.IOException
 
+/** Without Robolectric, DataStore takes this for an old Android and saves in a way that fails on Windows with some JDKs. */
+@RunWith(RobolectricTestRunner::class)
 class ServerStoreTest {
     @get:Rule
     val folder = TemporaryFolder()
@@ -105,6 +109,15 @@ class ServerStoreTest {
         assertEquals(SavedServer.None, store.loaded())
         withTimeout(10_000) { assertEquals(SavedServer.Found(server), store.saved.first { it is SavedServer.Found }) }
         job.cancelAndJoin()
+    }
+
+    @Test fun `tries again when the Keystore fails for a moment`() {
+        appStart { it.save(server) }
+        val busyAtFirst = object : SecretCipher by ReversingCipher() {
+            var tries = 0
+            override fun decrypt(encrypted: String) = if (tries++ == 0) null else encrypted.reversed()
+        }
+        appStart(busyAtFirst) { assertEquals(SavedServer.Found(server), it.loaded()) }
     }
 
     @Test fun `asks to sign in again when the encryption key is lost`() {
