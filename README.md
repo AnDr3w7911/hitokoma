@@ -22,7 +22,7 @@ It's built for phones running Android 10 or later.
 
 ## Screenshots
 
-None yet. They'll go in [docs/screenshots](docs/screenshots) once there is a reader to show.
+None yet. They'll go in [docs/screenshots](docs/screenshots).
 
 ## Connecting to Komga
 
@@ -72,7 +72,7 @@ CI runs the same command on every push.
 | --- | --- |
 | `:app` | Screens and navigation |
 | `:data:komga` | Komga API client |
-| `:data:local` | Database, downloads and saved detection results |
+| `:data:local` | The saved server and its encrypted API key. Later also the database, downloads and saved detection results |
 | `:reader` | Page renderer, guided view and bubble zoom |
 | `:detection` | Running the models and turning their output into panels and balloons |
 

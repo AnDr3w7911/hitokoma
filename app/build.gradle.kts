@@ -18,7 +18,10 @@ android {
 
     buildFeatures { compose = true }
     lint { checkDependencies = true }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.jvmArgs("--enable-native-access=ALL-UNNAMED") } // Robolectric loads native code.
+    }
 }
 
 dependencies {
