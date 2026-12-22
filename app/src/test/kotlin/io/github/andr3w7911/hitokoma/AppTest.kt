@@ -1,6 +1,10 @@
 package io.github.andr3w7911.hitokoma
 
+import android.app.Activity
 import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -17,6 +21,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import coil3.SingletonImageLoader
@@ -24,6 +29,7 @@ import coil3.annotation.DelicateCoilApi
 import io.github.andr3w7911.hitokoma.data.komga.LocalNetworkException
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
+import io.github.andr3w7911.hitokoma.ui.connect.ConnectViewModel
 import io.ktor.client.engine.HttpClientEngine
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -32,6 +38,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 import org.koin.core.context.loadKoinModules
 import org.koin.core.context.stopKoin
 import org.koin.core.module.dsl.viewModel
@@ -142,6 +149,18 @@ class AppTest {
             type("API key", "good-key")
             tap("Connect")
             waitFor("Something answered at this address, but it isn’t Komga.")
+            for (key in listOf(" ", "kéy", "good key")) {
+                type("API key", key)
+                tap("Connect")
+                waitFor("That doesn’t look like an API key.")
+            }
+            type("API key", "good-key")
+            type("Server address", "what!")
+            tap("Connect")
+            waitFor(hasText("That doesn’t look like a server address.", substring = true))
+            type("Server address", " ")
+            tap("Connect")
+            waitFor("Enter your server’s address.")
         }
     }
 
@@ -203,6 +222,78 @@ class AppTest {
     }
 
     @Test
+    fun `tries again after the local network was declined`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            komga.failure = LocalNetworkException(SocketTimeoutException())
+            tap("Comics")
+            waitFor("Allow access")
+            komga.failure = null // As when a VPN comes up.
+            tap("Allow access")
+            compose.waitForIdle()
+            scenario.onActivity {
+                val asked = shadowOf(it).lastRequestedPermission
+                val answer = Intent()
+                    .putExtra(RequestMultiplePermissions.EXTRA_PERMISSIONS, asked.requestedPermissions)
+                    .putExtra(RequestMultiplePermissions.EXTRA_PERMISSION_GRANT_RESULTS, intArrayOf(PackageManager.PERMISSION_DENIED))
+                it.activityResultRegistry.dispatchResult(asked.requestCode, Activity.RESULT_OK, answer)
+            }
+            waitFor("Manga")
+        }
+    }
+
+    @Test
+    fun `remembers the typed address but not the key`() {
+        fun model(state: SavedStateHandle) = GlobalContext.get().run { ConnectViewModel(get(), get(), state) }
+        val state = SavedStateHandle()
+        model(state).apply {
+            onAddressChange("komga.example.com")
+            onKeyChange("good-key")
+        }
+        assertEquals("komga.example.com", model(state).address)
+        assertEquals(setOf("address"), state.keys())
+    }
+
+    @Test
+    fun `shows saved images when the server doesn't answer`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            waitUntil { pagesInMemory() == 2 }
+        }
+        images.memoryCache!!.clear() // As after an app restart.
+        komga.imageFailure = SocketTimeoutException()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            tap("Comics")
+            tap("Space / Patrol?")
+            tap("Issue 1")
+            waitUntil { pagesInMemory() == 2 }
+            compose.onNodeWithText("Couldn’t load page 1").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `asks about images again each time a book is opened`() {
+        val cover = "/api/v1/series/ser/thumbnail"
+        val page = "/api/v1/books/one/pages/1"
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            waitUntil { pagesInMemory() == 2 }
+            komga.imageVersions += mapOf(cover to 1, page to 1)
+            repeat(2) { compose.onNodeWithContentDescription("Back").performClick(); compose.waitForIdle() }
+            waitFor("Manga")
+            assertEquals("Going back needs no new cover", 1, komga.images.count { it == cover })
+            compose.onNodeWithContentDescription("Back").performClick()
+            tap("Comics")
+            waitUntil { komga.sentImages.count { it == cover } == 2 }
+            tap("Space / Patrol?")
+            tap("Issue 1")
+            waitUntil { komga.sentImages.count { it == page } == 2 }
+        }
+    }
+
+    private fun pagesInMemory() = images.memoryCache!!.keys.count { "/books/one/pages/" in it.key }
+
+    @Test
     fun `shows images that changed on the server, and only downloads those again`() {
         val cover = "/api/v1/series/ser/thumbnail"
         val page = "/api/v1/books/one/pages/1"
@@ -219,9 +310,10 @@ class AppTest {
             tap("Space / Patrol?")
             tap("Issue 1")
             waitUntil { komga.images.count { it == unchanged } == 2 && komga.sentImages.count { it == page } == 2 }
-            waitUntil { images.memoryCache!!.keys.count { "/books/one/pages/" in it.key } == 2 }
+            waitUntil { pagesInMemory() == 2 }
             assertEquals(2, komga.sentImages.count { it == cover })
             assertEquals(1, komga.sentImages.count { it == unchanged })
+            assertEquals(setOf(FakeKomga.LAST_MODIFIED), komga.pagesSavedSince.toSet())
             val shown = images.memoryCache!!.keys.filter { it.key.endsWith(page) }.map { images.memoryCache!![it]!!.image.width }
             assertEquals(listOf(21), shown)
         }
@@ -263,6 +355,19 @@ class AppTest {
             compose.onNodeWithContentDescription("Back").performClick()
             waitFor("3 pages")
             assertTrue("/api/v1/series/ser/thumbnail" in komga.images)
+        }
+    }
+
+    @Test
+    fun `shows what's unavailable and how far books were read`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            compose.onNodeWithText("USB stick").assertIsDisplayed()
+            compose.onNodeWithText("Unavailable").assertIsDisplayed()
+            tap("Comics")
+            tap("Manga")
+            waitFor("Page 42 of 180")
+            waitFor("Read")
         }
     }
 

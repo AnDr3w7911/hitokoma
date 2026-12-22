@@ -2,6 +2,7 @@ package io.github.andr3w7911.hitokoma
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.lifecycle.SavedStateHandle
 import io.github.andr3w7911.hitokoma.ui.browse.BooksViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
 import io.github.andr3w7911.hitokoma.ui.read.ReaderViewModel
@@ -24,6 +25,7 @@ class AppModuleTest {
                 DataStore::class,
                 CoroutineScope::class,
                 HttpClientConfig::class,
+                SavedStateHandle::class,
                 Function0::class,
             ),
             injections = injectedParameters(

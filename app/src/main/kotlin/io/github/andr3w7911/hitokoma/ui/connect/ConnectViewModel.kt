@@ -4,6 +4,7 @@ import android.security.NetworkSecurityPolicy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
@@ -24,8 +25,13 @@ sealed interface ConnectError {
     data class Komga(val error: KomgaException) : ConnectError
 }
 
-class ConnectViewModel(private val api: KomgaApi, private val store: ServerStore) : ViewModel() {
-    var address by mutableStateOf("")
+class ConnectViewModel(
+    private val api: KomgaApi,
+    private val store: ServerStore,
+    private val savedState: SavedStateHandle,
+) : ViewModel() {
+    // Outlives the app being closed in the background, while the user makes a key in the browser. The key mustn't.
+    var address by mutableStateOf(savedState[ADDRESS] ?: "")
         private set
     var apiKey by mutableStateOf("")
         private set
@@ -36,6 +42,7 @@ class ConnectViewModel(private val api: KomgaApi, private val store: ServerStore
 
     fun onAddressChange(text: String) {
         address = text.firstLine()
+        savedState[ADDRESS] = address
         error = null
     }
 
@@ -88,6 +95,10 @@ class ConnectViewModel(private val api: KomgaApi, private val store: ServerStore
     } catch (_: Exception) {
         // The Keystore fails in different ways on different phones.
         ConnectError.NotSaved
+    }
+
+    private companion object {
+        const val ADDRESS = "address"
     }
 }
 
