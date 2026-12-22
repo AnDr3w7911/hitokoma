@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -47,6 +48,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
 import java.net.SocketTimeoutException
+import java.nio.ByteBuffer
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
@@ -62,6 +64,16 @@ class AppTest {
     private var librariesClosed = false
     private var keyLost = false
     private val images get() = SingletonImageLoader.get(ApplicationProvider.getApplicationContext())
+
+    /**
+     * Robolectric's graphics library finishes setting itself up when it's first given a file or a buffer. If a second
+     * thread does the same meanwhile, it can stop the whole test run with "Class not found: java/nio/LongBuffer". The app
+     * loads several images at once, so give it a buffer before that. On Windows it reads images another way.
+     */
+    @Before
+    fun finishSettingUpGraphics() {
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocateDirect(4))
+    }
 
     @Before
     fun replaceOutsideWorld() {
