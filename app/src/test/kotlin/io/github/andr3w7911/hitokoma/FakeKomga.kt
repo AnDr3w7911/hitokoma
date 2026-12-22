@@ -44,13 +44,25 @@ class FakeKomga(apiKey: String) {
     /** Completes when the app asks for a new key. */
     val askedForKey = CompletableDeferred<Unit>()
 
+    /** How many keys the app has made, including those it removed again. */
+    @Volatile
+    var keysMade = 0
+        private set
+
     /** Komga makes no new keys until this completes. */
     @Volatile
     var readyToMakeKeys = CompletableDeferred(Unit)
 
+    /** False if removing a key fails, although everything else works. */
+    @Volatile
+    var mayRemoveKeys = true
+
     fun addKey(name: String) {
         keys["id of $name"] = Key(name, "secret of $name")
     }
+
+    /** As if the user removed every key in Komga's web page. */
+    fun removeKeys() = keys.clear()
 
     /** Paths of the images the app asked for. */
     val images = CopyOnWriteArrayList<String>()
@@ -91,12 +103,11 @@ class FakeKomga(apiKey: String) {
         when {
             !signedIn -> respondError(HttpStatusCode.Unauthorized)
             path == KEYS -> makeKey(request)
-            path.startsWith("$KEYS/") && request.method == HttpMethod.Delete ->
-                if (keys.remove(path.substringAfterLast('/')) != null) {
-                    respond("", HttpStatusCode.NoContent)
-                } else {
-                    respondError(HttpStatusCode.NotFound)
-                }
+            path.startsWith("$KEYS/") && request.method == HttpMethod.Delete -> when {
+                !mayRemoveKeys -> respondError(HttpStatusCode.InternalServerError)
+                keys.remove(path.substringAfterLast('/')) != null -> respond("", HttpStatusCode.NoContent)
+                else -> respondError(HttpStatusCode.NotFound)
+            }
             path.endsWith("/thumbnail") || isPage -> {
                 images += path
                 imageFailure?.let { throw it }
@@ -148,8 +159,9 @@ class FakeKomga(apiKey: String) {
         if (keyNames.any { it.equals(name, ignoreCase = true) }) {
             return respond("""{"status":400,"error":"Bad Request","message":"ERR_1034","path":"$KEYS"}""", HttpStatusCode.BadRequest, json)
         }
-        val id = "made${keys.size}"
+        val id = "made${keysMade + 1}"
         keys[id] = Key(name, "secret-$id")
+        keysMade++
         return respond("""{"id":"$id","userId":"1","key":"secret-$id","comment":"$name"}""", headers = json)
     }
 

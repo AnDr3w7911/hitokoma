@@ -266,20 +266,30 @@ class AppTest {
     }
 
     @Test
-    fun `finishes making a key when the app closes meanwhile`() {
-        komga.readyToMakeKeys = CompletableDeferred()
+    fun `a sign-in that the app was closed on doesn't replace a newer one`() {
+        val answer = CompletableDeferred<Unit>()
+        komga.readyToMakeKeys = answer
         val store = GlobalContext.get().get<ServerStore>()
+        fun connect(address: String) = connectModel(SavedStateHandle()).apply {
+            onAddressChange(address)
+            onEmailChange(FakeKomga.EMAIL)
+            onPasswordChange(FakeKomga.PASSWORD)
+            connect()
+        }
         val screens = ViewModelStore()
-        val model = connectModel(SavedStateHandle()).also { screens.put("connect", it) }
-        model.onAddressChange("komga.example.com")
-        model.onEmailChange(FakeKomga.EMAIL)
-        model.onPasswordChange(FakeKomga.PASSWORD)
-        model.connect()
+        screens.put("connect", connect("old.example.com"))
         waitWithoutScreen { komga.askedForKey.isCompleted }
         screens.clear()
-        komga.readyToMakeKeys.complete(Unit)
+
+        komga.readyToMakeKeys = CompletableDeferred(Unit)
+        connect("new.example.com")
         waitWithoutScreen { store.current != null }
-        assertEquals("secret-made1", store.current?.apiKey)
+        val signedIn = store.current
+        assertEquals("https://new.example.com", signedIn?.url)
+
+        answer.complete(Unit)
+        waitWithoutScreen { komga.keysMade == 2 && komga.keyNames.size == 2 }
+        assertEquals(signedIn, store.current)
         assertEquals(setOf(FakeKomga.OWN_KEY, appKey), komga.keyNames)
     }
 
@@ -338,6 +348,20 @@ class AppTest {
             waitFor("Couldn’t save the API key on this phone.")
             assertTrue(komga.askedForKey.isCompleted)
             assertEquals(setOf(FakeKomga.OWN_KEY), komga.keyNames)
+        }
+    }
+
+    @Test
+    fun `says so when the key it made can't be saved or removed`() {
+        keyLost = true
+        komga.mayRemoveKeys = false
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            type("Server address", "komga.example.com")
+            type("Email", FakeKomga.EMAIL)
+            type("Password", FakeKomga.PASSWORD)
+            tap("Connect")
+            waitFor("Couldn’t save the API key on this phone.")
         }
     }
 
@@ -410,7 +434,7 @@ class AppTest {
     private fun connectModel(state: SavedStateHandle) = GlobalContext.get().run { ConnectViewModel(get(), get(), state) }
 
     @Test
-    fun `remembers the typed address and the way to sign in, but not the key or password`() {
+    fun `remembers the typed address, email and way to sign in, but not the key or password`() {
         val state = SavedStateHandle()
         connectModel(state).apply {
             onAddressChange("komga.example.com")
@@ -421,8 +445,9 @@ class AppTest {
         }
         val restored = connectModel(state)
         assertEquals("komga.example.com", restored.address)
+        assertEquals(FakeKomga.EMAIL, restored.email)
         assertTrue(restored.usesOwnKey)
-        assertEquals(setOf("address", "uses_own_key"), state.keys())
+        assertEquals(setOf("address", "email", "uses_own_key"), state.keys())
     }
 
     @Test

@@ -17,6 +17,8 @@ import io.github.andr3w7911.hitokoma.data.komga.parseServerAddress
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -36,15 +38,15 @@ class ConnectViewModel(
     private val store: ServerStore,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
-    // These two outlive the app being closed in the background, while the user makes a key in the browser. The password and
-    // key mustn't.
+    // The address, email and way to sign in outlive the app being closed in the background, while the user is in the
+    // browser or their password manager. The password and key mustn't.
     var address by mutableStateOf(savedState[ADDRESS] ?: "")
         private set
 
     /** True to sign in with a key the user made, false to have the app make one with their email and password. */
     var usesOwnKey by mutableStateOf(savedState[USES_OWN_KEY] ?: false)
         private set
-    var email by mutableStateOf("")
+    var email by mutableStateOf(savedState[EMAIL] ?: "")
         private set
     var password by mutableStateOf("")
         private set
@@ -63,6 +65,7 @@ class ConnectViewModel(
 
     fun onEmailChange(text: String) {
         email = text.firstLine()
+        savedState[EMAIL] = email
         error = null
     }
 
@@ -124,23 +127,32 @@ class ConnectViewModel(
         apiKey = ""
     }
 
-    /** Once started, this finishes even if the app is closed. Otherwise a key nobody has could stay behind in Komga. */
-    private suspend fun makeKey(url: String, login: KomgaLogin): ConnectError? = withContext(NonCancellable) {
-        val server = try {
-            api.createKey(url, login, name = "Hitokoma on ${Build.MODEL}")
-        } catch (_: KomgaException.NotAllowed) {
-            return@withContext ConnectError.KeysNotAllowed
-        } catch (_: KomgaException.NotFound) {
-            return@withContext ConnectError.Komga(KomgaException.UnexpectedAnswer())
-        } catch (e: KomgaException) {
-            return@withContext ConnectError.Komga(e)
-        }
-        save(server)?.also {
-            try {
-                api.removeKey(server)
-            } catch (_: KomgaException) {
-                // It stays in Komga's list, but nobody has it.
+    /**
+     * Once started, this waits for Komga's answer even if the app is closed. Otherwise a key nobody has could stay
+     * behind in Komga. The key is only saved if the app is still open: the user may have signed in again, or out, since
+     * then.
+     */
+    private suspend fun makeKey(url: String, login: KomgaLogin): ConnectError? {
+        val screen = currentCoroutineContext().job
+        return withContext(NonCancellable) {
+            val server = try {
+                api.createKey(url, login, name = "Hitokoma on ${Build.MODEL}")
+            } catch (_: KomgaException.NotAllowed) {
+                return@withContext ConnectError.KeysNotAllowed
+            } catch (_: KomgaException.NotFound) {
+                return@withContext ConnectError.Komga(KomgaException.UnexpectedAnswer())
+            } catch (e: KomgaException) {
+                return@withContext ConnectError.Komga(e)
             }
+            val problem = if (screen.isActive) save(server) else ConnectError.NotSaved
+            if (problem != null) {
+                try {
+                    api.removeKey(server)
+                } catch (_: KomgaException) {
+                    // It stays in Komga's list, but nobody has it.
+                }
+            }
+            problem
         }
     }
 
@@ -165,6 +177,7 @@ class ConnectViewModel(
 
     private companion object {
         const val ADDRESS = "address"
+        const val EMAIL = "email"
         const val USES_OWN_KEY = "uses_own_key"
     }
 }
