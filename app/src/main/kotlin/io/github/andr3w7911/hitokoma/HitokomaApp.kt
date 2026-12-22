@@ -24,7 +24,7 @@ class HitokomaApp : Application(), SingletonImageLoader.Factory {
     /** Images come from Komga too, so they use the client that adds the API key. */
     @OptIn(ExperimentalCoilApi::class)
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
-        .components { add(KtorNetworkFetcherFactory(httpClient = { get<HttpClient>() }, cacheStrategy = { ImagesOnly })) }
+        .components { add(KtorNetworkFetcherFactory(httpClient = { get<HttpClient>() }, cacheStrategy = { KomgaImageCache })) }
         .crossfade(true)
         .build()
 }

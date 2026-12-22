@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.core.view.WindowCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import coil3.SingletonImageLoader
@@ -24,6 +26,7 @@ import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
 import io.ktor.client.engine.HttpClientEngine
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -50,6 +53,8 @@ class AppTest {
 
     private val komga = FakeKomga(apiKey = "good-key")
     private var librariesClosed = false
+    private var keyLost = false
+    private val images get() = SingletonImageLoader.get(ApplicationProvider.getApplicationContext())
 
     @Before
     fun replaceOutsideWorld() {
@@ -60,13 +65,13 @@ class AppTest {
                 single<SecretCipher> {
                     object : SecretCipher {
                         override fun encrypt(plain: String) = plain.reversed()
-                        override fun decrypt(encrypted: String) = encrypted.reversed()
+                        override fun decrypt(encrypted: String) = if (keyLost) null else encrypted.reversed()
                     }
                 }
             },
         )
         // In tests, Coil's cache is in the computer's temp folder, where it outlives them.
-        SingletonImageLoader.get(ApplicationProvider.getApplicationContext()).diskCache?.clear()
+        images.diskCache?.clear()
     }
 
     @OptIn(DelicateCoilApi::class)
@@ -103,6 +108,13 @@ class AppTest {
         waitFor("Comics")
     }
 
+    private fun openIssue1() {
+        signIn()
+        tap("Comics")
+        tap("Space / Patrol?")
+        tap("Issue 1")
+    }
+
     @Test
     fun `signs in when more lines were pasted along with the address and key`() {
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -126,6 +138,109 @@ class AppTest {
             type("Server address", "komga.example.com")
             tap("Connect")
             waitFor("Komga didn’t accept the API key.")
+            type("Server address", "komga.example.com/elsewhere")
+            type("API key", "good-key")
+            tap("Connect")
+            waitFor("Something answered at this address, but it isn’t Komga.")
+        }
+    }
+
+    @Test
+    fun `says so when the key can't be saved`() {
+        keyLost = true
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            type("Server address", "komga.example.com")
+            type("API key", "good-key")
+            tap("Connect")
+            waitFor("Couldn’t save the API key on this phone.")
+        }
+    }
+
+    @Test
+    fun `recovers from failures while browsing`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            komga.failure = SocketTimeoutException()
+            tap("Comics")
+            waitFor(hasText("Can’t reach the server.", substring = true))
+            komga.failure = null
+            tap("Try again")
+            waitFor("Zebra") // From the second slice, so it loads by itself.
+            tap("Space / Patrol?")
+            waitFor("Issue 1")
+            komga.failure = SocketTimeoutException()
+            tap("Issue 1")
+            waitFor(hasText("Can’t reach the server.", substring = true))
+            komga.failure = null
+            tap("Try again")
+            waitFor("1 of 3")
+        }
+    }
+
+    @Test
+    fun `offers to allow the local network while browsing`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            komga.failure = LocalNetworkException(SocketTimeoutException())
+            tap("Comics")
+            waitFor("Allow access")
+            shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(LOCAL_NETWORK_PERMISSION)
+            komga.failure = null
+            tap("Allow access")
+            waitFor("Manga")
+        }
+    }
+
+    @Test
+    fun `explains why a user who may only browse sees no pages`() {
+        komga.mayReadPages = false
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            waitFor("Couldn’t load page 1")
+            compose.onAllNodesWithText("Your Komga user isn’t allowed to do this.")[0].assertIsDisplayed() // Page 2 has it too.
+        }
+    }
+
+    @Test
+    fun `shows images that changed on the server, and only downloads those again`() {
+        val cover = "/api/v1/series/ser/thumbnail"
+        val page = "/api/v1/books/one/pages/1"
+        val unchanged = "/api/v1/books/one/pages/2"
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            waitUntil { unchanged in komga.sentImages && page in komga.sentImages }
+            waitFor(hasContentDescription("Page 1"))
+        }
+        images.memoryCache!!.clear() // As after an app restart.
+        komga.imageVersions += mapOf(cover to 1, page to 1)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            tap("Comics")
+            tap("Space / Patrol?")
+            tap("Issue 1")
+            waitUntil { komga.images.count { it == unchanged } == 2 && komga.sentImages.count { it == page } == 2 }
+            waitUntil { images.memoryCache!!.keys.count { "/books/one/pages/" in it.key } == 2 }
+            assertEquals(2, komga.sentImages.count { it == cover })
+            assertEquals(1, komga.sentImages.count { it == unchanged })
+            val shown = images.memoryCache!!.keys.filter { it.key.endsWith(page) }.map { images.memoryCache!![it]!!.image.width }
+            assertEquals(listOf(21), shown)
+        }
+    }
+
+    @Test
+    fun `status icons stay visible when the bar is hidden`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var darkIcons = false
+            fun update() = scenario.onActivity {
+                darkIcons = WindowCompat.getInsetsController(it.window, it.window.decorView).isAppearanceLightStatusBars
+            }
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            waitUntil { update(); darkIcons }
+            compose.onNodeWithContentDescription("Page 1").performClick()
+            waitUntil { update(); !darkIcons }
+            compose.onNodeWithContentDescription("Page 1").performClick()
+            waitUntil { update(); darkIcons }
         }
     }
 
@@ -157,7 +272,7 @@ class AppTest {
             signIn()
             tap("Comics")
             tap("Manga")
-            tap("Issue 1")
+            tap("Volume 1")
             waitFor(hasContentDescription("Page 1"))
             compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
             compose.waitForIdle()
@@ -248,11 +363,17 @@ class AppTest {
 
     @Test
     fun `signing out leaves no images and no screens behind`() {
-        val images = SingletonImageLoader.get(ApplicationProvider.getApplicationContext())
+        val cover = "/api/v1/series/ser/thumbnail"
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             tap("Comics")
-            waitUntil { images.diskCache!!.size > 0 && images.memoryCache!!.size > 0 }
+            waitUntil { cover in komga.sentImages && images.diskCache!!.size > 0 && images.memoryCache!!.size > 0 }
+            compose.onNodeWithContentDescription("Back").performClick()
+            // A saved image that Komga then fails to send has to go too.
+            images.memoryCache!!.clear()
+            komga.missingOnce += cover
+            tap("Comics")
+            waitUntil { cover !in komga.missingOnce && images.memoryCache!!.size > 0 }
             compose.onNodeWithContentDescription("Back").performClick()
             waitFor("Libraries")
             compose.onNodeWithContentDescription("More options").performClick()

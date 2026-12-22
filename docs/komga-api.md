@@ -30,6 +30,9 @@ role can browse, but gets 403 for page images.
 - **A cover can be missing for now.** Komga answers 404 until it has made the cover, so don't cache that answer.
 - **A cover can change.** Depending on a library setting, a series shows the cover of its first unread book, so it
   changes as you read. The address stays the same.
+- **Pages can change too.** Replacing a book's file, or removing pages in Komga, keeps the book's ID, so the same page
+  address can give another image. Komga sends an `ETag` with every image, and `Last-Modified` with pages. Send them back
+  as `If-None-Match` and `If-Modified-Since` before using a saved image, and Komga answers 304 if it's still right.
 - **Lists count from 0, pages from 1.** `page=0` is the first part of a list of series or books. `/pages/1` is the first
   page of a book.
 - **Lists can shift.** If something is added while the user scrolls, an item can come back in the next part.
