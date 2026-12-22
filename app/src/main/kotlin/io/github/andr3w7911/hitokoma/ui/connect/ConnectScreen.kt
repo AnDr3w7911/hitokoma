@@ -143,6 +143,7 @@ private fun connectErrorText(error: ConnectError): String = when (error) {
     ConnectError.NoLogin -> stringResource(R.string.error_no_login)
     ConnectError.BadKey -> stringResource(R.string.error_key)
     ConnectError.KeysNotAllowed -> stringResource(R.string.error_keys_not_allowed)
+    ConnectError.KomgaTooOld -> stringResource(R.string.error_komga_too_old)
     ConnectError.NotSaved -> stringResource(R.string.error_not_saved)
     is ConnectError.Komga -> errorText(error.error)
 }

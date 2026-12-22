@@ -41,6 +41,10 @@ class FakeKomga(apiKey: String) {
     @Volatile
     var mayMakeKeys = true
 
+    /** False for Komga 1.12 to 1.19, which makes keys but doesn't accept them from an app. */
+    @Volatile
+    var acceptsKeys = true
+
     /** Completes when the app asks for a new key. */
     val askedForKey = CompletableDeferred<Unit>()
 
@@ -99,7 +103,7 @@ class FakeKomga(apiKey: String) {
         val path = request.url.encodedPath
         val isPage = path.substringBeforeLast('/').endsWith("/pages")
         val signedIn = request.headers[HttpHeaders.Authorization] == BASIC_LOGIN ||
-            keys.values.any { it.secret == request.headers["X-API-Key"] }
+            acceptsKeys && keys.values.any { it.secret == request.headers["X-API-Key"] }
         when {
             !signedIn -> respondError(HttpStatusCode.Unauthorized)
             path == KEYS -> makeKey(request)

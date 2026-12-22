@@ -54,6 +54,7 @@
     <string name="error_certificate">Android doesn’t trust this server’s security certificate.</string>
     <string name="error_login_rejected">Komga didn’t accept the email or password.</string>
     <string name="error_keys_not_allowed">This server doesn’t let your Komga user make API keys.</string>
+    <string name="error_komga_too_old">This server doesn’t accept API keys from apps. Hitokoma needs Komga 1.20 or newer.</string>
     <string name="error_key_rejected">Komga didn’t accept the API key.</string>
     <string name="error_not_allowed">Your Komga user isn’t allowed to do this.</string>
     <string name="error_not_found">Komga can’t find this any more.</string>

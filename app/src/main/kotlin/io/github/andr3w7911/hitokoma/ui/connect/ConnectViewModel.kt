@@ -29,6 +29,7 @@ sealed interface ConnectError {
     data object NoLogin : ConnectError
     data object BadKey : ConnectError
     data object KeysNotAllowed : ConnectError
+    data object KomgaTooOld : ConnectError
     data object NotSaved : ConnectError
     data class Komga(val error: KomgaException) : ConnectError
 }
@@ -80,6 +81,7 @@ class ConnectViewModel(
     }
 
     fun switchMethod() {
+        if (connecting) return
         usesOwnKey = !usesOwnKey
         savedState[USES_OWN_KEY] = usesOwnKey
         forgetSecrets()
@@ -102,7 +104,9 @@ class ConnectViewModel(
             val server = KomgaServer(url, key)
             connect { check(server) ?: save(server) }
         } else {
-            val login = KomgaLogin(email.trim(), password)
+            // Copied text can bring invisible characters. A password could have them, but not an email address.
+            val address = email.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }.trim()
+            val login = KomgaLogin(address, password)
             if (login.email.isEmpty() || login.password.isEmpty()) return fail(ConnectError.NoLogin)
             connect { makeKey(url, login) }
         }
@@ -129,8 +133,8 @@ class ConnectViewModel(
 
     /**
      * Once started, this waits for Komga's answer even if the app is closed. Otherwise a key nobody has could stay
-     * behind in Komga. The key is only saved if the app is still open: the user may have signed in again, or out, since
-     * then.
+     * behind in Komga. The key is only saved if the app is still open by then: the user may have signed in again, or
+     * out, meanwhile.
      */
     private suspend fun makeKey(url: String, login: KomgaLogin): ConnectError? {
         val screen = currentCoroutineContext().job
@@ -144,10 +148,16 @@ class ConnectViewModel(
             } catch (e: KomgaException) {
                 return@withContext ConnectError.Komga(e)
             }
-            val problem = if (screen.isActive) save(server) else ConnectError.NotSaved
+            val refusal = check(server)
+            val problem = when {
+                (refusal as? ConnectError.Komga)?.error is KomgaException.KeyRejected -> ConnectError.KomgaTooOld
+                refusal != null -> refusal
+                screen.isActive -> save(server)
+                else -> ConnectError.NotSaved
+            }
             if (problem != null) {
                 try {
-                    api.removeKey(server)
+                    api.removeKey(server, login)
                 } catch (_: KomgaException) {
                     // It stays in Komga's list, but nobody has it.
                 }

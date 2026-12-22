@@ -49,6 +49,8 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
             val answer = send(url + KEYS) {
                 method = HttpMethod.Post
                 basicAuth(login.email, login.password)
+                // The server may close the connection before the next try. A request that's only sent once would fail then.
+                header(HttpHeaders.Connection, "close")
                 setBody(SentOnce(buildJsonObject { put("comment", if (number == 1) name else "$name ($number)") }))
             }
             if (answer.status == 400 && KEY_NAME_TAKEN in answer.body) continue
@@ -63,12 +65,15 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
         throw KomgaException.UnexpectedAnswer()
     }
 
-    /** Removes the server's key from Komga, but only if the app made it. A key the user made may be in use elsewhere. */
-    suspend fun removeKey(server: KomgaServer) {
+    /**
+     * Removes the server's key from Komga, but only if the app made it. A key the user made may be in use elsewhere.
+     * The key can do that itself, but [login] also works when Komga doesn't accept the key.
+     */
+    suspend fun removeKey(server: KomgaServer, login: KomgaLogin? = null) {
         val id = server.keyId ?: return
         send("${server.url}$KEYS/${id.encodeURLPathPart()}") {
             method = HttpMethod.Delete
-            header(API_KEY_HEADER, server.apiKey)
+            if (login != null) basicAuth(login.email, login.password) else header(API_KEY_HEADER, server.apiKey)
         }.bodyOrThrow()
     }
 

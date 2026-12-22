@@ -44,6 +44,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -192,7 +193,7 @@ class AppTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("Connect to Komga")
             type("Server address", "komga.example.com")
-            type("Email", " ${FakeKomga.EMAIL} \nMy account")
+            type("Email", " \u200B${FakeKomga.EMAIL}\u200E \nMy account") // Copied text can bring invisible characters.
             type("Password", "\n${FakeKomga.PASSWORD}\n")
             tap("Connect")
             waitFor("Comics")
@@ -252,6 +253,21 @@ class AppTest {
             type("Server address", "komga.example.com/elsewhere")
             tap("Connect")
             waitFor("Something answered at this address, but it isn’t Komga.")
+        }
+    }
+
+    @Test
+    fun `explains that Komga is too old for the key it made`() {
+        komga.acceptsKeys = false
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            type("Server address", "komga.example.com")
+            type("Email", FakeKomga.EMAIL)
+            type("Password", FakeKomga.PASSWORD)
+            tap("Connect")
+            waitFor("This server doesn’t accept API keys from apps. Hitokoma needs Komga 1.20 or newer.")
+            assertEquals(1, komga.keysMade)
+            assertEquals(setOf(FakeKomga.OWN_KEY), komga.keyNames)
         }
     }
 
@@ -464,6 +480,8 @@ class AppTest {
         model.onEmailChange(FakeKomga.EMAIL)
         model.onPasswordChange(FakeKomga.PASSWORD)
         model.connect()
+        model.switchMethod() // Too late.
+        assertFalse(model.usesOwnKey)
         waitWithoutScreen { !model.connecting }
         assertEquals(null, model.error)
         assertEquals("", model.password)

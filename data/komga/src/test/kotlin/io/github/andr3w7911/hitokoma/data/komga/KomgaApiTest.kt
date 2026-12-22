@@ -100,6 +100,15 @@ class KomgaApiTest {
         assertEquals(listOf("made-key"), request.headers.getAll(API_KEY_HEADER))
     }
 
+    @Test fun `removes a key with the password alone, although another key is in use`() = runTest {
+        status = HttpStatusCode.NoContent
+        body = ""
+        api.removeKey(server.copy(apiKey = "made-key", keyId = "0A"), login)
+        val headers = requests.single().headers
+        assertTrue(headers[HttpHeaders.Authorization]!!.startsWith("Basic "))
+        assertNull(headers[API_KEY_HEADER])
+    }
+
     @Test fun `lists series that aren't deleted, by title`() = runTest {
         body = """{"content":[{"id":"0A","booksCount":3,"booksUnreadCount":1,"metadata":{"title":"Berserk","readingDirection":"RIGHT_TO_LEFT"}}],"last":true}"""
         val slice = api.series("lib", index = 2)
