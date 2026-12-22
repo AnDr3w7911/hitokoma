@@ -3,6 +3,7 @@ package io.github.andr3w7911.hitokoma.data.komga
 import java.net.IDN
 import java.net.URI
 import java.net.URISyntaxException
+import java.text.Normalizer
 
 /** A Komga server and the API key to use with it. [url] has no trailing slash. */
 data class KomgaServer(val url: String, val apiKey: String) {
@@ -17,6 +18,8 @@ sealed interface ServerAddress {
     data object Invalid : ServerAddress
 }
 
+private const val MAX_ADDRESS_LENGTH = 2_000
+
 /** `https://`, however it was typed: `https:`, `https//`, `https;//`, or twice over. */
 private val typedScheme = Regex("""^(?:(https?)(?:[:;]?[/\\]+|[:;](?!\d)))+""", RegexOption.IGNORE_CASE)
 
@@ -29,6 +32,7 @@ fun parseServerAddress(input: String, allowsHttp: (host: String) -> Boolean): Se
     // Keyboards add spaces, and copied text can bring invisible characters. An address has neither.
     val typed = input.filterNot { it.isWhitespace() || it.isISOControl() || it.category == CharCategory.FORMAT }
     if (typed.isEmpty()) return ServerAddress.Missing
+    if (typed.length > MAX_ADDRESS_LENGTH) return ServerAddress.Invalid // Matching a long text would freeze the app.
     val text = typed.replace(typedScheme) { "${it.groupValues[1].lowercase()}://" }
     val uri = try {
         URI(if ("://" in text) text else "https://$text")
@@ -61,15 +65,16 @@ private fun URI.hostAndPort(): Pair<String, Int?>? {
     if (userInfo != null) return null
     host?.let { return it.lowercase() to port.takeIf { number -> number != -1 } }
     val match = otherHost.matchEntire(rawAuthority.orEmpty()) ?: return null
-    val (name, port) = match.destructured
-    if (name.none { it == '_' || it > '~' }) return null
+    val name = Normalizer.normalize(match.groupValues[1], Normalizer.Form.NFC).lowercase()
+    val port = match.groupValues[2].toIntOrNull()
+    if (name.all { it <= '~' }) return if ('_' in name) name to port else null
     // DNS only knows English letters, so "münchen.de" is looked up as "xn--mnchen-3ya.de".
     val ascii = try {
         IDN.toASCII(name)
     } catch (_: IllegalArgumentException) {
         return null
     }
-    // Some characters turn into others that end a host name, such as "℀" into "a/c".
-    if (ascii.any { !it.isLetterOrDigit() && it !in "-_." }) return null
-    return ascii.lowercase() to port.toIntOrNull()
+    // Java follows old rules, which turn some names into another site's: "straße.de" into "strasse.de", and "℀" into "a/c".
+    // The API key mustn't go there.
+    return if (IDN.toUnicode(ascii) == name) ascii to port else null
 }

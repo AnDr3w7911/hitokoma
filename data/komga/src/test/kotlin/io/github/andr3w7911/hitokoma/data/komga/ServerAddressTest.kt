@@ -52,6 +52,20 @@ class ServerAddressTest {
     @Test fun `accepts names with other letters`() {
         assertUrl("https://xn--mnchen-3ya.de/komga", "https://München.de/komga")
         assertUrl("https://xn--bcher-kva.example.com:8443", "bücher.example.com:8443")
+        assertUrl("https://xn--mnchen-3ya.de", "mu\u0308nchen.de") // The same letter, typed as two characters.
+    }
+
+    @Test fun `never turns a name into another site's`() {
+        for (input in listOf("straße.de", "faß.example.com", "βόλος.com", "evil.c\u2100.example.com")) {
+            assertEquals(input, ServerAddress.Invalid, parse(input))
+        }
+        assertUrl("https://xn--strae-oqa.de", "xn--strae-oqa.de")
+    }
+
+    @Test(timeout = 5_000) fun `gives up on very long text`() {
+        for (input in listOf("a".repeat(100_000) + "!", "https://".repeat(10_000), "a.".repeat(50_000))) {
+            assertEquals(ServerAddress.Invalid, parse(input))
+        }
     }
 
     @Test fun `says when nothing was typed`() {
@@ -63,7 +77,7 @@ class ServerAddressTest {
             "what!", "ftp://example.com", "https://", "https://user:pass@example.com", "user@my_server",
             "192.168.1.20.25600", "192.168.1.20;25600", "example.com:99999", "my_server:99999",
             "a".repeat(64), "a.".repeat(127) + "com", "https://[fe80::1%25wlan0]:25600", "//nas/?a=://",
-            "evil.c\u2100.example.com", "ü".repeat(64) + ".de", "münchen.de:99999",
+            "ü".repeat(64) + ".de", "münchen.de:99999",
         )
         for (input in inputs) {
             assertEquals(input, ServerAddress.Invalid, parse(input))
