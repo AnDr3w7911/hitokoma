@@ -10,7 +10,7 @@ changing how the modules fit together. Commit, push or open a pull request only 
 
 ## Never in this repo
 
-The repo is private now but will go public, and old commits stay readable. So never commit:
+Treat everything here as public, because old commits stay readable. So never commit:
 
 - **Comic pages, covers or books.** They're copyrighted. Tests draw their own images.
 - **Detection models.** They're downloaded, not committed.
@@ -28,7 +28,15 @@ its code can be reused here, but never its pages.
 ./gradlew assembleDebug testDebugUnitTest :app:lintDebug
 ```
 
-CI runs the same command. It needs JDK 21, and the Android SDK from `ANDROID_HOME` or `local.properties`.
+CI runs the same command. It needs the Android SDK, from `ANDROID_HOME` or `local.properties`, and JDK 25. An older JDK
+can start Gradle, which then downloads 25 to run on.
+
+Neither that command nor CI runs the test of the API key's encryption, because only a device has the Android Keystore.
+After changing `:data:local`, run it with a phone or emulator connected:
+
+```
+./gradlew :data:local:connectedDebugAndroidTest
+```
 
 On a phone, update with `adb install -r`. Uninstalling the app also removes the saved server and API key.
 
@@ -37,8 +45,9 @@ On a phone, update with `adb install -r`. Uninstalling the app also removes the 
 - **Komga:** read [docs/komga-api.md](docs/komga-api.md) before changing `:data:komga` or how images load. Add to it
   when Komga does something surprising, and make `FakeKomga` in the app's tests do the same.
 - **The API key** goes only to the server it belongs to, over HTTPS. Keep it out of logs, error text, `toString`, saved
-  state and navigation routes.
+  state and navigation routes. The one exception to HTTPS is deliberate: debug builds accept `http://localhost`, for a
+  test server reached through `adb reverse`.
 - **Detection never gets in the way of reading.** If it fails or isn't sure, show the whole page.
 - **Some versions are held back on purpose.** Compose and Coil stay where they are until the project moves to SDK 37.1.
   The comments in [libs.versions.toml](gradle/libs.versions.toml) say why, and lint's "newer version" warnings for them
-  are expected.
+  are expected. For anything else lint says is out of date, mention it and ask before updating.

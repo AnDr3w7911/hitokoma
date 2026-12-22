@@ -59,7 +59,8 @@ Manga, borderless or overlapping panels, and dark pages with black gutters are t
 
 ## Building
 
-You need JDK 21 and Android SDK 37.0. Open the folder in Android Studio, or run:
+You need JDK 25 and Android SDK 37.0. If Gradle only finds an older JDK, it downloads 25 itself. Open the folder in
+Android Studio, or run:
 
 ```
 ./gradlew assembleDebug testDebugUnitTest :app:lintDebug
