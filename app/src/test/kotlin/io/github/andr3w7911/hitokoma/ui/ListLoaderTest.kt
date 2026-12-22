@@ -53,6 +53,25 @@ class ListLoaderTest {
         assertEquals(listOf(0, 1, 1), asked)
     }
 
+    @Test fun `goes on when a slice only has repeats`() = runTest {
+        val loader = loader(listOf("a", "b"), listOf("a", "b"), listOf("c"))
+        runCurrent()
+        loader.loadMore()
+        runCurrent()
+        assertEquals(listOf("a", "b", "c"), loader.state.value.items)
+        assertTrue(loader.state.value.complete)
+        assertFalse(loader.state.value.loading)
+    }
+
+    @Test fun `stops at an empty slice, even if the server says there's more`() = runTest {
+        val loader = loader(listOf("a"), emptyList(), listOf("b"))
+        runCurrent()
+        loader.loadMore()
+        runCurrent()
+        assertTrue(loader.state.value.complete)
+        assertEquals(listOf(0, 1), asked)
+    }
+
     @Test fun `shows an item once when the server repeats it`() = runTest {
         val loader = loader(listOf("a", "b"), listOf("b", "c"))
         runCurrent()

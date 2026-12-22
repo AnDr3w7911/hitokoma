@@ -70,12 +70,17 @@ class ListLoader<T>(
         _state.value = now.copy(loading = true, error = null)
         scope.launch {
             try {
-                val slice = fetch(nextIndex++)
-                _state.update {
-                    it.copy(items = (it.items + slice.content).distinctBy(id), loading = false, complete = slice.last)
-                }
+                do {
+                    val slice = fetch(nextIndex)
+                    nextIndex++
+                    val before = _state.value.items
+                    val items = (before + slice.content).distinctBy(id)
+                    val complete = slice.last || slice.content.isEmpty()
+                    // The user can't scroll any further if nothing was added, so nothing else would ask for the next slice.
+                    val goOn = !complete && items.size == before.size
+                    _state.update { it.copy(items = items, loading = goOn, complete = complete) }
+                } while (goOn)
             } catch (e: KomgaException) {
-                nextIndex--
                 _state.update { it.copy(loading = false, error = e) }
             }
         }
