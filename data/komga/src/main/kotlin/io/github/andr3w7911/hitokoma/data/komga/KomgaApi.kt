@@ -12,7 +12,9 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.encodeURLPathPart
+import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,8 +49,7 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
             val answer = send(url + KEYS) {
                 method = HttpMethod.Post
                 basicAuth(login.email, login.password)
-                contentType(ContentType.Application.Json)
-                setBody(buildJsonObject { put("comment", if (number == 1) name else "$name ($number)") }.toString())
+                setBody(SentOnce(buildJsonObject { put("comment", if (number == 1) name else "$name ($number)") }))
             }
             if (answer.status == 400 && KEY_NAME_TAKEN in answer.body) continue
             if (answer.status == 401) throw KomgaException.LoginRejected()
@@ -154,6 +155,17 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
             in 500..599 -> throw KomgaException.ServerError(status)
             else -> throw KomgaException.UnexpectedAnswer()
         }
+    }
+
+    /**
+     * A body for a request that mustn't be repeated. When the connection drops, OkHttp sends most requests again by
+     * itself, and Komga would make a second key. It doesn't repeat a stream.
+     */
+    private class SentOnce(json: JsonObject) : OutgoingContent.ReadChannelContent() {
+        private val bytes = json.toString().encodeToByteArray()
+        override val contentType = ContentType.Application.Json
+        override val contentLength = bytes.size.toLong()
+        override fun readFrom() = ByteReadChannel(bytes)
     }
 
     /** Not a data class, because its text would show the key. */
