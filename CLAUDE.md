@@ -25,13 +25,13 @@ its code can be reused here, but never its pages.
 ## Build and test
 
 ```
-./gradlew assembleDebug testDebugUnitTest :app:lintDebug
+./gradlew assembleDebug testDebugUnitTest :app:lintDebug :data:local:assembleDebugAndroidTest
 ```
 
 CI runs the same command. It needs the Android SDK, from `ANDROID_HOME` or `local.properties`, and JDK 25. An older JDK
 can start Gradle, which then downloads 25 to run on.
 
-Neither that command nor CI runs the test of the API key's encryption, because only a device has the Android Keystore.
+That command and CI only compile the test of the API key's encryption, because only a device has the Android Keystore.
 After changing `:data:local`, run it with a phone or emulator connected:
 
 ```

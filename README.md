@@ -63,7 +63,7 @@ You need JDK 25 and Android SDK 37.0. If Gradle only finds an older JDK, it down
 Android Studio, or run:
 
 ```
-./gradlew assembleDebug testDebugUnitTest :app:lintDebug
+./gradlew assembleDebug testDebugUnitTest :app:lintDebug :data:local:assembleDebugAndroidTest
 ```
 
 CI runs the same command on every push.
