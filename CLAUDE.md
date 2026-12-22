@@ -1,0 +1,44 @@
+# Hitokoma
+
+Native Android comic reader for a Komga server. [README.md](README.md) covers what it does, the modules and how
+detection works.
+
+## Who decides
+
+The maintainer leads: they own the architecture, the choice of libraries and code review. Ask before adding a library or
+changing how the modules fit together. Commit, push or open a pull request only when asked.
+
+## Never in this repo
+
+The repo is private now but will go public, and old commits stay readable. So never commit:
+
+- **Comic pages, covers or books.** They're copyrighted. Tests draw their own images.
+- **Detection models.** They're downloaded, not committed.
+- **API keys, or anything about a real server,** such as its address or what's in its library.
+- **Built APKs.**
+- **A personal email address.** Commits use the GitHub no-reply address. In a new clone, set `user.email` to it before
+  the first commit.
+
+`.gitignore` catches most of these. Don't force past it. The prototype that tested detection holds real comic pages:
+its code can be reused here, but never its pages.
+
+## Build and test
+
+```
+./gradlew assembleDebug testDebugUnitTest :app:lintDebug
+```
+
+CI runs the same command. It needs JDK 21, and the Android SDK from `ANDROID_HOME` or `local.properties`.
+
+On a phone, update with `adb install -r`. Uninstalling the app also removes the saved server and API key.
+
+## Rules for the code
+
+- **Komga:** read [docs/komga-api.md](docs/komga-api.md) before changing `:data:komga` or how images load. Add to it
+  when Komga does something surprising, and make `FakeKomga` in the app's tests do the same.
+- **The API key** goes only to the server it belongs to, over HTTPS. Keep it out of logs, error text, `toString`, saved
+  state and navigation routes.
+- **Detection never gets in the way of reading.** If it fails or isn't sure, show the whole page.
+- **Some versions are held back on purpose.** Compose and Coil stay where they are until the project moves to SDK 37.1.
+  The comments in [libs.versions.toml](gradle/libs.versions.toml) say why, and lint's "newer version" warnings for them
+  are expected.
