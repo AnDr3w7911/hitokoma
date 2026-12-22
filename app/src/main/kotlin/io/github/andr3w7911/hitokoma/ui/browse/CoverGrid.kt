@@ -20,6 +20,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -29,10 +31,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.dropUnlessResumed
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.LoadedList
+import java.util.UUID
 
 /** What a cell shows under its cover. A cell that isn't [enabled] is dimmed and can't be opened. */
 data class Caption(val title: String, val detail: String, val enabled: Boolean = true)
@@ -48,6 +53,8 @@ fun <T> CoverGrid(
     onLoadMore: () -> Unit,
     insets: PaddingValues,
 ) {
+    // Covers in memory are used without asking the server, so only until the list is closed. They may change later.
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
     val error = list.error
     if (list.items.isEmpty()) {
         val modifier = Modifier.padding(insets)
@@ -74,7 +81,7 @@ fun <T> CoverGrid(
             if (index >= list.items.size - LOAD_AHEAD && error == null) {
                 LaunchedEffect(list.items.size) { onLoadMore() }
             }
-            Cell(covered.coverUrl, caption(covered.item), onClick = { onOpen(covered.item) })
+            Cell(covered.coverUrl, visit, caption(covered.item), onClick = { onOpen(covered.item) })
         }
         if (error != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -87,7 +94,8 @@ fun <T> CoverGrid(
 }
 
 @Composable
-private fun Cell(coverUrl: String, caption: Caption, onClick: () -> Unit) {
+private fun Cell(coverUrl: String, visit: String, caption: Caption, onClick: () -> Unit) {
+    val context = LocalPlatformContext.current
     Column(
         Modifier
             .clip(MaterialTheme.shapes.small)
@@ -96,7 +104,9 @@ private fun Cell(coverUrl: String, caption: Caption, onClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         AsyncImage(
-            model = coverUrl,
+            model = remember(coverUrl, visit) {
+                ImageRequest.Builder(context).data(coverUrl).memoryCacheKeyExtra("visit", visit).build()
+            },
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
