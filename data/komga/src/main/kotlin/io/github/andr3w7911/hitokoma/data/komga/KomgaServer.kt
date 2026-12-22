@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma.data.komga
 
+import java.net.IDN
 import java.net.URI
 import java.net.URISyntaxException
 
@@ -50,12 +51,25 @@ fun parseServerAddress(input: String, allowsHttp: (host: String) -> Boolean): Se
 private fun String.canBeLookedUp() =
     '%' !in this && length <= 253 && (startsWith('[') || removeSuffix(".").split('.').all { it.length in 1..63 })
 
-/** Java leaves [URI.host] empty for names with an underscore, which home networks do use. Android doesn't. */
-private val underscoreHost = Regex("""([\w-]*[A-Za-z_-][\w-]*(?:\.[\w-]+)*)(?::(\d{1,5}))?""")
+/**
+ * [URI.host] is empty for names with other than English letters, and in Java, but not on Android, for names with an
+ * underscore, which home networks do use.
+ */
+private val otherHost = Regex("""([\w\P{ASCII}-]*[A-Za-z_\P{ASCII}-][\w\P{ASCII}-]*(?:\.[\w\P{ASCII}-]+)*)(?::(\d{1,5}))?""")
 
 private fun URI.hostAndPort(): Pair<String, Int?>? {
     if (userInfo != null) return null
     host?.let { return it.lowercase() to port.takeIf { number -> number != -1 } }
-    val match = underscoreHost.matchEntire(rawAuthority.orEmpty())?.takeIf { '_' in it.value } ?: return null
-    return match.groupValues[1].lowercase() to match.groupValues[2].toIntOrNull()
+    val match = otherHost.matchEntire(rawAuthority.orEmpty()) ?: return null
+    val (name, port) = match.destructured
+    if (name.none { it == '_' || it > '~' }) return null
+    // DNS only knows English letters, so "münchen.de" is looked up as "xn--mnchen-3ya.de".
+    val ascii = try {
+        IDN.toASCII(name)
+    } catch (_: IllegalArgumentException) {
+        return null
+    }
+    // Some characters turn into others that end a host name, such as "℀" into "a/c".
+    if (ascii.any { !it.isLetterOrDigit() && it !in "-_." }) return null
+    return ascii.lowercase() to port.toIntOrNull()
 }

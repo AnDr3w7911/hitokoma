@@ -49,6 +49,11 @@ class ServerAddressTest {
         assertUrl("https://https.example.com", "https.example.com")
     }
 
+    @Test fun `accepts names with other letters`() {
+        assertUrl("https://xn--mnchen-3ya.de/komga", "https://München.de/komga")
+        assertUrl("https://xn--bcher-kva.example.com:8443", "bücher.example.com:8443")
+    }
+
     @Test fun `says when nothing was typed`() {
         for (input in listOf("", "   ", "\u200B")) assertEquals(ServerAddress.Missing, parse(input))
     }
@@ -58,6 +63,7 @@ class ServerAddressTest {
             "what!", "ftp://example.com", "https://", "https://user:pass@example.com", "user@my_server",
             "192.168.1.20.25600", "192.168.1.20;25600", "example.com:99999", "my_server:99999",
             "a".repeat(64), "a.".repeat(127) + "com", "https://[fe80::1%25wlan0]:25600", "//nas/?a=://",
+            "evil.c\u2100.example.com", "ü".repeat(64) + ".de", "münchen.de:99999",
         )
         for (input in inputs) {
             assertEquals(input, ServerAddress.Invalid, parse(input))
