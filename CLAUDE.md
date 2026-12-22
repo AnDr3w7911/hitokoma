@@ -38,7 +38,8 @@ After changing `:data:local`, run it with a phone or emulator connected:
 ./gradlew :data:local:connectedDebugAndroidTest
 ```
 
-On a phone, update with `adb install -r`. Uninstalling the app also removes the saved server and API key.
+On a phone, update with `adb install -r`. Uninstalling the app also removes the saved server and API key from the phone,
+but leaves the key in Komga.
 
 ## Rules for the code
 

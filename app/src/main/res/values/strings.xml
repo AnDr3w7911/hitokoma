@@ -6,7 +6,7 @@
     <string name="more_options">More options</string>
     <string name="sign_out">Sign out</string>
     <string name="sign_out_failed">Couldn’t sign out</string>
-    <string name="sign_out_failed_help">Your API key is still saved on this phone. Free up some storage and try again, or remove this key in Komga’s web page.</string>
+    <string name="sign_out_failed_help">Your API key is still saved on this phone. Free up some storage and try again, or remove the key in Komga’s web page. Unless you made it yourself, it’s called “Hitokoma on” and your phone’s model.</string>
     <string name="ok">OK</string>
 
     <string name="connect_title">Connect to Komga</string>

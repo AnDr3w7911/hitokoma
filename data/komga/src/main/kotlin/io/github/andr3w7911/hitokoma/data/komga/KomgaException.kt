@@ -16,7 +16,7 @@ sealed class KomgaException(message: String, cause: Throwable? = null) : Excepti
     /** The server doesn't accept the email or password. */
     class LoginRejected : KomgaException("The server rejected the email or password")
 
-    /** The key works, but its user isn't allowed to do this. */
+    /** The key or login works, but its user isn't allowed to do this. */
     class NotAllowed : KomgaException("The user isn't allowed to do this")
 
     /** The library, series or book isn't there any more. */
