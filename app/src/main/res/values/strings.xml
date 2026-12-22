@@ -32,6 +32,8 @@
     <string name="book_in_progress">Page %1$d of %2$d</string>
     <string name="book_read">Read</string>
     <string name="book_no_pages">No pages to show</string>
+    <string name="reader_show_bar">Show the title bar</string>
+    <string name="reader_hide_bar">Hide the title bar</string>
     <string name="reader_position">%1$d of %2$d</string>
 
     <string name="error_no_address">Enter your server’s address.</string>

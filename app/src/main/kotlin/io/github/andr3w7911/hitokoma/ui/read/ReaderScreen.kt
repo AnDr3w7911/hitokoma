@@ -1,5 +1,9 @@
 package io.github.andr3w7911.hitokoma.ui.read
 
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.LocalActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +15,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.network.HttpException
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.reader.PagedReader
 import io.github.andr3w7911.hitokoma.reader.ReaderPage
@@ -60,8 +66,16 @@ fun ReaderScreen(
 private fun Book(pages: List<ReaderPage>, title: String, rightToLeft: Boolean, onBack: () -> Unit) {
     val pager = rememberPagerState { pages.size }
     var showBar by rememberSaveable { mutableStateOf(true) }
+    if (!showBar) LightStatusIcons()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        PagedReader(pages, pager, rightToLeft, onTap = { showBar = !showBar })
+        PagedReader(
+            pages = pages,
+            state = pager,
+            rightToLeft = rightToLeft,
+            explain = { explain(it) },
+            tapLabel = stringResource(if (showBar) R.string.reader_hide_bar else R.string.reader_show_bar),
+            onTap = { showBar = !showBar },
+        )
         AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
             TitleBar(title, onBack) {
                 Text(
@@ -70,5 +84,19 @@ private fun Book(pages: List<ReaderPage>, title: String, rightToLeft: Boolean, o
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun explain(error: Throwable): String? =
+    if ((error as? HttpException)?.response?.code == 403) stringResource(R.string.error_not_allowed) else null
+
+/** Without the title bar, the clock and status icons are on black. In the light theme they'd be black too. */
+@Composable
+private fun LightStatusIcons() {
+    val activity = LocalActivity.current as? ComponentActivity ?: return
+    DisposableEffect(activity) {
+        activity.enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        onDispose { activity.enableEdgeToEdge() }
     }
 }
