@@ -14,6 +14,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
+import coil3.disk.DiskCache
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
@@ -121,13 +122,33 @@ class SignOutTest {
 
     @Test
     fun `succeeds when Komga can't be reached or doesn't know the key any more`() = runBlocking {
-        for (failure in listOf(SocketTimeoutException(), null)) {
-            store.save(server)
-            komga.failure = failure
-            if (failure == null) store.save(server.copy(keyId = "gone"))
-            assertTrue(signOut())
-            assertEquals(emptyPreferences(), storage.data.value)
-            assertEquals(setOf(FakeKomga.OWN_KEY), komga.keyNames)
+        store.save(server)
+        komga.failure = SocketTimeoutException()
+        assertTrue(signOut())
+        assertEquals(emptyPreferences(), storage.data.value)
+        assertEquals(setOf(FakeKomga.OWN_KEY), komga.keyNames)
+
+        store.save(server)
+        komga.failure = null
+        komga.removeKeys()
+        assertTrue(signOut())
+        assertEquals(emptyPreferences(), storage.data.value)
+    }
+
+    @OptIn(DelicateCoilApi::class)
+    @Test
+    fun `removes the key from Komga without waiting for the images`() = runBlocking {
+        var removedMeanwhile = false
+        val images = SingletonImageLoader.get(ApplicationProvider.getApplicationContext())
+        val slowCache = object : DiskCache by images.diskCache!! {
+            override fun clear() {
+                repeat(500) { if (komga.keyNames.isNotEmpty()) Thread.sleep(10) }
+                removedMeanwhile = komga.keyNames.isEmpty()
+            }
         }
+        SingletonImageLoader.setUnsafe(images.newBuilder().diskCache(slowCache).build())
+        store.save(server)
+        assertTrue(signOut())
+        assertTrue(removedMeanwhile)
     }
 }

@@ -7,6 +7,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -21,18 +22,20 @@ class SignOut(private val context: Context, private val store: ServerStore, priv
         } catch (_: IOException) {
             return@withContext false
         }
+        // Meanwhile, because clearing the images takes a while, and so does finding out that there's no connection.
+        launch {
+            try {
+                server?.let { api.removeKey(it) }
+            } catch (_: KomgaException) {
+                // It stays in Komga's list, but this phone can't use it any more.
+            }
+        }
         val images = SingletonImageLoader.get(context)
         images.memoryCache?.clear()
         try {
             images.diskCache?.clear()
         } catch (_: IOException) {
             // What's left can't be opened from the app, and makes way for new images.
-        }
-        // Last, because without a connection it only fails after a while.
-        try {
-            server?.let { api.removeKey(it) }
-        } catch (_: KomgaException) {
-            // It stays in Komga's list, but this phone can't use it any more.
         }
         true
     }

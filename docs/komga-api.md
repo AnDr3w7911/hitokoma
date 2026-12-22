@@ -33,8 +33,8 @@ name: `{"comment": "Hitokoma on Pixel 9"}`. The answer has the key's `id` and th
   as its `message`. Pick another name then, and leave the old key alone: another phone may be using it.
 - **A wrong email or password gives 401.** So does a right one that isn't sent as UTF-8, if it has letters such as "é".
 - **On a demo server, only admins can make keys.** Other users get 403.
-- **A key can remove itself,** which is how signing out works without the password. The answer is 204, or 404 if the key
-  is already gone.
+- **A key can remove itself,** which is how signing out works without the password. The answer is 204, or 401 if the key
+  is already gone, like any other request with a key that Komga doesn't know.
 - **Signing in with a password also starts a session,** in a `KOMGA-SESSION` cookie. The client keeps no cookies, so
   nothing but the key gives access afterwards.
 
