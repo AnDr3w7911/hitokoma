@@ -17,6 +17,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -31,9 +32,12 @@ class ServerStoreTest {
     private val server = KomgaServer("https://example.com", "secret")
 
     /** Stands in for the Keystore, which only exists on a device. */
-    private class ReversingCipher(private val keyLost: Boolean = false) : SecretCipher {
+    private class ReversingCipher(private val keyLost: Boolean = false, private val slow: Boolean = false) : SecretCipher {
         override fun encrypt(plain: String) = plain.reversed()
-        override fun decrypt(encrypted: String) = if (keyLost) null else encrypted.reversed()
+        override fun decrypt(encrypted: String): String? {
+            if (slow) Thread.sleep(200)
+            return if (keyLost) null else encrypted.reversed()
+        }
     }
 
     /** Opens the store as a fresh app start would. */
@@ -58,6 +62,18 @@ class ServerStoreTest {
             assertEquals(SavedServer.Found(server), it.loaded())
             assertEquals("secret", it.current?.apiKey)
         }
+    }
+
+    @Test fun `has the new server as soon as it's saved`() = appStart(ReversingCipher(slow = true)) {
+        it.save(server)
+        assertEquals(server, it.current)
+    }
+
+    @Test fun `doesn't save a key it can't read back`() = appStart(ReversingCipher(keyLost = true)) {
+        val failure = runCatching { it.save(server) }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertFalse("secret" in failure!!.stackTraceToString())
+        assertFalse(file.exists())
     }
 
     @Test fun `forgets the server after signing out`() {

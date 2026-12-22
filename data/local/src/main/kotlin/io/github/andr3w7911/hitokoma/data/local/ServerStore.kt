@@ -15,11 +15,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 sealed interface SavedServer {
@@ -50,12 +52,16 @@ class ServerStore(
 
     val current: KomgaServer? get() = (saved.value as? SavedServer.Found)?.server
 
+    /** Returns once [current] is the new server. Throws if it couldn't be saved, or not in a way that can be read back. */
     suspend fun save(server: KomgaServer) {
-        val encrypted = withContext(Dispatchers.IO) { cipher.encrypt(server.apiKey) }
+        val encrypted = withContext(Dispatchers.IO) {
+            cipher.encrypt(server.apiKey).also { check(cipher.decrypt(it) == server.apiKey) { UNREADABLE } }
+        }
         preferences.edit {
             it[URL] = server.url
             it[API_KEY] = encrypted
         }
+        withTimeoutOrNull(READ_BACK_MILLIS) { saved.first { it == SavedServer.Found(server) } } ?: error(UNREADABLE)
     }
 
     suspend fun clear() {
@@ -75,6 +81,8 @@ class ServerStore(
         private val URL = stringPreferencesKey("server_url")
         private val API_KEY = stringPreferencesKey("server_api_key")
         private const val RETRY_MILLIS = 2_000L
+        private const val READ_BACK_MILLIS = 5_000L
+        private const val UNREADABLE = "Can't read back the saved API key"
 
         /** Keeps the server in [file], and starts over if that gets damaged. */
         fun open(cipher: SecretCipher, scope: CoroutineScope, file: () -> File) = ServerStore(
