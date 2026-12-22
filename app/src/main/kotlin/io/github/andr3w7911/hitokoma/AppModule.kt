@@ -45,7 +45,7 @@ val appModule = module {
         val store = get<ServerStore>()
         KomgaApi(get()) { store.current }
     }
-    single { SignOut(androidContext(), get()) }
+    single { SignOut(androidContext(), get(), get()) }
 
     viewModelOf(::ConnectViewModel)
     viewModelOf(::LibrariesViewModel)

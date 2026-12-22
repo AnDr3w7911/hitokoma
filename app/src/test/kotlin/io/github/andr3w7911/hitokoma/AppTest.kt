@@ -5,8 +5,13 @@ import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
+import android.os.Looper
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
@@ -23,18 +28,25 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import io.github.andr3w7911.hitokoma.data.komga.LocalNetworkException
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
+import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
 import io.github.andr3w7911.hitokoma.ui.connect.ConnectViewModel
+import io.github.andr3w7911.hitokoma.ui.connect.LoginEmail
 import io.ktor.client.engine.HttpClientEngine
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -46,6 +58,7 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
@@ -56,6 +69,7 @@ import javax.net.ssl.SSLHandshakeException
 /** Walks through the real app, with only the server and the Android Keystore replaced. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE) // Needed to decode images.
+@Config(qualifiers = "w360dp-h740dp") // Robolectric's own screen is smaller than any phone's.
 class AppTest {
     @get:Rule
     val compose = createEmptyComposeRule()
@@ -105,6 +119,16 @@ class AppTest {
         condition()
     }
 
+    /** For tests that open no screen. Compose would spend seconds looking for one. */
+    private fun waitWithoutScreen(condition: () -> Boolean) {
+        repeat(1_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (condition()) return
+            Thread.sleep(10)
+        }
+        fail("Nothing happened")
+    }
+
     private fun waitFor(what: SemanticsMatcher) = waitUntil { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
 
     private fun waitFor(text: String) = waitFor(hasText(text))
@@ -122,10 +146,28 @@ class AppTest {
     private fun signIn() {
         waitFor("Connect to Komga")
         type("Server address", "komga.example.com")
+        type("Email", FakeKomga.EMAIL)
+        type("Password", FakeKomga.PASSWORD)
+        tap("Connect")
+        waitFor("Comics")
+    }
+
+    private fun signInWithOwnKey() {
+        tap("Use an API key instead")
+        type("Server address", "komga.example.com")
         type("API key", "good-key")
         tap("Connect")
         waitFor("Comics")
     }
+
+    private fun signOut() {
+        waitFor("Libraries")
+        compose.onNodeWithContentDescription("More options").performClick()
+        tap("Sign out")
+        waitFor("Connect to Komga")
+    }
+
+    private val appKey = "Hitokoma on ${Build.MODEL}"
 
     private fun openIssue1() {
         signIn()
@@ -137,7 +179,7 @@ class AppTest {
     @Test
     fun `signs in when more lines were pasted along with the address and key`() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            waitFor("Connect to Komga")
+            tap("Use an API key instead")
             type("Server address", "https://komga.example.com\nThis is the one behind nginx.\n")
             compose.onNodeWithText("https://komga.example.com").assertIsDisplayed()
             type("API key", "good-key\nMade for the phone.")
@@ -147,13 +189,134 @@ class AppTest {
     }
 
     @Test
-    fun `explains what's wrong when signing in fails`() {
+    fun `signs in with an email and password pasted with more lines`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            type("Server address", "komga.example.com")
+            type("Email", " \u200B${FakeKomga.EMAIL}\u200E \nMy account") // Copied text can bring invisible characters.
+            type("Password", "\n${FakeKomga.PASSWORD}\n")
+            tap("Connect")
+            waitFor("Comics")
+        }
+    }
+
+    @Test
+    fun `makes a key for the app, and removes it when signing out`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            assertEquals(setOf(FakeKomga.OWN_KEY, appKey), komga.keyNames)
+            signOut()
+            waitUntil { komga.keyNames == setOf(FakeKomga.OWN_KEY) }
+        }
+    }
+
+    @Test
+    fun `leaves another phone's key alone`() {
+        komga.addKey(appKey.uppercase()) // Komga doesn't tell these names apart.
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            assertEquals(setOf(FakeKomga.OWN_KEY, appKey.uppercase(), "$appKey (2)"), komga.keyNames)
+            signOut()
+            waitUntil { komga.keyNames == setOf(FakeKomga.OWN_KEY, appKey.uppercase()) }
+        }
+    }
+
+    @Test
+    fun `leaves a key the user made in Komga`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signInWithOwnKey()
+            assertTrue(runBlocking { GlobalContext.get().get<SignOut>().invoke() })
+            assertEquals(setOf(FakeKomga.OWN_KEY), komga.keyNames)
+        }
+    }
+
+    @Test
+    fun `explains what's wrong with an email and password`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("Connect to Komga")
             type("Server address", "http://komga.example.com")
+            tap("Connect")
+            waitFor("Use an https:// address, so your sign-in isn’t sent in the open.")
+            type("Server address", "komga.example.com")
+            tap("Connect")
+            waitFor("Enter your Komga email and password.")
+            type("Email", FakeKomga.EMAIL)
+            tap("Connect")
+            waitFor("Enter your Komga email and password.")
+            type("Password", FakeKomga.PASSWORD.trim())
+            tap("Connect")
+            waitFor("Komga didn’t accept the email or password.")
+            komga.mayMakeKeys = false
+            type("Password", FakeKomga.PASSWORD)
+            tap("Connect")
+            waitFor("This server doesn’t let your Komga user make API keys.")
+            type("Server address", "komga.example.com/elsewhere")
+            tap("Connect")
+            waitFor("Something answered at this address, but it isn’t Komga.")
+        }
+    }
+
+    @Test
+    fun `explains that Komga is too old for the key it made`() {
+        komga.acceptsKeys = false
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            type("Server address", "komga.example.com")
+            type("Email", FakeKomga.EMAIL)
+            type("Password", FakeKomga.PASSWORD)
+            tap("Connect")
+            waitFor("This server doesn’t accept API keys from apps. Hitokoma needs Komga 1.20 or newer.")
+            assertEquals(1, komga.keysMade)
+            assertEquals(setOf(FakeKomga.OWN_KEY), komga.keyNames)
+        }
+    }
+
+    @Test
+    fun `lets a password manager fill in the email and password`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            for ((label, type) in listOf("Email" to LoginEmail, "Password" to ContentType.Password)) {
+                compose.onNodeWithText(label).assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentType, type))
+            }
+        }
+    }
+
+    @Test
+    fun `a sign-in that the app was closed on doesn't replace a newer one`() {
+        val answer = CompletableDeferred<Unit>()
+        komga.readyToMakeKeys = answer
+        val store = GlobalContext.get().get<ServerStore>()
+        fun connect(address: String) = connectModel(SavedStateHandle()).apply {
+            onAddressChange(address)
+            onEmailChange(FakeKomga.EMAIL)
+            onPasswordChange(FakeKomga.PASSWORD)
+            connect()
+        }
+        val screens = ViewModelStore()
+        screens.put("connect", connect("old.example.com"))
+        waitWithoutScreen { komga.askedForKey.isCompleted }
+        screens.clear()
+
+        komga.readyToMakeKeys = CompletableDeferred(Unit)
+        connect("new.example.com")
+        waitWithoutScreen { store.current != null }
+        val signedIn = store.current
+        assertEquals("https://new.example.com", signedIn?.url)
+
+        answer.complete(Unit)
+        waitWithoutScreen { komga.keysMade == 2 && komga.keyNames.size == 2 }
+        assertEquals(signedIn, store.current)
+        assertEquals(setOf(FakeKomga.OWN_KEY, appKey), komga.keyNames)
+    }
+
+    @Test
+    fun `explains what's wrong when signing in with a key fails`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            tap("Use an API key instead")
+            type("Server address", "http://komga.example.com")
             type("API key", "bad-key")
             tap("Connect")
-            waitFor("Use an https:// address, so your API key isn’t sent in the open.")
+            waitFor("Use an https:// address, so your sign-in isn’t sent in the open.")
             type("Server address", "komga.example.com")
             tap("Connect")
             waitFor("Komga didn’t accept the API key.")
@@ -180,9 +343,39 @@ class AppTest {
     fun `says so when the key can't be saved`() {
         keyLost = true
         ActivityScenario.launch(MainActivity::class.java).use {
-            waitFor("Connect to Komga")
+            tap("Use an API key instead")
             type("Server address", "komga.example.com")
             type("API key", "good-key")
+            tap("Connect")
+            waitFor("Couldn’t save the API key on this phone.")
+            assertEquals(setOf(FakeKomga.OWN_KEY), komga.keyNames)
+        }
+    }
+
+    @Test
+    fun `removes the key it made when that can't be saved`() {
+        keyLost = true
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            type("Server address", "komga.example.com")
+            type("Email", FakeKomga.EMAIL)
+            type("Password", FakeKomga.PASSWORD)
+            tap("Connect")
+            waitFor("Couldn’t save the API key on this phone.")
+            assertTrue(komga.askedForKey.isCompleted)
+            assertEquals(setOf(FakeKomga.OWN_KEY), komga.keyNames)
+        }
+    }
+
+    @Test
+    fun `says so when the key it made can't be saved or removed`() {
+        keyLost = true
+        komga.mayRemoveKeys = false
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            type("Server address", "komga.example.com")
+            type("Email", FakeKomga.EMAIL)
+            type("Password", FakeKomga.PASSWORD)
             tap("Connect")
             waitFor("Couldn’t save the API key on this phone.")
         }
@@ -254,16 +447,58 @@ class AppTest {
         }
     }
 
+    private fun connectModel(state: SavedStateHandle) = GlobalContext.get().run { ConnectViewModel(get(), get(), state) }
+
     @Test
-    fun `remembers the typed address but not the key`() {
-        fun model(state: SavedStateHandle) = GlobalContext.get().run { ConnectViewModel(get(), get(), state) }
+    fun `remembers the typed address, email and way to sign in, but not the key or password`() {
         val state = SavedStateHandle()
-        model(state).apply {
+        connectModel(state).apply {
             onAddressChange("komga.example.com")
+            onEmailChange(FakeKomga.EMAIL)
+            onPasswordChange(FakeKomga.PASSWORD)
+            switchMethod()
             onKeyChange("good-key")
         }
-        assertEquals("komga.example.com", model(state).address)
-        assertEquals(setOf("address"), state.keys())
+        val restored = connectModel(state)
+        assertEquals("komga.example.com", restored.address)
+        assertEquals(FakeKomga.EMAIL, restored.email)
+        assertTrue(restored.usesOwnKey)
+        assertEquals(setOf("address", "email", "uses_own_key"), state.keys())
+    }
+
+    @Test
+    fun `forgets the password and key once they aren't needed`() {
+        val model = connectModel(SavedStateHandle())
+        model.onPasswordChange(FakeKomga.PASSWORD)
+        model.switchMethod()
+        assertEquals("", model.password)
+        model.onKeyChange("good-key")
+        model.switchMethod()
+        assertEquals("", model.apiKey)
+
+        model.onAddressChange("komga.example.com")
+        model.onEmailChange(FakeKomga.EMAIL)
+        model.onPasswordChange(FakeKomga.PASSWORD)
+        model.connect()
+        model.switchMethod() // Too late.
+        assertFalse(model.usesOwnKey)
+        waitWithoutScreen { !model.connecting }
+        assertEquals(null, model.error)
+        assertEquals("", model.password)
+    }
+
+    @Test
+    fun `signs out without a connection`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            komga.failure = SocketTimeoutException()
+            signOut()
+            waitUntil { images.diskCache!!.size == 0L }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            assertEquals(null, GlobalContext.get().get<ServerStore>().current)
+        }
     }
 
     @Test
@@ -425,10 +660,10 @@ class AppTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("Connect to Komga")
             type("Server address", "komga.example.com")
-            type("API key", "good-key")
+            type("Email", FakeKomga.EMAIL)
             for ((message, failure) in problems) {
                 komga.failure = failure
-                type("API key", "good-key")
+                type("Password", FakeKomga.PASSWORD)
                 tap("Connect")
                 waitFor(hasText(message, substring = true))
             }
@@ -441,7 +676,8 @@ class AppTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("Connect to Komga")
             type("Server address", "komga.example.com")
-            type("API key", "good-key")
+            type("Email", FakeKomga.EMAIL)
+            type("Password", FakeKomga.PASSWORD)
             komga.failure = LocalNetworkException(SocketTimeoutException())
             tap("Connect")
             waitFor("Allow access")

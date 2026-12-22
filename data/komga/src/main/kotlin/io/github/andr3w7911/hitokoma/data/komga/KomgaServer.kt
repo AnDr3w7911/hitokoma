@@ -5,11 +5,21 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.text.Normalizer
 
-/** A Komga server and the API key to use with it. [url] has no trailing slash. */
-data class KomgaServer(val url: String, val apiKey: String) {
+/**
+ * A Komga server and the API key to use with it. [url] has no trailing slash. [keyId] is Komga's ID for the key if the app
+ * made it, and null if the user did.
+ */
+data class KomgaServer(val url: String, val apiKey: String, val keyId: String? = null) {
     /** Leaves out the key, so it can't end up in a log. */
     override fun toString() = "KomgaServer(url=$url)"
 }
+
+/**
+ * What the user signs in to Komga's own web page with. The app only uses it to make an API key, and never saves it.
+ *
+ * Not a data class, because its text would show the password.
+ */
+class KomgaLogin(val email: String, val password: String)
 
 sealed interface ServerAddress {
     data class Valid(val url: String) : ServerAddress
@@ -25,8 +35,8 @@ private val typedScheme = Regex("""^(?:(https?)(?:[:;]?[/\\]+|[:;](?!\d)))+""", 
 
 /**
  * Reads a server address as a person would type or paste it. HTTPS is assumed and required, because every request carries
- * the API key. The one exception is this device itself, for development with `adb reverse`, and only if [allowsHttp] says
- * that Android lets this build use plain HTTP for that host.
+ * the API key, or the password when signing in. The one exception is this device itself, for development with
+ * `adb reverse`, and only if [allowsHttp] says that Android lets this build use plain HTTP for that host.
  */
 fun parseServerAddress(input: String, allowsHttp: (host: String) -> Boolean): ServerAddress {
     // Keyboards add spaces, and copied text can bring invisible characters. An address has neither.
@@ -75,6 +85,6 @@ private fun URI.hostAndPort(): Pair<String, Int?>? {
         return null
     }
     // Java follows old rules, which turn some names into another site's: "straße.de" into "strasse.de", and "℀" into "a/c".
-    // The API key mustn't go there.
+    // The API key and password mustn't go there.
     return if (IDN.toUnicode(ascii) == name) ascii to port else null
 }

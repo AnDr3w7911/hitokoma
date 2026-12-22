@@ -13,6 +13,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,8 +81,31 @@ class ServerStoreTest {
         assertFalse(file.exists())
     }
 
+    @Test fun `remembers which key the app made`() {
+        val own = server.copy(keyId = "0ABC")
+        appStart { it.save(own) }
+        appStart {
+            assertEquals(SavedServer.Found(own), it.loaded())
+            it.save(server) // With a key the user made.
+        }
+        appStart { assertEquals(SavedServer.Found(server), it.loaded()) }
+    }
+
     @Test fun `forgets the server after signing out`() {
-        appStart { it.save(server); it.clear() }
+        appStart { it.save(server.copy(keyId = "0ABC")); it.clear() }
+        assertFalse("0ABC" in file.readBytes().decodeToString())
+        appStart { assertEquals(SavedServer.None, it.loaded()) }
+    }
+
+    @Test fun `leaves nothing behind when the saved key can't be read back`() = runTest {
+        val job = Job()
+        val failsOnceSaved = object : SecretCipher by ReversingCipher() {
+            var tries = 0
+            override fun decrypt(encrypted: String) = if (tries++ == 0) encrypted.reversed() else null
+        }
+        val store = ServerStore.open(failsOnceSaved, CoroutineScope(Dispatchers.IO + job)) { file }
+        assertTrue(runCatching { store.save(server) }.exceptionOrNull() is IllegalStateException)
+        job.cancelAndJoin()
         appStart { assertEquals(SavedServer.None, it.loaded()) }
     }
 

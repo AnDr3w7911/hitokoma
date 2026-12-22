@@ -60,14 +60,20 @@ class ServerStore(
         preferences.edit {
             it[URL] = server.url
             it[API_KEY] = encrypted
+            val keyId = server.keyId
+            if (keyId != null) it[KEY_ID] = keyId else it.remove(KEY_ID)
         }
-        withTimeoutOrNull(READ_BACK_MILLIS) { saved.first { it == SavedServer.Found(server) } } ?: error(UNREADABLE)
+        if (withTimeoutOrNull(READ_BACK_MILLIS) { saved.first { it == SavedServer.Found(server) } } == null) {
+            clear() // The app's next start could still read it, after the user was told it isn't saved.
+            error(UNREADABLE)
+        }
     }
 
     suspend fun clear() {
         preferences.edit {
             it.remove(URL)
             it.remove(API_KEY)
+            it.remove(KEY_ID)
         }
     }
 
@@ -77,7 +83,7 @@ class ServerStore(
         // The Keystore can fail for a moment, and nothing else would try again before the app's next start.
         repeat(DECRYPT_TRIES) { attempt ->
             if (attempt > 0) delay(DECRYPT_RETRY_MILLIS)
-            cipher.decrypt(encrypted)?.let { return SavedServer.Found(KomgaServer(url, it)) }
+            cipher.decrypt(encrypted)?.let { return SavedServer.Found(KomgaServer(url, it, stored[KEY_ID])) }
         }
         return SavedServer.None
     }
@@ -85,6 +91,7 @@ class ServerStore(
     companion object {
         private val URL = stringPreferencesKey("server_url")
         private val API_KEY = stringPreferencesKey("server_api_key")
+        private val KEY_ID = stringPreferencesKey("server_key_id") // Missing for a key the user made.
         private const val RETRY_MILLIS = 2_000L
         private const val DECRYPT_TRIES = 3
         private const val DECRYPT_RETRY_MILLIS = 300L

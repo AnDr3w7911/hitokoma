@@ -17,9 +17,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -29,6 +33,9 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.ui.errorText
 import io.github.andr3w7911.hitokoma.ui.rememberLocalNetworkRequest
 import org.koin.compose.viewmodel.koinViewModel
+
+/** Compose only takes the field for an email address, but it's also the name that password managers save a password with. */
+internal val LoginEmail = ContentType.Username + ContentType.EmailAddress
 
 @Composable
 fun ConnectScreen(model: ConnectViewModel = koinViewModel()) {
@@ -52,22 +59,38 @@ fun ConnectScreen(model: ConnectViewModel = koinViewModel()) {
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
-                value = model.apiKey,
-                onValueChange = model::onKeyChange,
-                label = { Text(stringResource(R.string.connect_key)) },
-                supportingText = { Text(stringResource(R.string.connect_key_help)) },
-                singleLine = true,
-                enabled = !model.connecting,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Go,
-                ),
-                keyboardActions = KeyboardActions(onGo = { model.connect() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (model.usesOwnKey) {
+                SecretField(
+                    value = model.apiKey,
+                    onValueChange = model::onKeyChange,
+                    label = stringResource(R.string.connect_key),
+                    help = stringResource(R.string.connect_key_help),
+                    enabled = !model.connecting,
+                    onGo = model::connect,
+                )
+            } else {
+                OutlinedTextField(
+                    value = model.email,
+                    onValueChange = model::onEmailChange,
+                    label = { Text(stringResource(R.string.connect_email)) },
+                    singleLine = true,
+                    enabled = !model.connecting,
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next,
+                    ),
+                    modifier = Modifier.fillMaxWidth().semantics { contentType = LoginEmail },
+                )
+                SecretField(
+                    value = model.password,
+                    onValueChange = model::onPasswordChange,
+                    label = stringResource(R.string.connect_password),
+                    help = stringResource(R.string.connect_password_help),
+                    enabled = !model.connecting,
+                    onGo = model::connect,
+                )
+            }
             model.error?.let { Text(connectErrorText(it), color = MaterialTheme.colorScheme.error) }
             val blocked = (model.error as? ConnectError.Komga)?.error is KomgaException.LocalNetworkBlocked
             val ask = rememberLocalNetworkRequest(onAnswer = model::connect)
@@ -78,8 +101,38 @@ fun ConnectScreen(model: ConnectViewModel = koinViewModel()) {
                     Text(stringResource(if (blocked) R.string.allow_access else R.string.connect_button))
                 }
             }
+            TextButton(model::switchMethod, enabled = !model.connecting) {
+                Text(stringResource(if (model.usesOwnKey) R.string.connect_use_password else R.string.connect_use_key))
+            }
         }
     }
+}
+
+@Composable
+private fun SecretField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    help: String,
+    enabled: Boolean,
+    onGo: () -> Unit,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        supportingText = { Text(help) },
+        singleLine = true,
+        enabled = enabled,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Password, // Compose also tells password managers about it.
+            imeAction = ImeAction.Go,
+        ),
+        keyboardActions = KeyboardActions(onGo = { onGo() }),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -87,7 +140,10 @@ private fun connectErrorText(error: ConnectError): String = when (error) {
     ConnectError.NoAddress -> stringResource(R.string.error_no_address)
     ConnectError.BadAddress -> stringResource(R.string.error_address)
     ConnectError.NotHttps -> stringResource(R.string.error_not_https)
+    ConnectError.NoLogin -> stringResource(R.string.error_no_login)
     ConnectError.BadKey -> stringResource(R.string.error_key)
+    ConnectError.KeysNotAllowed -> stringResource(R.string.error_keys_not_allowed)
+    ConnectError.KomgaTooOld -> stringResource(R.string.error_komga_too_old)
     ConnectError.NotSaved -> stringResource(R.string.error_not_saved)
     is ConnectError.Komga -> errorText(error.error)
 }

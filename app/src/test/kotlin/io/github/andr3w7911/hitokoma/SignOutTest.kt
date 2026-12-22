@@ -14,6 +14,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
+import coil3.disk.DiskCache
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
@@ -32,12 +33,14 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import java.io.IOException
+import java.net.SocketTimeoutException
 
 /** Signing out when something gets in the way. [AppTest] covers the normal case. */
 @RunWith(RobolectricTestRunner::class)
@@ -68,8 +71,10 @@ class SignOutTest {
     private val storage = Storage()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val store = ServerStore(storage, PlainCipher, scope)
-    private val server = KomgaServer("https://komga.example.com", "good-key")
-    private val signOut = SignOut(ApplicationProvider.getApplicationContext(), store)
+    private val server = KomgaServer("https://komga.example.com", "good-key", keyId = "0")
+    private val komga = FakeKomga("good-key")
+    private val api = KomgaApi(komgaHttpClient(komga.engine) { store.current }) { store.current }
+    private val signOut = SignOut(ApplicationProvider.getApplicationContext(), store, api)
 
     @OptIn(DelicateCoilApi::class)
     @After
@@ -83,7 +88,6 @@ class SignOutTest {
     fun `says so when the key couldn't be removed`() {
         runBlocking { store.save(server) }
         storage.full = true
-        val api = KomgaApi(komgaHttpClient(FakeKomga("good-key").engine) { server }) { server }
         val model = LibrariesViewModel(api, signOut)
         val activity = ActivityScenario.launch(MainActivity::class.java)
         activity.onActivity { it.setContent { LibrariesScreen(onOpen = {}, model = model) } }
@@ -94,6 +98,7 @@ class SignOutTest {
             compose.onAllNodes(hasText("Couldn’t sign out")).fetchSemanticsNodes().isNotEmpty()
         }
         assertNotEquals(emptyPreferences(), storage.data.value)
+        assertEquals("The phone still needs it", setOf(FakeKomga.OWN_KEY), komga.keyNames)
         compose.onNodeWithText("OK").performClick()
         compose.onNodeWithText("Couldn’t sign out").assertDoesNotExist()
         compose.onNodeWithText("Libraries").assertIsDisplayed()
@@ -112,5 +117,38 @@ class SignOutTest {
         slow.complete(Unit)
         job.join()
         assertEquals(emptyPreferences(), storage.data.value)
+        assertEquals(emptySet<String>(), komga.keyNames)
+    }
+
+    @Test
+    fun `succeeds when Komga can't be reached or doesn't know the key any more`() = runBlocking {
+        store.save(server)
+        komga.failure = SocketTimeoutException()
+        assertTrue(signOut())
+        assertEquals(emptyPreferences(), storage.data.value)
+        assertEquals(setOf(FakeKomga.OWN_KEY), komga.keyNames)
+
+        store.save(server)
+        komga.failure = null
+        komga.removeKeys()
+        assertTrue(signOut())
+        assertEquals(emptyPreferences(), storage.data.value)
+    }
+
+    @OptIn(DelicateCoilApi::class)
+    @Test
+    fun `removes the key from Komga without waiting for the images`() = runBlocking {
+        var removedMeanwhile = false
+        val images = SingletonImageLoader.get(ApplicationProvider.getApplicationContext())
+        val slowCache = object : DiskCache by images.diskCache!! {
+            override fun clear() {
+                repeat(500) { if (komga.keyNames.isNotEmpty()) Thread.sleep(10) }
+                removedMeanwhile = komga.keyNames.isEmpty()
+            }
+        }
+        SingletonImageLoader.setUnsafe(images.newBuilder().diskCache(slowCache).build())
+        store.save(server)
+        assertTrue(signOut())
+        assertTrue(removedMeanwhile)
     }
 }

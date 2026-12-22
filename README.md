@@ -26,8 +26,14 @@ None yet. They'll go in [docs/screenshots](docs/screenshots).
 
 ## Connecting to Komga
 
-You need the server's HTTPS address and an API key, which you create in Komga's web page under your account settings. The
-key is stored encrypted with the Android Keystore and is only ever sent to that server.
+You need Komga 1.20 or newer, its HTTPS address, and the email and password you use for Komga's web page. Hitokoma uses
+the email and password only while signing in, to make an API key of its own, and doesn't keep the password. You can also
+make an API key yourself, in Komga's web page under your account settings, and paste that in instead.
+
+The key is stored encrypted with the Android Keystore and is only ever sent to that server. Signing out deletes it from
+the phone, and removes it from Komga too if Hitokoma made it. That isn't always possible, for example when you sign out
+without a connection, uninstall the app without signing out, or lose the connection while signing in. The key then stays
+in Komga's list of API keys, as "Hitokoma on" and the phone's model, until you remove it there.
 
 From Android 17, reaching a server on your home network needs a permission, which the app asks for when it's missing.
 
