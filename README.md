@@ -31,9 +31,9 @@ the email and password only while signing in, to make an API key of its own, and
 make an API key yourself, in Komga's web page under your account settings, and paste that in instead.
 
 The key is stored encrypted with the Android Keystore and is only ever sent to that server. Signing out deletes it from
-the phone, and removes it from Komga too if Hitokoma made it. If you sign out without a connection, or uninstall the app
-without signing out, the key stays in Komga's list of API keys, as "Hitokoma on" and the phone's model, until you remove
-it there.
+the phone, and removes it from Komga too if Hitokoma made it. That isn't always possible, for example when you sign out
+without a connection, uninstall the app without signing out, or lose the connection while signing in. The key then stays
+in Komga's list of API keys, as "Hitokoma on" and the phone's model, until you remove it there.
 
 From Android 17, reaching a server on your home network needs a permission, which the app asks for when it's missing.
 
