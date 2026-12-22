@@ -40,7 +40,7 @@ class KomgaApiTest {
     @Test fun `signs in with the candidate's address and key`() = runTest {
         body = """{"id":"1","email":"me@example.com","roles":["USER"],"somethingNew":true}"""
         val user = api.signIn(KomgaServer("https://other.example.com", "candidate"))
-        assertEquals("me@example.com", user.email)
+        assertEquals("1", user.id)
         assertEquals("https://other.example.com/api/v2/users/me", requests.single().url.toString())
         assertEquals(listOf("candidate"), requests.single().headers.getAll(API_KEY_HEADER))
     }
@@ -54,6 +54,7 @@ class KomgaApiTest {
         assertEquals(HttpMethod.Post, request.method)
         assertEquals("/komga/api/v1/series/list", request.url.encodedPath)
         assertEquals("2", request.url.parameters["page"])
+        assertEquals("50", request.url.parameters["size"])
         assertEquals("metadata.titleSort,asc", request.url.parameters["sort"])
         assertEquals(
             Json.parseToJsonElement("""{"condition":{"allOf":[{"libraryId":{"operator":"is","value":"lib"}},{"deleted":{"operator":"isFalse"}}]}}"""),
@@ -72,6 +73,21 @@ class KomgaApiTest {
         assertEquals(listOf(true, false, false), books.map { it.hasPages })
         assertNull(books[0].readProgress)
         assertEquals(4, books[2].readProgress?.page)
+    }
+
+    @Test fun `lists books that aren't deleted, in order`() = runTest {
+        body = """{"content":[],"last":true}"""
+        api.books("ser", index = 1)
+        val request = requests.single()
+        assertEquals(HttpMethod.Post, request.method)
+        assertEquals("/komga/api/v1/books/list", request.url.encodedPath)
+        assertEquals("1", request.url.parameters["page"])
+        assertEquals("50", request.url.parameters["size"])
+        assertEquals("metadata.numberSort,asc", request.url.parameters["sort"])
+        assertEquals(
+            Json.parseToJsonElement("""{"condition":{"allOf":[{"seriesId":{"operator":"is","value":"ser"}},{"deleted":{"operator":"isFalse"}}]}}"""),
+            Json.parseToJsonElement(request.body.toByteArray().decodeToString()),
+        )
     }
 
     @Test fun `reads ebooks made of images`() = runTest {
