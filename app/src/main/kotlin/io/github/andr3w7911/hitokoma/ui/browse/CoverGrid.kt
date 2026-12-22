@@ -1,0 +1,123 @@
+package io.github.andr3w7911.hitokoma.ui.browse
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.dropUnlessResumed
+import coil3.compose.AsyncImage
+import io.github.andr3w7911.hitokoma.ui.CenteredError
+import io.github.andr3w7911.hitokoma.ui.CenteredMessage
+import io.github.andr3w7911.hitokoma.ui.CenteredProgress
+import io.github.andr3w7911.hitokoma.ui.LoadedList
+
+/** What a cell shows under its cover. A cell that isn't [enabled] is dimmed and can't be opened. */
+data class Caption(val title: String, val detail: String, val enabled: Boolean = true)
+
+/** Covers in a grid that asks for more as the user scrolls. */
+@Composable
+fun <T> CoverGrid(
+    list: LoadedList<Covered<T>>,
+    id: (T) -> String,
+    caption: @Composable (T) -> Caption,
+    emptyText: String,
+    onOpen: (T) -> Unit,
+    onLoadMore: () -> Unit,
+    insets: PaddingValues,
+) {
+    val error = list.error
+    if (list.items.isEmpty()) {
+        val modifier = Modifier.padding(insets)
+        when {
+            error != null -> CenteredError(error, modifier, onRetry = onLoadMore)
+            list.complete -> CenteredMessage(emptyText, modifier)
+            else -> CenteredProgress(modifier)
+        }
+        return
+    }
+    val direction = LocalLayoutDirection.current
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 104.dp),
+        contentPadding = PaddingValues(
+            start = insets.calculateStartPadding(direction) + 16.dp,
+            top = insets.calculateTopPadding() + 8.dp,
+            end = insets.calculateEndPadding(direction) + 16.dp,
+            bottom = insets.calculateBottomPadding() + 16.dp,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        itemsIndexed(list.items, key = { _, it -> id(it.item) }) { index, covered ->
+            if (index >= list.items.size - LOAD_AHEAD && error == null) {
+                LaunchedEffect(list.items.size) { onLoadMore() }
+            }
+            Cell(covered.coverUrl, caption(covered.item), onClick = { onOpen(covered.item) })
+        }
+        if (error != null) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                CenteredError(error, Modifier.heightIn(min = 160.dp), onRetry = onLoadMore)
+            }
+        } else if (list.loading) {
+            item(span = { GridItemSpan(maxLineSpan) }) { CenteredProgress(Modifier.height(80.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun Cell(coverUrl: String, caption: Caption, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .clip(MaterialTheme.shapes.small)
+            .clickable(enabled = caption.enabled, onClick = dropUnlessResumed(block = onClick))
+            .alpha(if (caption.enabled) 1f else 0.5f),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        AsyncImage(
+            model = coverUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(COVER_RATIO)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        )
+        Text(
+            caption.title,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            caption.detail,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private const val COVER_RATIO = 0.65f
+private const val LOAD_AHEAD = 15

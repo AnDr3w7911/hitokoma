@@ -1,0 +1,63 @@
+package io.github.andr3w7911.hitokoma.ui
+
+import io.github.andr3w7911.hitokoma.data.komga.KomgaException
+import io.github.andr3w7911.hitokoma.data.komga.KomgaSlice
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ListLoaderTest {
+    private val asked = mutableListOf<Int>()
+    private var failing = false
+
+    private fun TestScope.loader(vararg slices: List<String>) = ListLoader<String>(this, id = { it }) { index ->
+        asked += index
+        if (failing) throw KomgaException.ServerError(500)
+        KomgaSlice(slices[index], last = index == slices.lastIndex)
+    }
+
+    @Test fun `loads slices in order and stops at the last`() = runTest {
+        val loader = loader(listOf("a", "b"), listOf("c"))
+        loader.loadMore()       // Already loading, so ignored.
+        runCurrent()
+        assertEquals(listOf("a", "b"), loader.state.value.items)
+        assertFalse(loader.state.value.complete)
+        loader.loadMore()
+        runCurrent()
+        loader.loadMore()
+        runCurrent()
+        assertEquals(listOf("a", "b", "c"), loader.state.value.items)
+        assertTrue(loader.state.value.complete)
+        assertEquals(listOf(0, 1), asked)
+    }
+
+    @Test fun `keeps what it has after a failure and retries the same slice`() = runTest {
+        val loader = loader(listOf("a"), listOf("b"))
+        runCurrent()
+        failing = true
+        loader.loadMore()
+        runCurrent()
+        assertEquals(listOf("a"), loader.state.value.items)
+        assertTrue(loader.state.value.error is KomgaException.ServerError)
+        failing = false
+        loader.loadMore()
+        runCurrent()
+        assertEquals(listOf("a", "b"), loader.state.value.items)
+        assertEquals(null, loader.state.value.error)
+        assertEquals(listOf(0, 1, 1), asked)
+    }
+
+    @Test fun `shows an item once when the server repeats it`() = runTest {
+        val loader = loader(listOf("a", "b"), listOf("b", "c"))
+        runCurrent()
+        loader.loadMore()
+        runCurrent()
+        assertEquals(listOf("a", "b", "c"), loader.state.value.items)
+    }
+}

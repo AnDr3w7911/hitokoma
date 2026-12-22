@@ -1,0 +1,36 @@
+package io.github.andr3w7911.hitokoma
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import io.github.andr3w7911.hitokoma.ui.browse.BooksViewModel
+import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
+import io.github.andr3w7911.hitokoma.ui.read.ReaderViewModel
+import io.ktor.client.HttpClientConfig
+import kotlinx.coroutines.CoroutineScope
+import org.junit.Test
+import org.koin.core.annotation.KoinExperimentalAPI
+import org.koin.test.verify.definition
+import org.koin.test.verify.injectedParameters
+import org.koin.test.verify.verify
+
+class AppModuleTest {
+    @OptIn(KoinExperimentalAPI::class)
+    @Test
+    fun `nothing is missing from the app module`() {
+        appModule.verify(
+            // Made inside the definitions, not looked up.
+            extraTypes = listOf(
+                Context::class,
+                DataStore::class,
+                CoroutineScope::class,
+                HttpClientConfig::class,
+                Function0::class,
+            ),
+            injections = injectedParameters(
+                definition<SeriesViewModel>(String::class),
+                definition<BooksViewModel>(String::class),
+                definition<ReaderViewModel>(String::class),
+            ),
+        )
+    }
+}

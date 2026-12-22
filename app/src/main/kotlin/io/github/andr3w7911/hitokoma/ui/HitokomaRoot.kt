@@ -1,0 +1,85 @@
+package io.github.andr3w7911.hitokoma.ui
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import io.github.andr3w7911.hitokoma.data.local.SavedServer
+import io.github.andr3w7911.hitokoma.data.local.ServerStore
+import io.github.andr3w7911.hitokoma.ui.browse.BooksScreen
+import io.github.andr3w7911.hitokoma.ui.browse.LibrariesScreen
+import io.github.andr3w7911.hitokoma.ui.browse.SeriesScreen
+import io.github.andr3w7911.hitokoma.ui.connect.ConnectScreen
+import io.github.andr3w7911.hitokoma.ui.read.ReaderScreen
+import kotlinx.serialization.Serializable
+import org.koin.compose.koinInject
+
+@Serializable
+internal data object LibrariesRoute
+
+// Not private: Navigation looks the routes up by reflection.
+// Titles have a default so Navigation passes them as optional values, which may hold any text.
+@Serializable
+internal data class SeriesRoute(val libraryId: String, val title: String = "")
+
+@Serializable
+internal data class BooksRoute(val seriesId: String, val rightToLeft: Boolean, val title: String = "")
+
+@Serializable
+internal data class ReaderRoute(val bookId: String, val rightToLeft: Boolean, val title: String = "")
+
+/** Shows the sign-in screen until a server is saved, then the comics on it. */
+@Composable
+fun HitokomaRoot(store: ServerStore = koinInject()) {
+    val saved by store.saved.collectAsStateWithLifecycle()
+    when (val current = saved) {
+        SavedServer.Loading -> Surface(Modifier.fillMaxSize()) {}
+        SavedServer.None -> ConnectScreen()
+        is SavedServer.Found -> key(current.server.url) {
+            // Without an owner of its own, Navigation would keep the screens' view models until the app closes.
+            CompositionLocalProvider(LocalViewModelStoreOwner provides rememberViewModelStoreOwner()) { Comics() }
+        }
+    }
+}
+
+@Composable
+private fun Comics() {
+    val nav = rememberNavController()
+    NavHost(nav, startDestination = LibrariesRoute) {
+        composable<LibrariesRoute> {
+            LibrariesScreen(onOpen = { nav.navigate(SeriesRoute(it.id, it.name)) })
+        }
+        composable<SeriesRoute> { entry ->
+            val route = entry.toRoute<SeriesRoute>()
+            SeriesScreen(
+                libraryId = route.libraryId,
+                title = route.title,
+                onOpen = { nav.navigate(BooksRoute(it.id, it.rightToLeft, it.metadata.title)) },
+                onBack = nav::navigateUp,
+            )
+        }
+        composable<BooksRoute> { entry ->
+            val route = entry.toRoute<BooksRoute>()
+            BooksScreen(
+                seriesId = route.seriesId,
+                title = route.title,
+                onOpen = { nav.navigate(ReaderRoute(it.id, route.rightToLeft, it.metadata.title)) },
+                onBack = nav::navigateUp,
+            )
+        }
+        composable<ReaderRoute> { entry ->
+            val route = entry.toRoute<ReaderRoute>()
+            ReaderScreen(route.bookId, route.title, route.rightToLeft, onBack = nav::navigateUp)
+        }
+    }
+}

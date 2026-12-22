@@ -1,0 +1,90 @@
+package io.github.andr3w7911.hitokoma.data.local
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.IOException
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
+import java.io.File
+
+sealed interface SavedServer {
+    /** Not read from storage yet. */
+    data object Loading : SavedServer
+    data object None : SavedServer
+    data class Found(val server: KomgaServer) : SavedServer
+}
+
+/** Remembers the Komga server between app starts, with its API key encrypted. */
+class ServerStore(
+    private val preferences: DataStore<Preferences>,
+    private val cipher: SecretCipher,
+    scope: CoroutineScope,
+) {
+    val saved: StateFlow<SavedServer> = preferences.data
+        .retryWhen { cause, _ ->
+            if (cause !is IOException) return@retryWhen false
+            // Shows the sign-in screen meanwhile. Giving up here would leave it there even after signing in.
+            emit(emptyPreferences())
+            delay(RETRY_MILLIS)
+            true
+        }
+        .map { read(it) }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.IO)
+        .stateIn(scope, SharingStarted.Eagerly, SavedServer.Loading)
+
+    val current: KomgaServer? get() = (saved.value as? SavedServer.Found)?.server
+
+    suspend fun save(server: KomgaServer) {
+        val encrypted = withContext(Dispatchers.IO) { cipher.encrypt(server.apiKey) }
+        preferences.edit {
+            it[URL] = server.url
+            it[API_KEY] = encrypted
+        }
+    }
+
+    suspend fun clear() {
+        preferences.edit {
+            it.remove(URL)
+            it.remove(API_KEY)
+        }
+    }
+
+    private fun read(stored: Preferences): SavedServer {
+        val url = stored[URL] ?: return SavedServer.None
+        val apiKey = stored[API_KEY]?.let(cipher::decrypt) ?: return SavedServer.None
+        return SavedServer.Found(KomgaServer(url, apiKey))
+    }
+
+    companion object {
+        private val URL = stringPreferencesKey("server_url")
+        private val API_KEY = stringPreferencesKey("server_api_key")
+        private const val RETRY_MILLIS = 2_000L
+
+        /** Keeps the server in [file], and starts over if that gets damaged. */
+        fun open(cipher: SecretCipher, scope: CoroutineScope, file: () -> File) = ServerStore(
+            preferences = PreferenceDataStoreFactory.create(
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                scope = scope,
+                produceFile = file,
+            ),
+            cipher = cipher,
+            scope = scope,
+        )
+    }
+}

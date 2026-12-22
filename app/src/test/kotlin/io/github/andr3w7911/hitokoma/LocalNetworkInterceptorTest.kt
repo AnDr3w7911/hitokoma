@@ -1,0 +1,67 @@
+package io.github.andr3w7911.hitokoma
+
+import io.github.andr3w7911.hitokoma.data.komga.LocalNetworkException
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import java.io.IOException
+import java.net.InetAddress
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
+
+class LocalNetworkInterceptorTest {
+    private var allowed = false
+    private var failure: IOException = SocketTimeoutException()
+    private var connectMillis = 0
+
+    /** Asks a server at [address] (none if null) that never answers properly, and returns what the app gets to see. */
+    private fun failureFrom(address: String?, host: String = "komga.example.com"): IOException {
+        val client = OkHttpClient.Builder()
+            .addInterceptor(
+                LocalNetworkInterceptor(
+                    isAllowed = { allowed },
+                    lookUp = { listOf(InetAddress.getByName(address ?: throw UnknownHostException(it))) },
+                ),
+            )
+            .addInterceptor { chain ->
+                connectMillis = chain.connectTimeoutMillis()
+                throw failure
+            }
+            .build()
+        return assertThrows(IOException::class.java) {
+            client.newCall(Request.Builder().url("https://$host/").build()).execute()
+        }
+    }
+
+    @Test fun `recognises addresses on the local network`() {
+        for (address in listOf("192.168.1.20", "10.0.0.5", "172.16.4.1", "169.254.3.3", "100.64.0.1", "fe80::1", "fd12::1")) {
+            assertEquals(address, LocalNetworkException::class.java, failureFrom(address).javaClass)
+        }
+        assertEquals(LocalNetworkException::class.java, failureFrom(address = null, host = "nas.local").javaClass)
+    }
+
+    @Test fun `leaves other addresses alone`() {
+        for (address in listOf("93.184.215.14", "100.128.0.1", "172.32.0.1", "127.0.0.1", "2606:2800:21f::1", null)) {
+            assertEquals(address, SocketTimeoutException::class.java, failureFrom(address).javaClass)
+        }
+    }
+
+    @Test fun `leaves everything alone once allowed`() {
+        allowed = true
+        assertEquals(SocketTimeoutException::class.java, failureFrom("192.168.1.20").javaClass)
+        assertEquals(10_000, connectMillis)
+    }
+
+    @Test fun `doesn't wait long for a server that's probably blocked`() {
+        failureFrom("192.168.1.20")
+        assertEquals(3_000, connectMillis)
+    }
+
+    @Test fun `isn't blocked when something answered`() {
+        failure = SSLException("Unable to parse TLS packet header")
+        assertEquals(SSLException::class.java, failureFrom("192.168.1.20").javaClass)
+    }
+}

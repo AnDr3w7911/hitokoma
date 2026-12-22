@@ -7,7 +7,8 @@ A comic page is hard to read on a phone: fit the page to the screen and the lett
 time dragging. Hitokoma finds the panels and speech balloons on each page, then moves from one to the next as you tap.
 Detection runs on the phone, so no page is sent to a cloud service.
 
-**Status: just started.** The app opens to an empty screen. Next is connecting to a Komga server.
+**Status: early.** The app signs in to a Komga server, browses its libraries, series and books, and pages through a book.
+There's no zoom, reading progress or panel view yet.
 
 ## What it will do
 
@@ -22,6 +23,15 @@ It's built for phones running Android 10 or later.
 ## Screenshots
 
 None yet. They'll go in [docs/screenshots](docs/screenshots) once there is a reader to show.
+
+## Connecting to Komga
+
+You need the server's HTTPS address and an API key, which you create in Komga's web page under your account settings. The
+key is stored encrypted with the Android Keystore and is only ever sent to that server.
+
+From Android 17, reaching a server on your home network needs a permission, which the app asks for when it's missing.
+
+Debug builds also accept `http://localhost`, to reach a test server on your computer through `adb reverse`.
 
 ## How detection works
 

@@ -1,0 +1,74 @@
+package io.github.andr3w7911.hitokoma.ui.read
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.andr3w7911.hitokoma.R
+import io.github.andr3w7911.hitokoma.reader.PagedReader
+import io.github.andr3w7911.hitokoma.reader.ReaderPage
+import io.github.andr3w7911.hitokoma.ui.CenteredError
+import io.github.andr3w7911.hitokoma.ui.CenteredMessage
+import io.github.andr3w7911.hitokoma.ui.CenteredProgress
+import io.github.andr3w7911.hitokoma.ui.Load
+import io.github.andr3w7911.hitokoma.ui.TitleBar
+import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.parameter.parametersOf
+
+@Composable
+fun ReaderScreen(
+    bookId: String,
+    title: String,
+    rightToLeft: Boolean,
+    onBack: () -> Unit,
+    model: ReaderViewModel = koinViewModel { parametersOf(bookId) },
+) {
+    val state by model.state.collectAsStateWithLifecycle()
+    val pages = (state as? Load.Ready)?.value
+    if (!pages.isNullOrEmpty()) {
+        Book(pages, title, rightToLeft, onBack)
+        return
+    }
+    Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
+        val modifier = Modifier.padding(insets)
+        when (val now = state) {
+            Load.Loading -> CenteredProgress(modifier)
+            is Load.Failed -> CenteredError(now.error, modifier, onRetry = model::retry)
+            is Load.Ready -> CenteredMessage(stringResource(R.string.book_no_pages), modifier)
+        }
+    }
+}
+
+/** The pages, with a bar on top that a tap hides or shows. */
+@Composable
+private fun Book(pages: List<ReaderPage>, title: String, rightToLeft: Boolean, onBack: () -> Unit) {
+    val pager = rememberPagerState { pages.size }
+    var showBar by rememberSaveable { mutableStateOf(true) }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        PagedReader(pages, pager, rightToLeft, onTap = { showBar = !showBar })
+        AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
+            TitleBar(title, onBack) {
+                Text(
+                    stringResource(R.string.reader_position, pager.currentPage + 1, pages.size),
+                    Modifier.padding(end = 16.dp),
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,98 @@
+package io.github.andr3w7911.hitokoma.data.local
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
+import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.IOException
+
+class ServerStoreTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val file by lazy { File(folder.root, "server.preferences_pb") }
+    private val server = KomgaServer("https://example.com", "secret")
+
+    /** Stands in for the Keystore, which only exists on a device. */
+    private class ReversingCipher(private val keyLost: Boolean = false) : SecretCipher {
+        override fun encrypt(plain: String) = plain.reversed()
+        override fun decrypt(encrypted: String) = if (keyLost) null else encrypted.reversed()
+    }
+
+    /** Opens the store as a fresh app start would. */
+    private fun appStart(cipher: SecretCipher = ReversingCipher(), block: suspend (ServerStore) -> Unit) = runBlocking {
+        val job = Job()
+        val scope = CoroutineScope(Dispatchers.IO + job)
+        block(ServerStore.open(cipher, scope) { file })
+        job.cancelAndJoin()
+    }
+
+    private suspend fun ServerStore.loaded() = saved.first { it != SavedServer.Loading }
+
+    @Test fun `starts without a server`() = appStart {
+        assertEquals(SavedServer.None, it.loaded())
+        assertNull(it.current)
+    }
+
+    @Test fun `remembers the server after a restart, without storing the plain key`() {
+        appStart { it.save(server) }
+        assertFalse("secret" in file.readBytes().decodeToString())
+        appStart {
+            assertEquals(SavedServer.Found(server), it.loaded())
+            assertEquals("secret", it.current?.apiKey)
+        }
+    }
+
+    @Test fun `forgets the server after signing out`() {
+        appStart { it.save(server); it.clear() }
+        appStart { assertEquals(SavedServer.None, it.loaded()) }
+    }
+
+    @Test fun `starts over when the file is damaged`() {
+        file.writeText("not what DataStore writes")
+        appStart {
+            assertEquals(SavedServer.None, it.loaded())
+            it.save(server)
+            assertEquals(SavedServer.Found(server), it.saved.first { saved -> saved is SavedServer.Found })
+        }
+    }
+
+    @Test fun `tries again when the file can't be read at first`() = runBlocking {
+        val job = Job()
+        var reads = 0
+        val storage = object : DataStore<Preferences> {
+            override val data = flow {
+                if (reads++ == 0) throw IOException("busy")
+                emit(preferencesOf(stringPreferencesKey("server_url") to server.url, stringPreferencesKey("server_api_key") to "terces"))
+                awaitCancellation()
+            }
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = error("not used")
+        }
+        val store = ServerStore(storage, ReversingCipher(), CoroutineScope(Dispatchers.IO + job))
+        assertEquals(SavedServer.None, store.loaded())
+        withTimeout(10_000) { assertEquals(SavedServer.Found(server), store.saved.first { it is SavedServer.Found }) }
+        job.cancelAndJoin()
+    }
+
+    @Test fun `asks to sign in again when the encryption key is lost`() {
+        appStart { it.save(server) }
+        appStart(ReversingCipher(keyLost = true)) { assertEquals(SavedServer.None, it.loaded()) }
+    }
+}
