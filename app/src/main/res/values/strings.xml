@@ -1,5 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Hitokoma</string>
-    <string name="home_no_server">No Komga server connected</string>
+    <string name="back">Back</string>
+    <string name="retry">Try again</string>
+    <string name="more_options">More options</string>
+    <string name="sign_out">Sign out</string>
+    <string name="sign_out_failed">Couldn’t sign out</string>
+    <string name="sign_out_failed_help">Your API key is still saved on this phone. Free up some storage and try again, or remove this key in Komga’s web page.</string>
+    <string name="ok">OK</string>
+
+    <string name="connect_title">Connect to Komga</string>
+    <string name="connect_address">Server address</string>
+    <string name="connect_address_example">https://komga.example.com</string>
+    <string name="connect_key">API key</string>
+    <string name="connect_key_help">In Komga’s web page, open your account settings, then API Keys, and create one for this phone.</string>
+    <string name="connect_button">Connect</string>
+
+    <string name="libraries">Libraries</string>
+    <string name="libraries_empty">This user can’t see any libraries.</string>
+    <string name="library_unavailable">Unavailable</string>
+    <string name="series_empty">This library is empty.</string>
+    <string name="books_empty">This series is empty.</string>
+    <plurals name="series_books">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <plurals name="book_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <string name="book_in_progress">Page %1$d of %2$d</string>
+    <string name="book_read">Read</string>
+    <string name="book_no_pages">No pages to show</string>
+    <string name="reader_show_bar">Show the title bar</string>
+    <string name="reader_hide_bar">Hide the title bar</string>
+    <string name="reader_position">%1$d of %2$d</string>
+
+    <string name="error_no_address">Enter your server’s address.</string>
+    <string name="error_address">That doesn’t look like a server address. It should look like https://komga.example.com or https://192.168.1.20:25600.</string>
+    <string name="error_not_https">Use an https:// address, so your API key isn’t sent in the open.</string>
+    <string name="error_key">That doesn’t look like an API key.</string>
+    <string name="error_not_saved">Couldn’t save the API key on this phone.</string>
+    <string name="error_unreachable">Can’t reach the server. Check the address and your connection.</string>
+    <string name="error_local_network">This server is on your home network, and Android only lets Hitokoma use that with your permission. If Android doesn’t ask, allow “Nearby devices” for Hitokoma in Android’s settings.</string>
+    <string name="allow_access">Allow access</string>
+    <string name="error_not_secure">Couldn’t make a secure connection. Check the address and port, and that the server uses HTTPS.</string>
+    <string name="error_certificate">Android doesn’t trust this server’s security certificate.</string>
+    <string name="error_key_rejected">Komga didn’t accept the API key.</string>
+    <string name="error_not_allowed">Your Komga user isn’t allowed to do this.</string>
+    <string name="error_not_found">Komga can’t find this any more.</string>
+    <string name="error_not_komga">Something answered at this address, but it isn’t Komga.</string>
+    <string name="error_server">Komga had a problem (error %1$d).</string>
 </resources>

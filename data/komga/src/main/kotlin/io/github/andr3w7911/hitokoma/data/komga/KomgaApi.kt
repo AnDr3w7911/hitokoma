@@ -1,0 +1,130 @@
+package io.github.andr3w7911.hitokoma.data.komga
+
+import io.ktor.client.HttpClient
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.contentType
+import io.ktor.http.encodeURLPathPart
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import java.io.IOException
+
+/**
+ * The parts of Komga's REST API the app needs. Calls throw a [KomgaException] when they fail.
+ *
+ * Uses only endpoints that stay in Komga 2.0.
+ */
+class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServer?) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** Checks an address and key before they're saved. */
+    suspend fun signIn(candidate: KomgaServer): KomgaUser = call("/api/v2/users/me", candidate)
+
+    suspend fun libraries(): List<KomgaLibrary> = call("/api/v1/libraries")
+
+    /** The series in a library by title, [SLICE_SIZE] at a time. [index] starts at 0. */
+    suspend fun series(libraryId: String, index: Int): KomgaSlice<KomgaSeries> =
+        search("/api/v1/series/list", "libraryId", libraryId, sort = "metadata.titleSort,asc", index)
+
+    /** The books in a series in order, [SLICE_SIZE] at a time. [index] starts at 0. */
+    suspend fun books(seriesId: String, index: Int): KomgaSlice<KomgaBook> =
+        search("/api/v1/books/list", "seriesId", seriesId, sort = "metadata.numberSort,asc", index)
+
+    suspend fun pages(bookId: String): List<KomgaPage> = call("/api/v1/books/${bookId.encodeURLPathPart()}/pages")
+
+    fun seriesCoverUrl(seriesId: String) = url("/api/v1/series/${seriesId.encodeURLPathPart()}/thumbnail")
+
+    fun bookCoverUrl(bookId: String) = url("/api/v1/books/${bookId.encodeURLPathPart()}/thumbnail")
+
+    /** The page as stored, or converted to JPEG by the server if Android 10 can't show the format. */
+    fun pageUrl(bookId: String, page: KomgaPage): String {
+        val convert = if (page.mediaType in SHOWN_BY_ANDROID) "" else "?convert=jpeg"
+        return url("/api/v1/books/${bookId.encodeURLPathPart()}/pages/${page.number}$convert")
+    }
+
+    private fun url(path: String) = currentServer().url + path
+
+    private fun currentServer() = server() ?: throw KomgaException.KeyRejected()
+
+    private suspend inline fun <reified T> search(
+        path: String,
+        field: String,
+        id: String,
+        sort: String,
+        index: Int,
+    ): KomgaSlice<T> = call(path) {
+        method = HttpMethod.Post
+        parameter("page", index)
+        parameter("size", SLICE_SIZE)
+        parameter("sort", sort)
+        contentType(ContentType.Application.Json)
+        setBody(notDeletedWhere(field, id).toString())
+    }
+
+    private suspend inline fun <reified T> call(
+        path: String,
+        server: KomgaServer = currentServer(),
+        crossinline configure: HttpRequestBuilder.() -> Unit = {},
+    ): T {
+        val (status, body) = try {
+            val response = http.request(server.url + path) {
+                header(API_KEY_HEADER, server.apiKey)
+                header(HttpHeaders.Accept, ContentType.Application.Json)
+                configure()
+            }
+            response.status.value to response.bodyAsText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: LocalNetworkException) {
+            throw KomgaException.LocalNetworkBlocked(e)
+        } catch (e: IOException) {
+            throw KomgaException.Unreachable(e)
+        } catch (e: Exception) {
+            // Ktor and OkHttp have their own exceptions for answers and addresses they can't make sense of.
+            throw KomgaException.UnexpectedAnswer(e)
+        }
+        when (status) {
+            in 200..299 -> Unit
+            401 -> throw KomgaException.KeyRejected()
+            403 -> throw KomgaException.NotAllowed()
+            404 -> throw KomgaException.NotFound()
+            in 500..599 -> throw KomgaException.ServerError(status)
+            else -> throw KomgaException.UnexpectedAnswer()
+        }
+        return try {
+            withContext(Dispatchers.Default) { json.decodeFromString<T>(body) }
+        } catch (e: SerializationException) {
+            throw KomgaException.UnexpectedAnswer(e)
+        }
+    }
+
+    companion object {
+        const val SLICE_SIZE = 50
+        private val SHOWN_BY_ANDROID = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
+    }
+}
+
+private fun notDeletedWhere(field: String, id: String): JsonObject = buildJsonObject {
+    putJsonObject("condition") {
+        putJsonArray("allOf") {
+            addJsonObject { putJsonObject(field) { put("operator", "is"); put("value", id) } }
+            addJsonObject { putJsonObject("deleted") { put("operator", "isFalse") } }
+        }
+    }
+}

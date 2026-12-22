@@ -7,7 +7,8 @@ A comic page is hard to read on a phone: fit the page to the screen and the lett
 time dragging. Hitokoma finds the panels and speech balloons on each page, then moves from one to the next as you tap.
 Detection runs on the phone, so no page is sent to a cloud service.
 
-**Status: just started.** The app opens to an empty screen. Next is connecting to a Komga server.
+**Status: early.** The app signs in to a Komga server, browses its libraries, series and books, and pages through a book.
+There's no zoom, reading progress, webtoon mode or panel view yet.
 
 ## What it will do
 
@@ -21,7 +22,16 @@ It's built for phones running Android 10 or later.
 
 ## Screenshots
 
-None yet. They'll go in [docs/screenshots](docs/screenshots) once there is a reader to show.
+None yet. They'll go in [docs/screenshots](docs/screenshots).
+
+## Connecting to Komga
+
+You need the server's HTTPS address and an API key, which you create in Komga's web page under your account settings. The
+key is stored encrypted with the Android Keystore and is only ever sent to that server.
+
+From Android 17, reaching a server on your home network needs a permission, which the app asks for when it's missing.
+
+Debug builds also accept `http://localhost`, to reach a test server on your computer through `adb reverse`.
 
 ## How detection works
 
@@ -49,10 +59,11 @@ Manga, borderless or overlapping panels, and dark pages with black gutters are t
 
 ## Building
 
-You need JDK 21 and Android SDK 37.0. Open the folder in Android Studio, or run:
+You need JDK 25 and Android SDK 37.0. If Gradle only finds an older JDK, it downloads 25 itself. Open the folder in
+Android Studio, or run:
 
 ```
-./gradlew assembleDebug testDebugUnitTest :app:lintDebug
+./gradlew assembleDebug testDebugUnitTest :app:lintDebug :data:local:assembleDebugAndroidTest
 ```
 
 CI runs the same command on every push.
@@ -61,7 +72,7 @@ CI runs the same command on every push.
 | --- | --- |
 | `:app` | Screens and navigation |
 | `:data:komga` | Komga API client |
-| `:data:local` | Database, downloads and saved detection results |
+| `:data:local` | The saved server and its encrypted API key. Later also the database, downloads and saved detection results |
 | `:reader` | Page renderer, guided view and bubble zoom |
 | `:detection` | Running the models and turning their output into panels and balloons |
 

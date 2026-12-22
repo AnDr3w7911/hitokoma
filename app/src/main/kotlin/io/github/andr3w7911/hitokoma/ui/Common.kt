@@ -1,0 +1,116 @@
+package io.github.andr3w7911.hitokoma.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.dropUnlessResumed
+import io.github.andr3w7911.hitokoma.LOCAL_NETWORK_PERMISSION
+import io.github.andr3w7911.hitokoma.R
+import io.github.andr3w7911.hitokoma.data.komga.KomgaException
+import java.security.cert.CertificateException
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
+
+@Composable
+fun errorText(error: KomgaException): String = when (error) {
+    is KomgaException.Unreachable -> stringResource(
+        when {
+            error.isAboutCertificate() -> R.string.error_certificate
+            error.cause is SSLException -> R.string.error_not_secure
+            else -> R.string.error_unreachable
+        },
+    )
+    is KomgaException.LocalNetworkBlocked -> stringResource(R.string.error_local_network)
+    is KomgaException.KeyRejected -> stringResource(R.string.error_key_rejected)
+    is KomgaException.NotAllowed -> stringResource(R.string.error_not_allowed)
+    is KomgaException.NotFound -> stringResource(R.string.error_not_found)
+    is KomgaException.UnexpectedAnswer -> stringResource(R.string.error_not_komga)
+    is KomgaException.ServerError -> stringResource(R.string.error_server, error.status)
+}
+
+private fun Throwable.isAboutCertificate() =
+    generateSequence(this) { it.cause }.take(10).any { it is CertificateException || it is SSLPeerUnverifiedException }
+
+/**
+ * Asks for the local network permission, then calls [onAnswer]. Trying again makes sense whatever the answer: by now a VPN
+ * or another network may reach the server without the permission.
+ */
+@Composable
+fun rememberLocalNetworkRequest(onAnswer: () -> Unit): () -> Unit {
+    val latest by rememberUpdatedState(onAnswer)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { latest() }
+    return { launcher.launch(LOCAL_NETWORK_PERMISSION) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TitleBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
+    TopAppBar(
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        navigationIcon = {
+            if (onBack != null) {
+                IconButton(onClick = dropUnlessResumed(block = onBack)) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
+                }
+            }
+        },
+        actions = actions,
+    )
+}
+
+@Composable
+fun CenteredProgress(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+}
+
+/** What went wrong, with a button to try again or to allow what was missing. */
+@Composable
+fun CenteredError(error: KomgaException, modifier: Modifier = Modifier, onRetry: () -> Unit) {
+    if (error is KomgaException.LocalNetworkBlocked) {
+        val ask = rememberLocalNetworkRequest(onAnswer = onRetry)
+        CenteredMessage(errorText(error), modifier, stringResource(R.string.allow_access), onRetry = ask)
+    } else {
+        CenteredMessage(errorText(error), modifier, onRetry = onRetry)
+    }
+}
+
+/** A message in the middle of the screen, with a button to try again if [onRetry] is set. */
+@Composable
+fun CenteredMessage(
+    text: String,
+    modifier: Modifier = Modifier,
+    retryLabel: String = stringResource(R.string.retry),
+    onRetry: (() -> Unit)? = null,
+) {
+    Column(
+        modifier = modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        if (onRetry != null) Button(onRetry) { Text(retryLabel) }
+    }
+}

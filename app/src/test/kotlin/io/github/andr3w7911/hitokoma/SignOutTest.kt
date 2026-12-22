@@ -1,0 +1,116 @@
+package io.github.andr3w7911.hitokoma
+
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
+import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
+import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
+import io.github.andr3w7911.hitokoma.data.local.SecretCipher
+import io.github.andr3w7911.hitokoma.data.local.ServerStore
+import io.github.andr3w7911.hitokoma.ui.browse.LibrariesScreen
+import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.context.stopKoin
+import org.robolectric.RobolectricTestRunner
+import java.io.IOException
+
+/** Signing out when something gets in the way. [AppTest] covers the normal case. */
+@RunWith(RobolectricTestRunner::class)
+class SignOutTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    /** Storage that can be full, or slow. */
+    private class Storage : DataStore<Preferences> {
+        override val data = MutableStateFlow(emptyPreferences())
+        var full = false
+        var ready = CompletableDeferred(Unit)
+        var writing = CompletableDeferred<Unit>()
+
+        override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+            if (full) throw IOException("No space left on device")
+            writing.complete(Unit)
+            ready.await()
+            return transform(data.value).also { data.value = it }
+        }
+    }
+
+    private object PlainCipher : SecretCipher {
+        override fun encrypt(plain: String) = plain
+        override fun decrypt(encrypted: String) = encrypted
+    }
+
+    private val storage = Storage()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val store = ServerStore(storage, PlainCipher, scope)
+    private val server = KomgaServer("https://komga.example.com", "good-key")
+    private val signOut = SignOut(ApplicationProvider.getApplicationContext(), store)
+
+    @OptIn(DelicateCoilApi::class)
+    @After
+    fun tearDown() {
+        scope.cancel()
+        stopKoin()
+        SingletonImageLoader.reset()
+    }
+
+    @Test
+    fun `says so when the key couldn't be removed`() {
+        runBlocking { store.save(server) }
+        storage.full = true
+        val api = KomgaApi(komgaHttpClient(FakeKomga("good-key").engine) { server }) { server }
+        val model = LibrariesViewModel(api, signOut)
+        val activity = ActivityScenario.launch(MainActivity::class.java)
+        activity.onActivity { it.setContent { LibrariesScreen(onOpen = {}, model = model) } }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Sign out").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.waitForIdle()
+            compose.onAllNodes(hasText("Couldn’t sign out")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertNotEquals(emptyPreferences(), storage.data.value)
+        compose.onNodeWithText("OK").performClick()
+        compose.onNodeWithText("Couldn’t sign out").assertDoesNotExist()
+        compose.onNodeWithText("Libraries").assertIsDisplayed()
+        activity.close()
+    }
+
+    @Test
+    fun `finishes when the screen closes meanwhile`() = runBlocking {
+        store.save(server)
+        val slow = CompletableDeferred<Unit>()
+        storage.ready = slow
+        storage.writing = CompletableDeferred()
+        val job = launch(Dispatchers.Default) { signOut() }
+        storage.writing.await()
+        job.cancel()
+        slow.complete(Unit)
+        job.join()
+        assertEquals(emptyPreferences(), storage.data.value)
+    }
+}

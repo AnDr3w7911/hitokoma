@@ -1,0 +1,55 @@
+package io.github.andr3w7911.hitokoma
+
+import androidx.datastore.preferences.preferencesDataStoreFile
+import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
+import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
+import io.github.andr3w7911.hitokoma.data.local.KeystoreCipher
+import io.github.andr3w7911.hitokoma.data.local.SecretCipher
+import io.github.andr3w7911.hitokoma.data.local.ServerStore
+import io.github.andr3w7911.hitokoma.ui.browse.BooksViewModel
+import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
+import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
+import io.github.andr3w7911.hitokoma.ui.connect.ConnectViewModel
+import io.github.andr3w7911.hitokoma.ui.read.ReaderViewModel
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.module.dsl.viewModel
+import org.koin.core.module.dsl.viewModelOf
+import org.koin.dsl.module
+
+val appModule = module {
+    single<SecretCipher> { KeystoreCipher(alias = "komga-api-key") }
+    single {
+        val context = androidContext()
+        ServerStore.open(cipher = get(), scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
+            context.preferencesDataStoreFile("server")
+        }
+    }
+    single<HttpClientEngine> {
+        val context = androidContext()
+        val localNetwork = LocalNetworkInterceptor(isAllowed = context::mayUseLocalNetwork)
+        OkHttp.create {
+            addInterceptor(localNetwork)
+            addNetworkInterceptor(localNetwork.noteConnection)
+        }
+    }
+    single {
+        val store = get<ServerStore>()
+        komgaHttpClient(get()) { store.current }
+    }
+    single {
+        val store = get<ServerStore>()
+        KomgaApi(get()) { store.current }
+    }
+    single { SignOut(androidContext(), get()) }
+
+    viewModelOf(::ConnectViewModel)
+    viewModelOf(::LibrariesViewModel)
+    viewModel { (libraryId: String) -> SeriesViewModel(libraryId, get()) }
+    viewModel { (seriesId: String) -> BooksViewModel(seriesId, get()) }
+    viewModel { (bookId: String) -> ReaderViewModel(bookId, get()) }
+}

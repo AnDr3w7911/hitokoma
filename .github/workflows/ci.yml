@@ -14,12 +14,12 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic # The open-source cache; the default one is proprietary.
       - name: Build, test and lint
-        run: ./gradlew assembleDebug testDebugUnitTest :app:lintDebug
+        run: ./gradlew assembleDebug testDebugUnitTest :app:lintDebug :data:local:assembleDebugAndroidTest
       - name: Upload reports
         if: failure()
         uses: actions/upload-artifact@v7
