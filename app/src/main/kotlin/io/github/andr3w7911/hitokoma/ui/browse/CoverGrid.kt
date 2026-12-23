@@ -50,8 +50,8 @@ import io.github.andr3w7911.hitokoma.ui.ReadBar
 import java.util.UUID
 
 /**
- * What a cell shows under its cover, and with [progress] a bar on it, from 0 to 1. A cell that isn't [enabled] is dimmed
- * and can't be opened.
+ * What a cell shows under its cover, and with [progress] a bar on it, from 0 to 1. A cell that isn't [enabled] is dimmed.
+ * It can't be opened, and offers no actions.
  */
 data class Caption(val title: String, val detail: String, val enabled: Boolean = true, val progress: Float? = null)
 

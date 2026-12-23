@@ -194,6 +194,13 @@ class KomgaApiTest {
         assertEquals(listOf("other-key"), request.headers.getAll(API_KEY_HEADER))
     }
 
+    @Test fun `says when Komga refuses to change how far a book was read`() {
+        status = HttpStatusCode.Forbidden
+        assertThrows(KomgaException.NotAllowed::class.java) { runBlocking { api.saveProgress(server, "b", page = 7) } }
+        assertThrows(KomgaException.NotAllowed::class.java) { runBlocking { api.markRead(server, "b") } }
+        assertThrows(KomgaException.NotAllowed::class.java) { runBlocking { api.clearProgress(server, "b") } }
+    }
+
     @Test fun `reads ebooks made of images`() = runTest {
         body = """{"content":[
             {"id":"a","seriesId":"s","media":{"status":"READY","pagesCount":24,"mediaProfile":"EPUB","epubDivinaCompatible":true},"metadata":{"title":"One"}}

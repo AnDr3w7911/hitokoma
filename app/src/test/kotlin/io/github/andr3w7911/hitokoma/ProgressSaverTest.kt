@@ -1,6 +1,7 @@
 package io.github.andr3w7911.hitokoma
 
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
+import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -19,6 +20,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -119,6 +121,11 @@ class ProgressSaverTest {
         saver.markRead("a")
         runCurrent()
         assertEquals(listOf("", "true"), pagesOfA)
+        saver.save("a", 2)
+        advanceTimeBy(100.milliseconds)
+        saver.markUnread("a")
+        runCurrent()
+        assertEquals("Also when a page is waiting for a newer one", listOf("", "true", ""), pagesOfA)
     }
 
     @Test fun `says when a book couldn't be marked, but not when a page couldn't be saved`() = runTest {
@@ -126,18 +133,18 @@ class ProgressSaverTest {
         failure = IOException("no route to host")
         saver.save("a", 2)
         letItSend()
-        assertFalse(saver.markFailed.value)
+        assertNull(saver.markFailure.value)
         for (mark in listOf(saver::markRead, saver::markUnread)) {
             mark("a")
             letItSend()
-            assertTrue(saver.markFailed.value)
+            assertTrue(saver.markFailure.value is KomgaException.Unreachable)
             saver.onMarkFailureSeen()
-            assertFalse(saver.markFailed.value)
+            assertNull(saver.markFailure.value)
         }
         saver.markUnread("a")
         server = null // It fails because the user signed out, and is nothing to the next one who signs in.
         letItSend()
-        assertFalse(saver.markFailed.value)
+        assertNull(saver.markFailure.value)
     }
 
     @Test fun `waits no longer than the limit for a server that doesn't answer`() = runTest {

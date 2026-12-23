@@ -58,12 +58,12 @@ fun HitokomaRoot(store: ServerStore = koinInject()) {
 @Composable
 private fun Comics(progress: ProgressSaver = koinInject()) {
     val nav = rememberNavController()
-    val markFailed by progress.markFailed.collectAsStateWithLifecycle()
-    if (markFailed) {
+    val markFailure by progress.markFailure.collectAsStateWithLifecycle()
+    markFailure?.let { error ->
         // Here, because the user may be on another screen by the time it fails.
         FailureDialog(
             title = stringResource(R.string.mark_failed),
-            text = stringResource(R.string.mark_failed_help),
+            text = errorText(error),
             onDismiss = progress::onMarkFailureSeen,
         )
     }

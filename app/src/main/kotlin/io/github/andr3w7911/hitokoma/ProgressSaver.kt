@@ -4,7 +4,6 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -15,8 +14,9 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Saves in Komga how far books were read. It sends one change at a time, and only the newest of each book, so an older
- * page never arrives after a newer one. A change that can't be sent is dropped.
+ * Saves in Komga how far books were read. It sends one change at a time, and only the newest of each book, so that an
+ * older page doesn't arrive after a newer one. That can still happen if the server only gets to a page after the app gave
+ * up on it. A change that can't be sent is dropped.
  *
  * [scope] has to outlive the reader, because the last page is sent after the user has left it.
  */
@@ -32,17 +32,17 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
     /** The last change to each book, until Komga has it. */
     private val unsent = MutableStateFlow(emptyMap<Book, Change>())
 
-    private val _markFailed = MutableStateFlow(false)
+    private val _markFailure = MutableStateFlow<KomgaException?>(null)
 
-    /** True if a book couldn't be marked as read or unread, until the user has seen that. */
-    val markFailed = _markFailed.asStateFlow()
+    /** Why a book couldn't be marked as read or unread, until the user has seen it. */
+    val markFailure = _markFailure.asStateFlow()
 
     init {
         scope.launch {
             while (true) {
-                val waiting = unsent.first { it.isNotEmpty() }
-                // Marking a book as read or unread happens once, and the user is waiting to see it in the list.
-                if (waiting.values.all { it is Change.Page }) delay(PAUSE)
+                unsent.first { it.isNotEmpty() }
+                // Marking a book as read or unread ends the pause, because the user is waiting to see it in the list.
+                withTimeoutOrNull(PAUSE) { unsent.first { books -> books.values.any { it !is Change.Page } } }
                 val (book, change) = unsent.value.entries.first()
                 try {
                     when (change) {
@@ -50,9 +50,9 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
                         Change.Read -> api.markRead(book.server, book.id)
                         Change.Unread -> api.clearProgress(book.server, book.id)
                     }
-                } catch (_: KomgaException) {
+                } catch (e: KomgaException) {
                     // Reading goes on, so for a page the next one is a new chance.
-                    if (change !is Change.Page && book.server == server()) _markFailed.value = true
+                    if (change !is Change.Page && book.server == server()) _markFailure.value = e
                 }
                 // The user may have got further while this was being sent.
                 unsent.update { if (it[book] == change) it - book else it }
@@ -66,14 +66,14 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
      */
     fun save(bookId: String, page: Int) = change(bookId, Change.Page(page))
 
-    /** This is like [save], but [markFailed] tells if it didn't work. */
+    /** This is like [save], but [markFailure] tells if it didn't work. */
     fun markRead(bookId: String) = change(bookId, Change.Read)
 
     /** Makes Komga forget how far the book was read. Otherwise this is like [markRead]. */
     fun markUnread(bookId: String) = change(bookId, Change.Unread)
 
     fun onMarkFailureSeen() {
-        _markFailed.value = false
+        _markFailure.value = null
     }
 
     private fun change(bookId: String, change: Change) {
