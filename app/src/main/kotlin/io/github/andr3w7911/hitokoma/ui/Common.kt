@@ -104,8 +104,9 @@ class Action(val label: String, val onClick: () -> Unit)
 /** The [actions] stay as they were when the menu opened, so none changes just before the user taps it. */
 @Composable
 fun ActionMenu(open: Boolean, actions: List<Action>, onDismiss: () -> Unit) {
-    val shown = remember(open) { actions }
     DropdownMenu(open, onDismiss) {
+        // This is only here while the menu can be seen, so the next time it starts with the newest actions.
+        val shown = remember { actions }
         for (action in shown) {
             DropdownMenuItem(text = { Text(action.label) }, onClick = { onDismiss(); action.onClick() })
         }

@@ -44,8 +44,8 @@ class ReaderViewModel(
     init {
         viewModelScope.launch {
             progress.savedPages.collect { (id, page) ->
-                val book = (state.value as? Load.Ready)?.value
-                if (id == bookId && book != null) saved = KomgaBook.ReadProgress(page, page == book.pages.last().number)
+                val pages = (state.value as? Load.Ready)?.value?.pages
+                if (id == bookId && pages != null) saved = KomgaBook.ReadProgress(page, page == pages.lastOrNull()?.number)
             }
         }
     }

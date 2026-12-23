@@ -966,7 +966,7 @@ class AppTest {
     }
 
     @Test
-    fun `a menu doesn't change while it's open`() {
+    fun `a menu doesn't change while it's open or closing`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
             swipeToNextPage(from = 1)
@@ -981,7 +981,12 @@ class AppTest {
             compose.waitForIdle()
             compose.onNodeWithText("Mark as read").assertIsDisplayed()
             compose.onNodeWithText("Mark as unread").assertDoesNotExist()
+            compose.mainClock.autoAdvance = false
             Espresso.pressBack()
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            compose.onNodeWithText("Mark as read").assertExists("It's still fading out")
+            compose.onNodeWithText("Mark as unread").assertDoesNotExist()
+            compose.mainClock.autoAdvance = true
             waitUntil { compose.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty() }
             assertEquals(listOf("Mark as unread"), optionsOfOpenBook())
         }
