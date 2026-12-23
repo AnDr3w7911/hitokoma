@@ -95,7 +95,7 @@ private fun Book(
     actions: List<Action>,
     onBack: () -> Unit,
     onPageShown: (index: Int) -> Unit,
-    onLeave: () -> Unit,
+    onLeave: (index: Int?) -> Unit,
 ) {
     val pages = book.pages
     val pager = rememberPagerState(initialPage = book.start) { pages.size }
@@ -105,11 +105,12 @@ private fun Book(
         snapshotFlow { pager.currentPage.takeIf { pager.isAtRest } }.filterNotNull().collect { onPageShown(it) }
     }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
-    // When going back, the reader stops before the list is shown, so the list knows of this page.
+    val activity = LocalActivity.current
+    // When going back, the reader stops before the list is shown, as `onLeave` needs.
     LifecycleStartEffect(pager) {
         onStopOrDispose {
-            if (!dragged) onPageShown(pager.targetPage)
-            onLeave()
+            // Android also stops the reader to turn the phone, and then starts it again at this page.
+            if (activity?.isChangingConfigurations != true) onLeave(if (dragged) null else pager.targetPage)
         }
     }
     var showBar by rememberSaveable { mutableStateOf(true) }

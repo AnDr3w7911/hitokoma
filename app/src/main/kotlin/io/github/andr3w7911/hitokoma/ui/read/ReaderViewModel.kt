@@ -75,8 +75,7 @@ class ReaderViewModel(
      * Saves the page, unless the book was only opened there. That isn't reading yet, except when it has no other page.
      *
      * The first call has to be for the page the user starts at. It isn't saved, so without that call the first page they
-     * turn to would be lost. The last call has to come before the list is shown again, because the list only waits for
-     * pages it already knows of, and would show an older one.
+     * turn to would be lost.
      */
     fun onPageShown(index: Int) {
         if (incognito || marked) return
@@ -95,10 +94,14 @@ class ReaderViewModel(
     }
 
     /**
-     * Tries once more to save a page that Komga doesn't have yet, because no other page may follow. It has to be called
-     * after [onPageShown]. The page isn't tried again later, because another device may have got further by then.
+     * Saves the page the user leaves at, which is null while they still hold it. If Komga doesn't have the last page yet,
+     * this tries once more, because no other may follow. Not again later: another device may have got further by then.
+     *
+     * It has to be called before the list is shown again. The list only waits for pages that are already on their way, and
+     * would show an older one.
      */
-    fun onLeave() {
+    fun onLeave(index: Int?) {
+        index?.let { onPageShown(it) }
         val page = unsaved ?: return
         unsaved = null
         if (!marked) progress.save(bookId, page)

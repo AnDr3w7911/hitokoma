@@ -765,6 +765,23 @@ class AppTest {
     }
 
     @Test
+    fun `turning the phone isn't leaving the book, so a page that couldn't be saved is still tried again after that`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            komga.savesProgress = false
+            swipeToNextPage(from = 1)
+            sentProgress("one")
+            scenario.recreate()
+            waitFor("2 of 3")
+            sentProgress("one")
+            komga.savesProgress = true
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Page 2 of 3")
+            assertEquals(listOf("one" to 2), sentProgress("one"))
+        }
+    }
+
+    @Test
     fun `tries only once, because another device may have got further later`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openIssue1()
@@ -1102,8 +1119,7 @@ class AppTest {
             assertEquals(emptyList<Any>(), sentProgress("one"))
             komga.savesProgress = true
             model.markUnread()
-            model.onPageShown(2)
-            model.onLeave()
+            model.onLeave(2)
             assertEquals(listOf("one" to null), sentProgress("one"))
         }
     }
