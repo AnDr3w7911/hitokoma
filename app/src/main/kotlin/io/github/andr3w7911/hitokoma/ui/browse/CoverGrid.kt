@@ -55,9 +55,12 @@ import java.util.UUID
  */
 data class Caption(val title: String, val detail: String, val enabled: Boolean = true, val progress: Float? = null)
 
+/** Something the user can do with a cell, other than opening it. */
+class Action<T>(val label: String, val onClick: (T) -> Unit)
+
 /**
  * Covers in a grid that asks for more as the user scrolls. Their bars fill in the direction the books are read. Pressing
- * and holding a cover offers its [action], if it has one: [onAction] does what the action says.
+ * and holding a cover offers its [actions], if it has any.
  */
 @Composable
 fun <T> CoverGrid(
@@ -69,8 +72,7 @@ fun <T> CoverGrid(
     onLoadMore: () -> Unit,
     insets: PaddingValues,
     rightToLeft: Boolean = false,
-    action: @Composable (T) -> String? = { null },
-    onAction: (T) -> Unit = {},
+    actions: @Composable (T) -> List<Action<T>> = { emptyList() },
 ) {
     // Covers in memory are used without asking the server, so only until the list is closed. They may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
@@ -101,7 +103,7 @@ fun <T> CoverGrid(
                 LaunchedEffect(list.items.size) { onLoadMore() }
             }
             Box {
-                val offered = action(covered.item)
+                val offered = actions(covered.item)
                 var menuOpen by remember { mutableStateOf(false) }
                 Cell(
                     covered.coverUrl,
@@ -109,13 +111,13 @@ fun <T> CoverGrid(
                     caption(covered.item),
                     rightToLeft,
                     onClick = { onOpen(covered.item) },
-                    onLongClick = if (offered != null) ({ menuOpen = true }) else null,
+                    onLongClick = if (offered.isNotEmpty()) ({ menuOpen = true }) else null,
                 )
-                if (offered != null) {
-                    DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+                    for (action in offered) {
                         DropdownMenuItem(
-                            text = { Text(offered) },
-                            onClick = { menuOpen = false; onAction(covered.item) },
+                            text = { Text(action.label) },
+                            onClick = { menuOpen = false; action.onClick(covered.item) },
                         )
                     }
                 }

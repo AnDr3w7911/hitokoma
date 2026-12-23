@@ -39,8 +39,13 @@ fun BooksScreen(
             onLoadMore = model::loadMore,
             insets = insets,
             rightToLeft = rightToLeft,
-            action = { it.readProgress?.let { saved -> markUnreadLabel(saved) } },
-            onAction = model::markUnread,
+            actions = {
+                val saved = it.readProgress
+                listOfNotNull(
+                    if (saved?.completed == true) null else Action(stringResource(R.string.mark_read), model::markRead),
+                    saved?.let { Action(markUnreadLabel(saved), model::markUnread) },
+                )
+            },
         )
     }
 }

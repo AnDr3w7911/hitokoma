@@ -29,7 +29,7 @@ import kotlin.time.Duration.Companion.seconds
 class ProgressSaverTest {
     private var server: KomgaServer? = KomgaServer("https://one.example.com", "key-one")
 
-    /** What arrived, such as "key-one one.example.com a 5" for page 5 of book "a". */
+    /** What arrived, such as "key-one one.example.com a 5" for page 5 of book "a", or "true" and "" for read and unread. */
     private val arrived = mutableListOf<String>()
     private var failure: IOException? = null
     private var ready = CompletableDeferred(Unit)
@@ -39,7 +39,7 @@ class ProgressSaverTest {
             MockEngineConfig().apply {
                 dispatcher = StandardTestDispatcher(testScheduler)
                 addHandler { request ->
-                    val page = request.body.toByteArray().decodeToString().filter { it.isDigit() }
+                    val page = request.body.toByteArray().decodeToString().substringAfter(':').removeSuffix("}")
                     val book = request.url.encodedPath.substringBeforeLast('/').substringAfterLast('/')
                     arrived += "${request.headers["X-API-Key"]} ${request.url.host} $book $page"
                     ready.await()
@@ -90,7 +90,7 @@ class ProgressSaverTest {
         assertEquals(listOf("2", "3"), pagesOfA)
     }
 
-    @Test fun `marking a book as unread replaces a page that wasn't sent yet, and comes after one that's being sent`() = runTest {
+    @Test fun `marking a book replaces a page that wasn't sent yet, and comes after one that's being sent`() = runTest {
         val saver = saver()
         saver.save("a", 2)
         saver.markUnread("a")
@@ -106,31 +106,38 @@ class ProgressSaverTest {
         ready.complete(Unit)
         letItSend()
         assertTrue(waiting.isCompleted)
-        assertEquals(listOf("", "3", ""), pagesOfA)
+        saver.save("a", 4)
+        saver.markRead("a")
+        letItSend()
+        assertEquals(listOf("", "3", "", "true"), pagesOfA)
     }
 
-    @Test fun `marks a book as unread without waiting, because nothing newer follows`() = runTest {
+    @Test fun `marks a book without waiting, because nothing newer follows`() = runTest {
         val saver = saver()
         saver.markUnread("a")
         runCurrent()
-        assertEquals(listOf(""), pagesOfA)
+        saver.markRead("a")
+        runCurrent()
+        assertEquals(listOf("", "true"), pagesOfA)
     }
 
-    @Test fun `says when a book couldn't be marked as unread, but not when a page couldn't be saved`() = runTest {
+    @Test fun `says when a book couldn't be marked, but not when a page couldn't be saved`() = runTest {
         val saver = saver()
         failure = IOException("no route to host")
         saver.save("a", 2)
         letItSend()
-        assertFalse(saver.unreadFailed.value)
-        saver.markUnread("a")
-        letItSend()
-        assertTrue(saver.unreadFailed.value)
-        saver.onUnreadFailureSeen()
-        assertFalse(saver.unreadFailed.value)
+        assertFalse(saver.markFailed.value)
+        for (mark in listOf(saver::markRead, saver::markUnread)) {
+            mark("a")
+            letItSend()
+            assertTrue(saver.markFailed.value)
+            saver.onMarkFailureSeen()
+            assertFalse(saver.markFailed.value)
+        }
         saver.markUnread("a")
         server = null // It fails because the user signed out, and is nothing to the next one who signs in.
         letItSend()
-        assertFalse(saver.unreadFailed.value)
+        assertFalse(saver.markFailed.value)
     }
 
     @Test fun `waits no longer than the limit for a server that doesn't answer`() = runTest {

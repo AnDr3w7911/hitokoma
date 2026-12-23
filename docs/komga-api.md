@@ -17,7 +17,7 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Series in a library | `POST /api/v1/series/list` |
 | Books in a series | `POST /api/v1/books/list` |
 | How far a book was read | `GET /api/v1/books/{id}` |
-| Saving how far a book was read | `PATCH /api/v1/books/{id}/read-progress` |
+| Saving how far a book was read, or marking it as read | `PATCH /api/v1/books/{id}/read-progress` |
 | Marking a book as unread, or resetting its progress | `DELETE /api/v1/books/{id}/read-progress` |
 | A book's page list | `GET /api/v1/books/{id}/pages` |
 | A page image | `GET /api/v1/books/{id}/pages/{number}` |
@@ -54,6 +54,8 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
 - **Komga's web reader does that by just opening a finished book,** because it starts at page 1 and sends every page it
   shows. Hitokoma also starts at page 1, but sends nothing until the user turns a page, except for a book with a
   single page. After the last page it sends no earlier one until the book is opened again, so looking back leaves it read.
+- **A book can be marked as read without knowing its last page,** with `{"completed": true}`. Komga then saves the last
+  page itself.
 - **Unread and reset are the same.** `DELETE` on the same address removes the progress, and with it the page. It gives 204
   even if there was none.
 - **The last request wins.** Komga doesn't compare it with what it has, so an older page that arrives late replaces a

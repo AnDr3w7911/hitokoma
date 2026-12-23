@@ -858,8 +858,30 @@ class AppTest {
             assertEquals(emptyMap<String, Any>(), komga.progress)
             compose.onNodeWithContentDescription("Back").performClick()
             waitFor("180 pages")
-            compose.onNodeWithText("Volume 1").performTouchInput { longClick() }
-            waitFor("1 of 3") // There's nothing to reset, so this is like a tap.
+            compose.onNodeWithText("Volume 2").performTouchInput { longClick() }
+            waitFor("Mark as read")
+            compose.onNodeWithText("Reset progress").assertDoesNotExist() // There's nothing left to reset.
+        }
+    }
+
+    @Test
+    fun `marks a book as read, whether it was started or not`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Manga")
+            holdAndTap("Volume 1", "Mark as read")
+            waitUntil { compose.onAllNodesWithText("Read").fetchSemanticsNodes().size == 2 } // Volume 3 was read before.
+            compose.onNodeWithText("3 pages").assertDoesNotExist()
+            holdAndTap("Volume 2", "Mark as read")
+            waitUntil { compose.onAllNodesWithText("Read").fetchSemanticsNodes().size == 3 }
+            compose.onNode(anyReadBar, useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(listOf("volume" to 3, "volume2" to 180), sentProgress("volume2"))
+            compose.onNodeWithText("Volume 2").performTouchInput { longClick() }
+            waitFor("Mark as unread")
+            compose.onNodeWithText("Mark as read").assertDoesNotExist()
+            tap("Mark as unread")
+            waitFor("180 pages")
         }
     }
 
@@ -881,7 +903,7 @@ class AppTest {
             fail {
                 scenario.moveToState(Lifecycle.State.STARTED)
                 scenario.moveToState(Lifecycle.State.RESUMED)
-                compose.onNodeWithText("Couldn’t mark the book as unread").assertDoesNotExist()
+                compose.onNodeWithText("Couldn’t change this in Komga").assertDoesNotExist()
             }
             waitFor("Page 42 of 180")
             fail {
@@ -903,7 +925,7 @@ class AppTest {
             holdAndTap("Volume 2", "Reset progress")
             waitUntil { komga.progress["volume2"] == null }
             waitFor("Page 42 of 180")
-            compose.onNodeWithText("Couldn’t mark the book as unread").assertDoesNotExist() // Because that did work.
+            compose.onNodeWithText("Couldn’t change this in Komga").assertDoesNotExist() // Because that did work.
         }
     }
 

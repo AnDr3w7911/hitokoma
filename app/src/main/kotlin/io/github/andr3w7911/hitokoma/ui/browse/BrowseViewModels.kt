@@ -71,6 +71,11 @@ class BooksViewModel(seriesId: String, private val api: KomgaApi, private val pr
         openedId?.let { refresh(it) }
     }
 
+    fun markRead(book: KomgaBook) {
+        progress.markRead(book.id)
+        refresh(book.id)
+    }
+
     fun markUnread(book: KomgaBook) {
         progress.markUnread(book.id)
         refresh(book.id)

@@ -172,6 +172,18 @@ class KomgaApiTest {
         assertEquals("application/json", request.body.contentType.toString())
     }
 
+    @Test fun `marks a book as read on the server it's on, although another one is in use`() = runTest {
+        status = HttpStatusCode.NoContent
+        body = ""
+        api.markRead(KomgaServer("https://other.example.com", "other-key"), "b/1")
+        val request = requests.single()
+        assertEquals(HttpMethod.Patch, request.method)
+        assertEquals("https://other.example.com/api/v1/books/b%2F1/read-progress", request.url.toString())
+        assertEquals(listOf("other-key"), request.headers.getAll(API_KEY_HEADER))
+        assertEquals("""{"completed":true}""", request.body.toByteArray().decodeToString())
+        assertEquals("application/json", request.body.contentType.toString())
+    }
+
     @Test fun `marks a book as unread on the server it's on, although another one is in use`() = runTest {
         status = HttpStatusCode.NoContent
         body = ""

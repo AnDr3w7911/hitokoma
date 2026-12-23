@@ -23,29 +23,39 @@ import kotlin.time.Duration.Companion.seconds
 class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaServer?, scope: CoroutineScope) {
     private data class Book(val server: KomgaServer, val id: String)
 
-    /** The page the user got to in each book, or null if they marked it as unread, until Komga has it. */
-    private val unsent = MutableStateFlow(emptyMap<Book, Int?>())
+    private sealed interface Change {
+        data class Page(val number: Int) : Change
+        data object Read : Change
+        data object Unread : Change
+    }
 
-    private val _unreadFailed = MutableStateFlow(false)
+    /** The last change to each book, until Komga has it. */
+    private val unsent = MutableStateFlow(emptyMap<Book, Change>())
 
-    /** True if a book couldn't be marked as unread, until the user has seen that. */
-    val unreadFailed = _unreadFailed.asStateFlow()
+    private val _markFailed = MutableStateFlow(false)
+
+    /** True if a book couldn't be marked as read or unread, until the user has seen that. */
+    val markFailed = _markFailed.asStateFlow()
 
     init {
         scope.launch {
             while (true) {
                 val waiting = unsent.first { it.isNotEmpty() }
-                // Marking a book as unread happens once, and the user is waiting to see it in the list.
-                if (null !in waiting.values) delay(PAUSE)
-                val (book, page) = unsent.value.entries.first()
+                // Marking a book as read or unread happens once, and the user is waiting to see it in the list.
+                if (waiting.values.all { it is Change.Page }) delay(PAUSE)
+                val (book, change) = unsent.value.entries.first()
                 try {
-                    if (page != null) api.saveProgress(book.server, book.id, page) else api.clearProgress(book.server, book.id)
+                    when (change) {
+                        is Change.Page -> api.saveProgress(book.server, book.id, change.number)
+                        Change.Read -> api.markRead(book.server, book.id)
+                        Change.Unread -> api.clearProgress(book.server, book.id)
+                    }
                 } catch (_: KomgaException) {
                     // Reading goes on, so for a page the next one is a new chance.
-                    if (page == null && book.server == server()) _unreadFailed.value = true
+                    if (change !is Change.Page && book.server == server()) _markFailed.value = true
                 }
                 // The user may have got further while this was being sent.
-                unsent.update { if (it[book] == page) it - book else it }
+                unsent.update { if (it[book] == change) it - book else it }
             }
         }
     }
@@ -54,18 +64,21 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
      * Returns right away. The page is for the server that's in use now, and never goes to one the user signs in to later.
      * It's lost if the user signs out before it's sent, because Komga then forgets the app's key.
      */
-    fun save(bookId: String, page: Int) = change(bookId, page)
+    fun save(bookId: String, page: Int) = change(bookId, Change.Page(page))
 
-    /** Makes Komga forget how far the book was read. This is like [save], but [unreadFailed] tells if it didn't work. */
-    fun markUnread(bookId: String) = change(bookId, page = null)
+    /** This is like [save], but [markFailed] tells if it didn't work. */
+    fun markRead(bookId: String) = change(bookId, Change.Read)
 
-    fun onUnreadFailureSeen() {
-        _unreadFailed.value = false
+    /** Makes Komga forget how far the book was read. Otherwise this is like [markRead]. */
+    fun markUnread(bookId: String) = change(bookId, Change.Unread)
+
+    fun onMarkFailureSeen() {
+        _markFailed.value = false
     }
 
-    private fun change(bookId: String, page: Int?) {
+    private fun change(bookId: String, change: Change) {
         val book = Book(server() ?: return, bookId)
-        unsent.update { it + (book to page) }
+        unsent.update { it + (book to change) }
     }
 
     /**

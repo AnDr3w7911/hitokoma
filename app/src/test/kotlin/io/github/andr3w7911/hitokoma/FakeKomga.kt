@@ -15,6 +15,7 @@ import io.ktor.http.headers
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -124,7 +125,7 @@ class FakeKomga(apiKey: String) {
     /** How far the user has read each book, by its ID. Tests can change it, as another device would. */
     val progress = ConcurrentHashMap(mapOf("volume2" to Progress(42), "volume3" to Progress(190, completed = true)))
 
-    /** The book and page of every change to [progress] that the app sent, in order. No page means unread. */
+    /** The book and page of every change to [progress] that the app sent, in order. No page means unread, the last one read. */
     val sentProgress = CopyOnWriteArrayList<Pair<String, Int?>>()
 
     /** False if changing how far a book was read fails, although everything else works. */
@@ -247,7 +248,9 @@ class FakeKomga(apiKey: String) {
                 respond("", HttpStatusCode.NoContent)
             }
             "read-progress" if request.method == HttpMethod.Patch -> {
-                val page = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject.getValue("page").jsonPrimitive.int
+                val change = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+                val read = change["completed"]?.jsonPrimitive?.boolean == true
+                val page = if (read) book.pages else change.getValue("page").jsonPrimitive.int
                 if (page !in 1..book.pagesToShow) return respondError(HttpStatusCode.BadRequest)
                 progress[id] = Progress(page, completed = page == book.pages)
                 sentProgress += id to page

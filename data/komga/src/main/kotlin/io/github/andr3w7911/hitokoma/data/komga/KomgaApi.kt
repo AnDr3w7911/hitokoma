@@ -94,12 +94,19 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
      * other as unfinished, even if it was read before. It takes the [server] the page was read on, because another one may
      * be in use by now.
      */
-    suspend fun saveProgress(server: KomgaServer, bookId: String, page: Int) {
+    suspend fun saveProgress(server: KomgaServer, bookId: String, page: Int) =
+        changeProgress(server, bookId, buildJsonObject { put("page", page) })
+
+    /** Marks a book as read on this [server], whatever page the user is on. */
+    suspend fun markRead(server: KomgaServer, bookId: String) =
+        changeProgress(server, bookId, buildJsonObject { put("completed", true) })
+
+    private suspend fun changeProgress(server: KomgaServer, bookId: String, change: JsonObject) {
         send("${server.url}/api/v1/books/${bookId.encodeURLPathPart()}/read-progress") {
             method = HttpMethod.Patch
             header(API_KEY_HEADER, server.apiKey)
             contentType(ContentType.Application.Json)
-            setBody(buildJsonObject { put("page", page) }.toString())
+            setBody(change.toString())
         }.bodyOrThrow()
     }
 
