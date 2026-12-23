@@ -95,7 +95,7 @@ class ReaderViewModel(
 
     /**
      * Saves the page the user leaves at, which is null while they still hold it. If Komga doesn't have the last page yet,
-     * this tries once more, because no other may follow. Not again later: another device may have got further by then.
+     * one try starts after this, because no other may follow. Only one: later, another device may have got further.
      *
      * It has to be called before the list is shown again. The list only waits for pages that are already on their way, and
      * would show an older one.
