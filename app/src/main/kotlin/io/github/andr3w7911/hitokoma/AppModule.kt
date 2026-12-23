@@ -46,10 +46,14 @@ val appModule = module {
         KomgaApi(get()) { store.current }
     }
     single { SignOut(androidContext(), get(), get()) }
+    single {
+        val store = get<ServerStore>()
+        ProgressSaver(get(), { store.current }, CoroutineScope(SupervisorJob() + Dispatchers.IO))
+    }
 
     viewModelOf(::ConnectViewModel)
     viewModelOf(::LibrariesViewModel)
     viewModel { (libraryId: String) -> SeriesViewModel(libraryId, get()) }
-    viewModel { (seriesId: String) -> BooksViewModel(seriesId, get()) }
-    viewModel { (bookId: String) -> ReaderViewModel(bookId, get()) }
+    viewModel { (seriesId: String) -> BooksViewModel(seriesId, get(), get()) }
+    viewModel { (bookId: String) -> ReaderViewModel(bookId, get(), get()) }
 }

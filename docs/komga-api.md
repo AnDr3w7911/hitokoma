@@ -16,6 +16,8 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Libraries | `GET /api/v1/libraries` |
 | Series in a library | `POST /api/v1/series/list` |
 | Books in a series | `POST /api/v1/books/list` |
+| How far a book was read | `GET /api/v1/books/{id}` |
+| Saving how far a book was read | `PATCH /api/v1/books/{id}/read-progress` |
 | A book's page list | `GET /api/v1/books/{id}/pages` |
 | A page image | `GET /api/v1/books/{id}/pages/{number}` |
 | Covers | `GET /api/v1/series/{id}/thumbnail`, `GET /api/v1/books/{id}/thumbnail` |
@@ -40,6 +42,21 @@ name: `{"comment": "Hitokoma on Pixel 9"}`. The answer has the key's `id` and th
   is already gone, like any other request with a key that Komga doesn't know.
 - **Signing in with a password also starts a session,** in a `KOMGA-SESSION` cookie. The client keeps no cookies, so
   nothing but the key gives access afterwards.
+
+## Reading progress
+
+`PATCH /api/v1/books/{id}/read-progress` takes `{"page": 7}`, counting from 1, and answers 204 without a body. The saved
+page comes back as `readProgress` in a book, and is `null` for a book that wasn't started.
+
+- **Komga decides whether the book is read.** On the last page `completed` becomes true, and on any other false. So
+  sending page 1 of a finished book marks it as unfinished.
+- **Komga's web reader does that by just opening a finished book,** because it starts at page 1 and sends every page it
+  shows. Hitokoma also starts at page 1, but sends nothing until the user turns a page.
+- **The last request wins.** Komga doesn't compare it with what it has, so an older page that arrives late replaces a
+  newer one. Send one at a time.
+- **A page outside the book gives 400.** So does any page of an EPUB made of text.
+- **A replaced file moves the page.** When the number of pages changes, Komga puts an unfinished book back at page 1 and
+  a finished one at its new last page. Don't count on the saved page being inside the book, though.
 
 ## Things to watch out for
 

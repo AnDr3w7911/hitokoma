@@ -154,6 +154,24 @@ class KomgaApiTest {
         )
     }
 
+    @Test fun `asks how far a book was read`() = runTest {
+        body = """{"id":"b/1","media":{"status":"READY","pagesCount":9},"metadata":{"title":"One"},"readProgress":{"page":4,"completed":false,"deviceId":""}}"""
+        assertEquals(KomgaBook.ReadProgress(page = 4, completed = false), api.book("b/1").readProgress)
+        assertEquals("https://example.com/komga/api/v1/books/b%2F1", requests.single().url.toString())
+    }
+
+    @Test fun `saves progress on the server the book was read on, although another one is in use`() = runTest {
+        status = HttpStatusCode.NoContent
+        body = ""
+        api.saveProgress(KomgaServer("https://other.example.com", "other-key"), "b/1", page = 7)
+        val request = requests.single()
+        assertEquals(HttpMethod.Patch, request.method)
+        assertEquals("https://other.example.com/api/v1/books/b%2F1/read-progress", request.url.toString())
+        assertEquals(listOf("other-key"), request.headers.getAll(API_KEY_HEADER))
+        assertEquals("""{"page":7}""", request.body.toByteArray().decodeToString())
+        assertEquals("application/json", request.body.contentType.toString())
+    }
+
     @Test fun `reads ebooks made of images`() = runTest {
         body = """{"content":[
             {"id":"a","seriesId":"s","media":{"status":"READY","pagesCount":24,"mediaProfile":"EPUB","epubDivinaCompatible":true},"metadata":{"title":"One"}}

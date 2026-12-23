@@ -1,0 +1,117 @@
+package io.github.andr3w7911.hitokoma
+
+import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
+import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
+import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ProgressSaverTest {
+    private var server: KomgaServer? = KomgaServer("https://one.example.com", "key-one")
+
+    /** What arrived, such as "key-one one.example.com a 5" for page 5 of book "a". */
+    private val arrived = mutableListOf<String>()
+    private var failure: IOException? = null
+    private var ready = CompletableDeferred(Unit)
+
+    private fun TestScope.saver(): ProgressSaver {
+        val engine = MockEngine(
+            MockEngineConfig().apply {
+                dispatcher = StandardTestDispatcher(testScheduler)
+                addHandler { request ->
+                    val page = request.body.toByteArray().decodeToString().filter { it.isDigit() }
+                    val book = request.url.encodedPath.substringBeforeLast('/').substringAfterLast('/')
+                    arrived += "${request.headers["X-API-Key"]} ${request.url.host} $book $page"
+                    ready.await()
+                    failure?.let { throw it }
+                    respond("", HttpStatusCode.NoContent)
+                }
+            },
+        )
+        return ProgressSaver(KomgaApi(komgaHttpClient(engine) { server }) { server }, { server }, backgroundScope)
+    }
+
+    private fun TestScope.letItSend() = advanceTimeBy(10.seconds)
+
+    private val pagesOfA get() = arrived.map { it.substringAfter("a ") }
+
+    @Test fun `sends only the last page when several are turned quickly`() = runTest {
+        val saver = saver()
+        for (page in 2..9) {
+            saver.save("a", page)
+            advanceTimeBy(100.milliseconds)
+        }
+        assertEquals(emptyList<String>(), arrived)
+        letItSend()
+        assertEquals(listOf("key-one one.example.com a 9"), arrived)
+    }
+
+    @Test fun `waits for an answer before sending the next page, which is then the newest`() = runTest {
+        val saver = saver()
+        ready = CompletableDeferred()
+        saver.save("a", 2)
+        letItSend()
+        for (page in listOf(3, 4, 3)) saver.save("a", page)
+        letItSend()
+        assertEquals(listOf("2"), pagesOfA)
+        ready.complete(Unit)
+        letItSend()
+        assertEquals(listOf("2", "3"), pagesOfA)
+    }
+
+    @Test fun `goes on after a page couldn't be sent`() = runTest {
+        val saver = saver()
+        failure = IOException("no route to host")
+        saver.save("a", 2)
+        letItSend()
+        failure = null
+        saver.save("a", 3)
+        letItSend()
+        assertEquals(listOf("2", "3"), pagesOfA)
+    }
+
+    @Test fun `a page never goes to a server the user signed in to later`() = runTest {
+        val saver = saver()
+        saver.save("a", 5)
+        server = null
+        saver.save("a", 6) // Nowhere to send it to.
+        server = KomgaServer("https://two.example.com", "key-two")
+        saver.save("a", 2)
+        letItSend()
+        assertEquals(listOf("key-one one.example.com a 5", "key-two two.example.com a 2"), arrived)
+    }
+
+    @Test fun `sends the last page of every book, and says when it's done with one`() = runTest {
+        val saver = saver()
+        saver.awaitSent("a")
+        ready = CompletableDeferred()
+        saver.save("a", 5)
+        saver.save("b", 2)
+        val waiting = launch { saver.awaitSent("a") }
+        saver.awaitSent("c") // Doesn't have to wait for other books.
+        letItSend()
+        assertFalse(waiting.isCompleted)
+        ready.complete(Unit)
+        letItSend()
+        assertTrue(waiting.isCompleted)
+        assertEquals(listOf("key-one one.example.com a 5", "key-one one.example.com b 2"), arrived)
+    }
+}

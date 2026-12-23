@@ -2,6 +2,7 @@ package io.github.andr3w7911.hitokoma.ui.browse
 
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -21,13 +22,17 @@ fun BooksScreen(
     model: BooksViewModel = koinViewModel { parametersOf(seriesId) },
 ) {
     val list by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(model) { model.onShown() }
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
         CoverGrid(
             list = list,
             id = { it.id },
             caption = { Caption(it.metadata.title, detail(it), enabled = it.hasPages) },
             emptyText = stringResource(R.string.books_empty),
-            onOpen = onOpen,
+            onOpen = {
+                model.onOpen(it)
+                onOpen(it)
+            },
             onLoadMore = model::loadMore,
             insets = insets,
         )

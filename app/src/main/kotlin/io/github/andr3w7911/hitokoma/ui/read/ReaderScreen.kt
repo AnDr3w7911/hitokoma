@@ -16,10 +16,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -28,7 +30,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.network.HttpException
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.reader.PagedReader
-import io.github.andr3w7911.hitokoma.reader.ReaderPage
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
@@ -46,9 +47,9 @@ fun ReaderScreen(
     model: ReaderViewModel = koinViewModel { parametersOf(bookId) },
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    val pages = (state as? Load.Ready)?.value
-    if (!pages.isNullOrEmpty()) {
-        Book(pages, title, rightToLeft, onBack)
+    val book = (state as? Load.Ready)?.value
+    if (book != null && book.pages.isNotEmpty()) {
+        Book(book, title, rightToLeft, onBack, model::onPageShown)
         return
     }
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
@@ -63,8 +64,16 @@ fun ReaderScreen(
 
 /** The pages, with a bar on top that a tap hides or shows. */
 @Composable
-private fun Book(pages: List<ReaderPage>, title: String, rightToLeft: Boolean, onBack: () -> Unit) {
-    val pager = rememberPagerState { pages.size }
+private fun Book(
+    book: OpenBook,
+    title: String,
+    rightToLeft: Boolean,
+    onBack: () -> Unit,
+    onPageShown: (index: Int) -> Unit,
+) {
+    val pages = book.pages
+    val pager = rememberPagerState(initialPage = book.start) { pages.size }
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { onPageShown(it) } }
     var showBar by rememberSaveable { mutableStateOf(true) }
     if (!showBar) LightStatusIcons()
     Box(Modifier.fillMaxSize().background(Color.Black)) {

@@ -5,9 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.andr3w7911.hitokoma.ProgressSaver
 import io.github.andr3w7911.hitokoma.SignOut
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
+import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSlice
 import io.github.andr3w7911.hitokoma.ui.ListLoader
@@ -47,11 +49,29 @@ class SeriesViewModel(libraryId: String, api: KomgaApi) : ViewModel() {
     fun loadMore() = loader.loadMore()
 }
 
-class BooksViewModel(seriesId: String, api: KomgaApi) : ViewModel() {
+class BooksViewModel(seriesId: String, private val api: KomgaApi, private val progress: ProgressSaver) : ViewModel() {
     private val loader = ListLoader<Covered<KomgaBook>>(viewModelScope, { it.item.id }) { index ->
         api.books(seriesId, index).withCovers { api.bookCoverUrl(it.id) }
     }
     val state = loader.state
+    private var openedId: String? = null
 
     fun loadMore() = loader.loadMore()
+
+    fun onOpen(book: KomgaBook) {
+        openedId = book.id
+    }
+
+    /** Shows how far the user got in the book they come back from. */
+    fun onShown() {
+        val id = openedId ?: return
+        viewModelScope.launch {
+            progress.awaitSent(id)
+            try {
+                loader.replace(Covered(api.book(id), api.bookCoverUrl(id)))
+            } catch (_: KomgaException) {
+                // The list stays as it was.
+            }
+        }
+    }
 }

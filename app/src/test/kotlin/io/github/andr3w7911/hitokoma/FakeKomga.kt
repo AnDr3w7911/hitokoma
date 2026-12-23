@@ -15,6 +15,7 @@ import io.ktor.http.headers
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
@@ -25,7 +26,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * A Komga server with one library, and one that's unavailable. Its first series has a book with three pages, one that Komga couldn't read and a novel.
- * The second is manga, read from right to left. The third comes in a second slice of the list.
+ * The second is manga, read from right to left. The third comes in a second slice of the list, and its book has one page.
  *
  * Its user signs in with [EMAIL] and [PASSWORD], and has made themselves an [apiKey] called [OWN_KEY].
  */
@@ -90,6 +91,41 @@ class FakeKomga(apiKey: String) {
     @Volatile
     var mayReadPages = true
 
+    private class Book(
+        val id: String,
+        val seriesId: String,
+        val title: String,
+        @Volatile var pages: Int,
+        val status: String = "READY",
+        val profile: String = "DIVINA",
+    )
+
+    private val books = listOf(
+        Book("one", "ser", "Issue 1", pages = 3),
+        Book("two", "ser", "Issue 2", pages = 0, status = "ERROR"),
+        Book("novel", "ser", "Novel", pages = 312, profile = "EPUB"),
+        Book("volume", "manga", "Volume 1", pages = 3),
+        Book("volume2", "manga", "Volume 2", pages = 180),
+        Book("volume3", "manga", "Volume 3", pages = 190),
+        Book("strip", "zebra", "Strip", pages = 1),
+    )
+
+    fun replaceFile(bookId: String, pages: Int) {
+        books.first { it.id == bookId }.pages = pages
+    }
+
+    data class Progress(val page: Int, val completed: Boolean = false)
+
+    /** How far the user has read each book, by its ID. Tests can change it, as another device would. */
+    val progress = ConcurrentHashMap(mapOf("volume2" to Progress(42), "volume3" to Progress(190, completed = true)))
+
+    /** The book and page of every change to [progress] that the app sent, in order. */
+    val sentProgress = CopyOnWriteArrayList<Pair<String, Int>>()
+
+    /** False if asking for a single book fails, although everything else works. */
+    @Volatile
+    var knowsProgress = true
+
     /** What every request fails with, if set. */
     @Volatile
     var failure: IOException? = null
@@ -138,12 +174,13 @@ class FakeKomga(apiKey: String) {
                     }
                 }
             }
+            path.startsWith("$BOOKS/") && path != "$BOOKS/list" -> answerAboutBook(request)
             else -> {
                 // Searches say what they're looking for in the body.
                 val id = Regex(""""(?:libraryId|seriesId)":\{"operator":"is","value":"(\w+)"""")
                     .find(request.body.toByteArray().decodeToString())
                 val question = listOfNotNull(path, id?.value?.substringBefore(':')?.trim('"'), id?.groupValues?.get(1), request.url.parameters["page"])
-                val answer = answers[question.joinToString(" ")]
+                val answer = if (path == "$BOOKS/list") booksIn(id!!.groupValues[1]) else answers[question.joinToString(" ")]
                 when {
                     answer != null -> respond(answer, headers = headersOf(HttpHeaders.ContentType, "application/json"))
                     path.endsWith("/list") ->
@@ -169,6 +206,33 @@ class FakeKomga(apiKey: String) {
         return respond("""{"id":"$id","userId":"1","key":"secret-$id","comment":"$name"}""", headers = json)
     }
 
+    private suspend fun MockRequestHandleScope.answerAboutBook(request: HttpRequestData): HttpResponseData {
+        val json = headersOf(HttpHeaders.ContentType, "application/json")
+        val (id, what) = request.url.encodedPath.removePrefix("$BOOKS/").split('/') + ""
+        val book = books.find { it.id == id } ?: return respondError(HttpStatusCode.NotFound)
+        return when (what) {
+            "" -> if (knowsProgress) respond(book.toJson(), headers = json) else respondError(HttpStatusCode.InternalServerError)
+            "pages" -> respond((1..book.pages).joinToString(",", "[", "]") { """{"number":$it,"mediaType":"image/png"}""" }, headers = json)
+            "read-progress" if request.method == HttpMethod.Patch -> {
+                val page = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject.getValue("page").jsonPrimitive.int
+                if (page !in 1..book.pages) return respondError(HttpStatusCode.BadRequest)
+                progress[id] = Progress(page, completed = page == book.pages)
+                sentProgress += id to page
+                respond("", HttpStatusCode.NoContent)
+            }
+            else -> respondError(HttpStatusCode.NotFound)
+        }
+    }
+
+    private fun Book.toJson(): String {
+        val media = """{"status":"$status","pagesCount":$pages,"mediaProfile":"$profile","epubDivinaCompatible":false}"""
+        val saved = progress[id]?.let { """{"page":${it.page},"completed":${it.completed}}""" }
+        return """{"id":"$id","seriesId":"$seriesId","media":$media,"metadata":{"title":"$title"},"readProgress":$saved}"""
+    }
+
+    private fun booksIn(seriesId: String) =
+        books.filter { it.seriesId == seriesId }.joinToString(",", """{"content":[""", """],"last":true}""") { it.toJson() }
+
     private val answers = mapOf(
         "/api/v2/users/me" to """{"id":"1","email":"me@example.com","roles":["USER"]}""",
         "/api/v1/libraries" to """[{"id":"lib","name":"Comics","unavailable":false},{"id":"usb","name":"USB stick","unavailable":true}]""",
@@ -179,20 +243,6 @@ class FakeKomga(apiKey: String) {
             ],"last":false}""",
         "/api/v1/series/list libraryId lib 1" to
             """{"content":[{"id":"zebra","booksCount":1,"metadata":{"title":"Zebra","readingDirection":""}}],"last":true}""",
-        "/api/v1/books/list seriesId ser 0" to
-            """{"content":[
-                {"id":"one","seriesId":"ser","media":{"status":"READY","pagesCount":3},"metadata":{"title":"Issue 1","number":"1"}},
-                {"id":"two","seriesId":"ser","media":{"status":"ERROR","pagesCount":0},"metadata":{"title":"Issue 2","number":"2"}},
-                {"id":"novel","seriesId":"ser","media":{"status":"READY","pagesCount":312,"mediaProfile":"EPUB","epubDivinaCompatible":false},"metadata":{"title":"Novel","number":"3"}}
-            ],"last":true}""",
-        "/api/v1/books/list seriesId manga 0" to
-            """{"content":[
-                {"id":"volume","seriesId":"manga","media":{"status":"READY","pagesCount":3},"metadata":{"title":"Volume 1","number":"1"}},
-                {"id":"volume2","seriesId":"manga","media":{"status":"READY","pagesCount":180},"metadata":{"title":"Volume 2","number":"2"},"readProgress":{"page":42,"completed":false}},
-                {"id":"volume3","seriesId":"manga","media":{"status":"READY","pagesCount":190},"metadata":{"title":"Volume 3","number":"3"},"readProgress":{"page":190,"completed":true}}
-            ],"last":true}""",
-        "/api/v1/books/one/pages" to THREE_PAGES,
-        "/api/v1/books/volume/pages" to THREE_PAGES,
     )
 
     private fun png(width: Int): ByteArray = ByteArrayOutputStream().use { out ->
@@ -205,9 +255,8 @@ class FakeKomga(apiKey: String) {
         const val PASSWORD = " café ü" // Komga only understands such letters in UTF-8. The space is part of it too.
         const val OWN_KEY = "Made by the user"
         private const val KEYS = "/api/v2/users/me/api-keys"
+        private const val BOOKS = "/api/v1/books"
         private val BASIC_LOGIN = "Basic " + Base64.getEncoder().encodeToString("$EMAIL:$PASSWORD".encodeToByteArray())
         const val LAST_MODIFIED = "Mon, 21 Dec 2026 08:00:00 GMT"
-        private const val THREE_PAGES =
-            """[{"number":1,"mediaType":"image/png"},{"number":2,"mediaType":"image/png"},{"number":3,"mediaType":"image/png"}]"""
     }
 }
