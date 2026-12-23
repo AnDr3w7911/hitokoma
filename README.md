@@ -14,6 +14,8 @@ doesn't save your progress. There's no zoom, webtoon mode or panel view yet.
 
 ## What it will do
 
+Browsing, paged reading and saving your progress already work. The rest is planned.
+
 - Browse the libraries, series and books on one Komga server
 - Guided view: step through a page panel by panel, zooming in on balloons when the text is too small
 - Bubble zoom: keep the whole page on screen and tap a balloon to enlarge it
@@ -78,11 +80,11 @@ CI runs the same command on every push.
 
 | Module | Holds |
 | --- | --- |
-| `:app` | Screens and navigation |
+| `:app` | Screens and navigation. Also saving progress, signing out, and the rules for saved images and the home network |
 | `:data:komga` | Komga API client |
 | `:data:local` | The saved server and its encrypted API key. Later also the database, downloads and saved detection results |
-| `:reader` | Page renderer, guided view and bubble zoom |
-| `:detection` | Running the models and turning their output into panels and balloons |
+| `:reader` | Page renderer. Later also guided view and bubble zoom |
+| `:detection` | Empty for now. Later it will run the models and turn their output into panels and balloons |
 
 ## Credits
 
