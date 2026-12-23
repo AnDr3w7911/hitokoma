@@ -1,11 +1,11 @@
 # Hitokoma
 
-An Android comic reader for your own [Komga](https://komga.org) server that reads comics panel by panel. The name is
-Japanese for "one panel" (ひとコマ).
+An Android comic reader for your own [Komga](https://komga.org) server, made for reading comics panel by panel. The name
+is Japanese for "one panel" (ひとコマ).
 
 A comic page is hard to read on a phone: fit the page to the screen and the lettering is tiny, zoom in and you spend your
-time dragging. Hitokoma finds the panels and speech balloons on each page, then moves from one to the next as you tap.
-Detection runs on the phone, so no page is sent to a cloud service.
+time dragging. Hitokoma will find the panels and speech balloons on each page, then move from one to the next as you tap.
+Detection will run on the phone, so no page is sent to a cloud service.
 
 **Status: early.** The app signs in to a Komga server, browses its libraries, series and books, and pages through a
 book. While there's a connection, it saves the page you're on in Komga, and it opens the book there next time. Press and
@@ -13,6 +13,8 @@ hold a book to mark it as read or unread, or use the menu while it's open. You c
 doesn't save your progress. There's no zoom, webtoon mode or panel view yet.
 
 ## What it will do
+
+Browsing, paged reading and saving your progress already work. The rest is planned.
 
 - Browse the libraries, series and books on one Komga server
 - Guided view: step through a page panel by panel, zooming in on balloons when the text is too small
@@ -78,11 +80,11 @@ CI runs the same command on every push.
 
 | Module | Holds |
 | --- | --- |
-| `:app` | Screens and navigation |
+| `:app` | Screens and navigation. Also saving progress, signing out, and the rules for saved images and the home network |
 | `:data:komga` | Komga API client |
 | `:data:local` | The saved server and its encrypted API key. Later also the database, downloads and saved detection results |
-| `:reader` | Page renderer, guided view and bubble zoom |
-| `:detection` | Running the models and turning their output into panels and balloons |
+| `:reader` | Page renderer. Later also guided view and bubble zoom |
+| `:detection` | Empty for now. Later it will run the models and turn their output into panels and balloons |
 
 ## Credits
 
