@@ -651,14 +651,17 @@ class AppTest {
     }
 
     @Test
-    fun `a screen can be used soon after it opens`() {
+    fun `a screen can be used soon after it opens, but not by the second tap of a double tap`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             compose.waitForIdle()
             compose.mainClock.autoAdvance = false
             compose.onNodeWithText("Comics").performClick()
             compose.mainClock.advanceTimeBy(250)
-            compose.onNodeWithContentDescription("Back").performClick() // It does nothing while the screen still opens.
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.advanceTimeBy(150)
+            compose.onNodeWithText("Libraries").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back").performClick()
             compose.mainClock.autoAdvance = true
             waitFor("Libraries")
         }
