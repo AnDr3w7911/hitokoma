@@ -733,12 +733,12 @@ class AppTest {
 
     @Test
     fun `the list shows a page that was still moving when the user went back`() {
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openIssue1()
             waitFor(hasContentDescription("Page 1"))
             compose.mainClock.autoAdvance = false
             compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
-            compose.onNodeWithContentDescription("Back").performClick()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() } // A click would give the page time to stop.
             compose.mainClock.autoAdvance = true
             waitFor("Page 2 of 3")
         }
