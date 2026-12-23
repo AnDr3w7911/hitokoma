@@ -2,29 +2,39 @@ package io.github.andr3w7911.hitokoma.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.dropUnlessResumed
 import io.github.andr3w7911.hitokoma.LOCAL_NETWORK_PERMISSION
@@ -87,6 +97,26 @@ fun CenteredProgress(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
 }
 
+/**
+ * How much of a book was read, to draw over a cover or a page. It fills in the direction the book is read, whatever the
+ * phone's language. It's white with a dark edge in both themes, because the theme's own colors get lost on some pictures.
+ */
+@Composable
+fun ReadBar(progress: () -> Float, rightToLeft: Boolean, modifier: Modifier = Modifier) {
+    val direction = if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr
+    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+        LinearProgressIndicator(
+            progress,
+            modifier.background(Color.Black.copy(alpha = 0.75f)).padding(2.dp).fillMaxWidth(),
+            color = Color.White,
+            trackColor = Color.White.copy(alpha = 0.3f),
+            strokeCap = StrokeCap.Butt,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
+        )
+    }
+}
+
 /** What went wrong, with a button to try again or to allow what was missing. */
 @Composable
 fun CenteredError(error: KomgaException, modifier: Modifier = Modifier, onRetry: () -> Unit) {
@@ -96,6 +126,17 @@ fun CenteredError(error: KomgaException, modifier: Modifier = Modifier, onRetry:
     } else {
         CenteredMessage(errorText(error), modifier, onRetry = onRetry)
     }
+}
+
+/** Says that something the user asked for didn't work. */
+@Composable
+fun FailureDialog(title: String, text: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.ok)) } },
+        title = { Text(title) },
+        text = { Text(text) },
+    )
 }
 
 /** A message in the middle of the screen, with a button to try again if [onRetry] is set. */

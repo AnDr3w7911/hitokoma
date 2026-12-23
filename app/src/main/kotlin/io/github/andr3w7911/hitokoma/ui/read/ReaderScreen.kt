@@ -8,34 +8,45 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.network.HttpException
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.reader.PagedReader
-import io.github.andr3w7911.hitokoma.reader.ReaderPage
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.Load
+import io.github.andr3w7911.hitokoma.ui.ReadBar
 import io.github.andr3w7911.hitokoma.ui.TitleBar
+import kotlinx.coroutines.flow.filterNotNull
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
+import kotlin.math.abs
 
 @Composable
 fun ReaderScreen(
@@ -46,9 +57,9 @@ fun ReaderScreen(
     model: ReaderViewModel = koinViewModel { parametersOf(bookId) },
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    val pages = (state as? Load.Ready)?.value
-    if (!pages.isNullOrEmpty()) {
-        Book(pages, title, rightToLeft, onBack)
+    val book = (state as? Load.Ready)?.value
+    if (book != null && book.pages.isNotEmpty()) {
+        Book(book, title, rightToLeft, onBack, model::onPageShown)
         return
     }
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
@@ -61,10 +72,23 @@ fun ReaderScreen(
     }
 }
 
-/** The pages, with a bar on top that a tap hides or shows. */
+/** The pages, with the title on top and a bar below for how much was read. A tap hides or shows both. */
 @Composable
-private fun Book(pages: List<ReaderPage>, title: String, rightToLeft: Boolean, onBack: () -> Unit) {
-    val pager = rememberPagerState { pages.size }
+private fun Book(
+    book: OpenBook,
+    title: String,
+    rightToLeft: Boolean,
+    onBack: () -> Unit,
+    onPageShown: (index: Int) -> Unit,
+) {
+    val pages = book.pages
+    val pager = rememberPagerState(initialPage = book.start) { pages.size }
+    // A page that's still moving may go back, so it doesn't count yet, unless the user let go of it and leaves meanwhile.
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.currentPage.takeIf { pager.isAtRest } }.filterNotNull().collect { onPageShown(it) }
+    }
+    val dragged by pager.interactionSource.collectIsDraggedAsState()
+    LifecycleStartEffect(pager) { onStopOrDispose { if (!dragged) onPageShown(pager.targetPage) } }
     var showBar by rememberSaveable { mutableStateOf(true) }
     if (!showBar) LightStatusIcons()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -84,8 +108,21 @@ private fun Book(pages: List<ReaderPage>, title: String, rightToLeft: Boolean, o
                 )
             }
         }
+        AnimatedVisibility(showBar, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+            ReadBar(
+                progress = { (pager.currentPage + pager.currentPageOffsetFraction + 1) / pages.size },
+                rightToLeft = rightToLeft,
+                modifier = Modifier
+                    .safeDrawingPadding() // Above Android's own buttons, and clear of a camera cutout.
+                    .padding(16.dp)
+                    .clip(CircleShape),
+            )
+        }
     }
 }
+
+/** `settledPage` doesn't tell, because it also changes when the finger is lifted, before the page moves into place. */
+private val PagerState.isAtRest get() = !isScrollInProgress && abs(currentPageOffsetFraction) < 0.01f
 
 @Composable
 private fun explain(error: Throwable): String? =

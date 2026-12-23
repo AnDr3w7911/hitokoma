@@ -53,6 +53,14 @@ class ListLoaderTest {
         assertEquals(listOf(0, 1, 1), asked)
     }
 
+    @Test fun `replaces an item in its place, and adds none`() = runTest {
+        val loader = ListLoader(this, id = { it.take(1) }) { KomgaSlice(listOf("a1", "b1", "c1"), last = true) }
+        runCurrent()
+        loader.replace("b2")
+        loader.replace("d2")
+        assertEquals(listOf("a1", "b2", "c1"), loader.state.value.items)
+    }
+
     @Test fun `goes on when a slice only has repeats`() = runTest {
         val loader = loader(listOf("a", "b"), listOf("a", "b"), listOf("c"))
         runCurrent()

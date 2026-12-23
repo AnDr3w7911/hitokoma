@@ -5,6 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
@@ -16,23 +18,48 @@ import org.koin.core.parameter.parametersOf
 fun BooksScreen(
     seriesId: String,
     title: String,
+    rightToLeft: Boolean,
     onOpen: (KomgaBook) -> Unit,
     onBack: () -> Unit,
     model: BooksViewModel = koinViewModel { parametersOf(seriesId) },
 ) {
     val list by model.state.collectAsStateWithLifecycle()
+    // Not before the reader is gone, because it may still save a page when it goes.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.onShown() }
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
         CoverGrid(
             list = list,
             id = { it.id },
-            caption = { Caption(it.metadata.title, detail(it), enabled = it.hasPages) },
+            caption = { Caption(it.metadata.title, detail(it), enabled = it.hasPages, progress = readPart(it)) },
             emptyText = stringResource(R.string.books_empty),
-            onOpen = onOpen,
+            onOpen = {
+                model.onOpen(it)
+                onOpen(it)
+            },
             onLoadMore = model::loadMore,
             insets = insets,
+            rightToLeft = rightToLeft,
+            actions = {
+                val saved = it.readProgress
+                listOfNotNull(
+                    if (saved?.completed == true) null else Action(stringResource(R.string.mark_read), model::markRead),
+                    saved?.let { Action(markUnreadLabel(saved), model::markUnread) },
+                )
+            },
         )
     }
 }
+
+/** How much was read of a book that's started but not finished. */
+private fun readPart(book: KomgaBook): Float? {
+    val saved = book.readProgress ?: return null
+    return if (saved.completed || !book.hasPages) null else saved.page.toFloat() / book.media.pagesCount
+}
+
+/** Komga does the same for both, but a book that was only started isn't read. */
+@Composable
+private fun markUnreadLabel(saved: KomgaBook.ReadProgress) =
+    stringResource(if (saved.completed) R.string.mark_unread else R.string.reset_progress)
 
 @Composable
 private fun detail(book: KomgaBook): String {

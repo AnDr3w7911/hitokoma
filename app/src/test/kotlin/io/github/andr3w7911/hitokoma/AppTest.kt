@@ -6,17 +6,26 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.Bundle
 import android.os.Looper
+import android.os.Parcel
+import androidx.activity.BackEventCompat
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -27,10 +36,12 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import io.github.andr3w7911.hitokoma.data.komga.LocalNetworkException
@@ -56,6 +67,7 @@ import org.koin.core.context.loadKoinModules
 import org.koin.core.context.stopKoin
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -65,6 +77,7 @@ import java.nio.ByteBuffer
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
+import kotlin.math.abs
 
 /** Walks through the real app, with only the server and the Android Keystore replaced. */
 @RunWith(RobolectricTestRunner::class)
@@ -600,7 +613,7 @@ class AppTest {
             waitFor("2 of 3")
             waitUntil { "/api/v1/books/one/pages/3" in komga.images }
             compose.onNodeWithContentDescription("Back").performClick()
-            waitFor("3 pages")
+            waitFor("Page 2 of 3")
             assertTrue("/api/v1/series/ser/thumbnail" in komga.images)
         }
     }
@@ -631,6 +644,499 @@ class AppTest {
             waitFor("1 of 3")
             compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeRight() }
             waitFor("2 of 3")
+        }
+    }
+
+    /** What Android keeps of the app when it closes it. */
+    private fun ActivityScenario<MainActivity>.savedState(): Bundle {
+        val parcel = Parcel.obtain()
+        onActivity {
+            val state = Bundle()
+            InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(it, state)
+            parcel.writeBundle(state) // The bundle itself would still change when the activity is destroyed.
+        }
+        parcel.setDataPosition(0)
+        return parcel.readBundle(MainActivity::class.java.classLoader)!!
+    }
+
+    private fun restoreApp(state: Bundle, check: (MainActivity) -> Unit) = Robolectric.buildActivity(MainActivity::class.java).use {
+        it.setup(state)
+        check(it.get())
+        it.pause().stop().destroy()
+    }
+
+    private fun swipeToNextPage(from: Int) {
+        waitFor(hasContentDescription("Page $from"))
+        compose.onNodeWithContentDescription("Page $from").performTouchInput { swipeLeft() }
+        waitFor(hasText("${from + 1} of ", substring = true))
+    }
+
+    private fun swipeToPreviousPage(from: Int) {
+        waitFor(hasContentDescription("Page $from"))
+        compose.onNodeWithContentDescription("Page $from").performTouchInput { swipeRight() }
+        waitFor(hasText("${from - 1} of ", substring = true))
+    }
+
+    private fun openManga(volume: String) {
+        signIn()
+        tap("Comics")
+        tap("Manga")
+        tap(volume)
+    }
+
+    /** What the app told Komga so far, including what it's about to. */
+    private fun sentProgress(bookId: String): List<Pair<String, Int?>> {
+        compose.waitForIdle()
+        runBlocking { GlobalContext.get().get<ProgressSaver>().awaitSent(bookId) }
+        return komga.sentProgress
+    }
+
+    @Test
+    fun `opens a book at the page where the user left it a moment ago`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            swipeToNextPage(from = 1)
+            compose.onNodeWithContentDescription("Back").performClick()
+            tap("Issue 1")
+            waitFor("2 of 3")
+            assertEquals(listOf("one" to 2), sentProgress("one"))
+        }
+    }
+
+    @Test
+    fun `marks a book as read on its last page, although the user leaves the app right away`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            swipeToNextPage(from = 1)
+            swipeToNextPage(from = 2)
+            scenario.moveToState(Lifecycle.State.CREATED)
+            waitWithoutScreen { komga.progress["one"] == FakeKomga.Progress(3, completed = true) }
+        }
+    }
+
+    @Test
+    fun `the list shows how far the user got in the book they come back from`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            swipeToNextPage(from = 1)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Page 2 of 3")
+            tap("Issue 1")
+            swipeToNextPage(from = 2)
+            komga.knowsProgress = false
+            compose.onNodeWithContentDescription("Back").performClick()
+            assertEquals(listOf("one" to 2, "one" to 3), sentProgress("one"))
+            waitFor("Page 2 of 3") // Komga couldn't say, so the list stays as it was.
+            komga.knowsProgress = true
+            tap("Issue 1")
+            waitFor("1 of 3")
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Read")
+        }
+    }
+
+    @Test
+    fun `the list shows a page that was still moving when the user went back`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() } // A click would give the page time to stop.
+            compose.mainClock.autoAdvance = true
+            waitFor("Page 2 of 3")
+        }
+    }
+
+    @Test
+    fun `the list shows how far the user got after Android restored the app in the reader`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            swipeToNextPage(from = 1)
+            scenario.savedState()
+        }
+        restoreApp(state) {
+            swipeToNextPage(from = 2)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Read")
+        }
+    }
+
+    @Test
+    fun `the list also shows that when the user first started to go back, but didn't`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            scenario.savedState()
+        }
+        restoreApp(state) { activity ->
+            waitFor(hasContentDescription("Page 1"))
+            // The gesture already shows the list behind the page.
+            activity.onBackPressedDispatcher.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT))
+            activity.onBackPressedDispatcher.dispatchOnBackProgressed(BackEventCompat(90f, 0f, 0.4f, BackEventCompat.EDGE_LEFT))
+            waitFor("3 pages")
+            activity.onBackPressedDispatcher.dispatchOnBackCancelled()
+            swipeToNextPage(from = 1)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Page 2 of 3")
+        }
+    }
+
+    @Test
+    fun `opens a book and a list although the server doesn't answer to a page it was sent`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            komga.readyToSave = CompletableDeferred()
+            swipeToNextPage(from = 1)
+            compose.onNodeWithContentDescription("Back").performClick()
+            tap("Issue 1")
+            waitFor("1 of 3")
+            repeat(2) { compose.onNodeWithContentDescription("Back").performClick(); compose.waitForIdle() }
+            tap("Space / Patrol?")
+            waitFor("Issue 1")
+        }
+    }
+
+    @Test
+    fun `a slow answer about a book doesn't replace a newer one in the list`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            swipeToNextPage(from = 1)
+            val slow = CompletableDeferred<Unit>()
+            komga.readyToTell = slow
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitUntil { komga.toldAbout.count { it == "one" } == 2 }
+            komga.readyToTell = CompletableDeferred(Unit)
+            tap("Issue 1")
+            swipeToNextPage(from = 2)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Read")
+            slow.complete(Unit)
+            repeat(20) {
+                Thread.sleep(10)
+                compose.waitForIdle()
+            }
+            compose.onNodeWithText("Read").assertIsDisplayed()
+        }
+    }
+
+    private fun hasReadBar(part: Float) = SemanticsMatcher("has a bar at $part") {
+        val bar = it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
+        bar != null && bar.range == 0f..1f && abs(bar.current - part) < 0.001f
+    }
+
+    private val anyReadBar = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
+    @Test
+    fun `a bar shows how much was read, on the page and on the covers of started books`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Manga")
+            waitFor(hasReadBar(42 / 180f)) // Not one for each book: the others weren't started, or are finished.
+            assertEquals(1, compose.onAllNodes(anyReadBar).fetchSemanticsNodes().size)
+            tap("Volume 1")
+            waitFor(hasContentDescription("Page 1"))
+            waitFor(hasReadBar(1 / 3f))
+            compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeRight() }
+            waitFor(hasReadBar(2 / 3f))
+            compose.onNodeWithContentDescription("Page 2").performClick()
+            waitUntil { compose.onAllNodes(anyReadBar).fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithContentDescription("Page 2").performClick()
+            waitFor(hasReadBar(2 / 3f))
+        }
+    }
+
+    @Test
+    fun `a book the app can't open has no bar, although it was started somewhere else`() {
+        komga.progress["novel"] = FakeKomga.Progress(42)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Space / Patrol?")
+            waitFor("Novel")
+            compose.onNode(anyReadBar).assertDoesNotExist()
+        }
+    }
+
+    /** How bright the bar is at its left and right end. */
+    private fun endsOfReadBar(): Pair<Float, Float> {
+        val bar = compose.onNode(anyReadBar, useUnmergedTree = true).captureToImage().toPixelMap()
+        val middle = bar.height - 4 // It's 4 pixels high with an edge of 2, at the bottom of the picture.
+        return bar[4, middle].luminance() to bar[bar.width - 5, middle].luminance()
+    }
+
+    @Test
+    fun `the bar fills in the direction the book is read, on the cover too`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            waitFor(hasReadBar(42 / 180f))
+            waitFor(hasContentDescription("Page 42"))
+            endsOfReadBar().let { (left, right) -> assertTrue("$left, $right", right > 0.9f && left < 0.5f) }
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Page 42 of 180")
+            endsOfReadBar().let { (left, right) -> assertTrue("$left, $right", right > 0.9f && left < 0.5f) }
+            compose.onNodeWithContentDescription("Back").performClick()
+            tap("Space / Patrol?")
+            tap("Issue 1")
+            waitFor(hasContentDescription("Page 1"))
+            endsOfReadBar().let { (left, right) -> assertTrue("$left, $right", left > 0.9f && right < 0.5f) }
+        }
+    }
+
+    /** Presses and holds a book in the list, then taps what that offers. */
+    private fun holdAndTap(book: String, action: String) {
+        waitFor(book)
+        compose.onNodeWithText(book).performTouchInput { longClick() }
+        tap(action)
+    }
+
+    @Test
+    fun `marks a finished book as unread, and forgets the page of a started one`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Manga")
+            holdAndTap("Volume 3", "Mark as unread")
+            waitFor("190 pages")
+            holdAndTap("Volume 2", "Reset progress")
+            tap("Volume 2")
+            waitFor("1 of 180")
+            assertEquals(listOf("volume3" to null, "volume2" to null), sentProgress("volume2"))
+            assertEquals(emptyMap<String, Any>(), komga.progress)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("180 pages")
+            compose.onNodeWithText("Volume 2").performTouchInput { longClick() }
+            waitFor("Mark as read")
+            compose.onNodeWithText("Reset progress").assertDoesNotExist() // There's nothing left to reset.
+        }
+    }
+
+    @Test
+    fun `marks a book as read, whether it was started or not`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Manga")
+            holdAndTap("Volume 1", "Mark as read")
+            waitUntil { compose.onAllNodesWithText("Read").fetchSemanticsNodes().size == 2 } // Volume 3 was read before.
+            compose.onNodeWithText("3 pages").assertDoesNotExist()
+            holdAndTap("Volume 2", "Mark as read")
+            waitUntil { compose.onAllNodesWithText("Read").fetchSemanticsNodes().size == 3 }
+            compose.onNode(anyReadBar, useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(listOf("volume" to 3, "volume2" to 180), sentProgress("volume2"))
+            compose.onNodeWithText("Volume 2").performTouchInput { longClick() }
+            waitFor("Mark as unread")
+            compose.onNodeWithText("Mark as read").assertDoesNotExist()
+            tap("Mark as unread")
+            waitFor("180 pages")
+        }
+    }
+
+    @Test
+    fun `says so when a book couldn't be marked as unread, although the user has moved on`() {
+        fun fail(whileWaiting: () -> Unit) {
+            val answer = CompletableDeferred<Unit>()
+            komga.readyToSave = answer
+            holdAndTap("Volume 2", "Reset progress")
+            whileWaiting()
+            answer.complete(Unit)
+            waitFor("Komga had a problem (error 500).")
+            tap("OK")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            waitFor("42 of 180")
+            compose.onNodeWithContentDescription("Back").performClick()
+            komga.savesProgress = false
+            fail {
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                compose.onNodeWithText("Couldn’t change this in Komga").assertDoesNotExist()
+            }
+            waitFor("Page 42 of 180")
+            fail {
+                compose.onNodeWithContentDescription("Back").performClick()
+                waitFor("3 books")
+            }
+            tap("Manga")
+            waitFor("Page 42 of 180")
+        }
+    }
+
+    @Test
+    fun `leaves the list as it was when Komga can't say how far a book was read, until it's shown again`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            tap("Comics")
+            tap("Manga")
+            komga.knowsProgress = false
+            holdAndTap("Volume 2", "Reset progress")
+            waitUntil { komga.progress["volume2"] == null }
+            waitFor("Page 42 of 180")
+            compose.onNodeWithText("Couldn’t change this in Komga").assertDoesNotExist() // Because that did work.
+            komga.knowsProgress = true
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitFor("180 pages")
+        }
+    }
+
+    @Test
+    fun `opens a book where another device left it, although the list is older`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Manga")
+            waitFor("Page 42 of 180")
+            komga.progress["volume2"] = FakeKomga.Progress(100)
+            tap("Volume 2")
+            waitFor("100 of 180")
+            assertEquals("Opening a book isn't reading it", emptyList<Any>(), sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `starts a finished book over, but leaves it finished until a page is turned`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 3")
+            waitFor("1 of 190")
+            waitFor(hasContentDescription("Page 1"))
+            assertEquals(emptyList<Any>(), sentProgress("volume3"))
+            compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeRight() }
+            waitFor("2 of 190")
+            assertEquals(listOf("volume3" to 2), sentProgress("volume3"))
+        }
+    }
+
+    @Test
+    fun `dragging a page and letting it go back isn't reading`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 3")
+            waitFor(hasContentDescription("Page 1"))
+            compose.onNodeWithContentDescription("Page 1").performTouchInput {
+                down(centerLeft)
+                repeat(8) { moveBy(Offset(width / 10f, 0f)) }
+            }
+            waitFor("2 of 190") // Closer to the next page, but not turned.
+            compose.onNodeWithContentDescription("Page 1").performTouchInput {
+                repeat(2) { moveBy(Offset(-width / 10f, 0f)) } // Still closer to the next page when the finger is lifted.
+                up()
+            }
+            waitFor("1 of 190")
+            assertEquals(emptyList<Any>(), sentProgress("volume3"))
+            assertEquals(FakeKomga.Progress(190, completed = true), komga.progress["volume3"])
+        }
+    }
+
+    @Test
+    fun `a page the user still holds isn't turned when the app is closed`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 3")
+            waitFor(hasContentDescription("Page 1"))
+            compose.onNodeWithContentDescription("Page 1").performTouchInput {
+                down(centerLeft)
+                repeat(4) { moveBy(Offset(width / 10f, 0f)) } // Far enough for the pager to go on, if it was let go of.
+            }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            runBlocking { GlobalContext.get().get<ProgressSaver>().awaitSent() }
+            assertEquals(emptyList<Any>(), komga.sentProgress)
+        }
+    }
+
+    @Test
+    fun `leaves a book read when the user looks back from its end, also after Android restored the app`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            swipeToNextPage(from = 1)
+            swipeToNextPage(from = 2)
+            swipeToPreviousPage(from = 3)
+            assertEquals("one" to 3, sentProgress("one").last())
+            scenario.savedState()
+        }
+        restoreApp(state) {
+            swipeToPreviousPage(from = 2)
+            assertEquals("one" to 3, sentProgress("one").last())
+            assertEquals(FakeKomga.Progress(3, completed = true), komga.progress["one"])
+        }
+    }
+
+    @Test
+    fun `saves a page that's still moving when the user leaves`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            waitWithoutScreen { komga.progress["one"] == FakeKomga.Progress(2) }
+        }
+    }
+
+    @Test
+    fun `a book with one page is read once it's open`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Zebra")
+            tap("Strip")
+            waitFor("1 of 1")
+            assertEquals(listOf("strip" to 1), sentProgress("strip"))
+            assertEquals(FakeKomga.Progress(1, completed = true), komga.progress["strip"])
+        }
+    }
+
+    @Test
+    fun `doesn't start at the first page when it can't tell where the user was`() {
+        komga.knowsProgress = false
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            waitFor("Komga had a problem (error 500).")
+            komga.knowsProgress = true
+            tap("Try again")
+            waitFor("42 of 180")
+            assertEquals(emptyList<Any>(), sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `opens a book that got shorter at its last page, but doesn't mark it as read`() {
+        komga.progress["one"] = FakeKomga.Progress(40)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            waitFor("3 of 3")
+            assertEquals(emptyList<Any>(), sentProgress("one"))
+        }
+    }
+
+    @Test
+    fun `keeps the page on screen when the phone is turned or Android restores the app`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            swipeToNextPage(from = 1)
+            assertEquals(listOf("one" to 2), sentProgress("one"))
+            komga.progress["one"] = FakeKomga.Progress(3) // From another device.
+            scenario.recreate()
+            waitFor("2 of 3")
+            scenario.savedState()
+        }
+        restoreApp(state) {
+            waitFor("2 of 3")
+            assertEquals("The other device got further", listOf("one" to 2), sentProgress("one"))
+        }
+    }
+
+    @Test
+    fun `goes to the last page if the book got shorter before Android restored the app`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            waitFor("42 of 180")
+            scenario.savedState()
+        }
+        komga.replaceFile("volume2", pages = 20)
+        restoreApp(state) {
+            waitFor("20 of 20")
+            assertEquals(emptyList<Any>(), sentProgress("volume2"))
         }
     }
 

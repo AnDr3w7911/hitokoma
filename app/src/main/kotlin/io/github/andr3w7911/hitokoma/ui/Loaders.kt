@@ -85,4 +85,9 @@ class ListLoader<T>(
             }
         }
     }
+
+    /** Puts [item] in the place of the one with the same [id], if that's in the list. */
+    fun replace(item: T) = _state.update { list ->
+        list.copy(items = list.items.map { if (id(it) == id(item)) item else it })
+    }
 }
