@@ -16,14 +16,17 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -34,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
@@ -50,6 +54,7 @@ import io.github.andr3w7911.hitokoma.ui.ReadBar
 import io.github.andr3w7911.hitokoma.ui.TitleBar
 import io.github.andr3w7911.hitokoma.ui.markActions
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlin.math.abs
@@ -72,7 +77,7 @@ fun ReaderScreen(
             onMarkRead = dropUnlessResumed { model.markRead(); onBack() },
             onMarkUnread = dropUnlessResumed { model.markUnread(); onBack() },
         )
-        Book(book, title, rightToLeft, incognito, actions, onBack, model::onPageShown, model::onLeave)
+        Book(book, title, rightToLeft, incognito, actions, onBack, model)
         return
     }
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
@@ -94,23 +99,30 @@ private fun Book(
     incognito: Boolean,
     actions: List<Action>,
     onBack: () -> Unit,
-    onPageShown: (index: Int) -> Unit,
-    onLeave: (index: Int?) -> Unit,
+    model: ReaderViewModel,
 ) {
     val pages = book.pages
     val pager = rememberPagerState(initialPage = book.start) { pages.size }
     // A page that's still moving may go back, so it doesn't count yet, unless the user let go of it and leaves meanwhile.
     // This starts with the page the book opens at, as `onPageShown` needs.
     LaunchedEffect(pager) {
-        snapshotFlow { pager.currentPage.takeIf { pager.isAtRest } }.filterNotNull().collect { onPageShown(it) }
+        snapshotFlow { pager.currentPage.takeIf { pager.isAtRest } }.filterNotNull().collect { model.onPageShown(it) }
     }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     val activity = LocalActivity.current
     // When going back, the reader stops before the list is shown, as `onLeave` needs.
     LifecycleStartEffect(pager) {
+        model.onReturn()
         onStopOrDispose {
             // Android also stops the reader to turn the phone, and then starts it again at this page.
-            if (activity?.isChangingConfigurations != true) onLeave(if (dragged) null else pager.targetPage)
+            if (activity?.isChangingConfigurations != true) model.onLeave(if (dragged) null else pager.targetPage)
+        }
+    }
+    val scope = rememberCoroutineScope()
+    model.newer?.let { newer ->
+        NewerPageDialog(newer + 1) { go ->
+            model.onNewerAnswered(go)
+            if (go) scope.launch { pager.scrollToPage(newer) }
         }
     }
     var showBar by rememberSaveable { mutableStateOf(true) }
@@ -147,6 +159,20 @@ private fun Book(
             )
         }
     }
+}
+
+/** Offers to go to the [page] another device got to. */
+@Composable
+private fun NewerPageDialog(page: Int, onAnswer: (go: Boolean) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { onAnswer(false) },
+        confirmButton = { TextButton({ onAnswer(true) }) { Text(stringResource(R.string.newer_page_go)) } },
+        dismissButton = { TextButton({ onAnswer(false) }) { Text(stringResource(R.string.newer_page_stay)) } },
+        title = { Text(stringResource(R.string.newer_page, page)) },
+        text = { Text(stringResource(R.string.newer_page_help)) },
+        // The user may be about to turn a page when this opens, and that mustn't count as an answer.
+        properties = DialogProperties(dismissOnClickOutside = false),
+    )
 }
 
 /** `settledPage` doesn't tell, because it also changes when the finger is lifted, before the page moves into place. */

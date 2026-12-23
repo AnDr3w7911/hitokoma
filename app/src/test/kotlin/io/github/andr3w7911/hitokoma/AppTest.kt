@@ -802,6 +802,179 @@ class AppTest {
         }
     }
 
+    /** Leaves the app and comes back to it, with [meanwhile] in between. */
+    private fun ActivityScenario<MainActivity>.leaveAndReturn(meanwhile: () -> Unit) {
+        moveToState(Lifecycle.State.CREATED)
+        runBlocking { GlobalContext.get().get<ProgressSaver>().awaitSent() }
+        meanwhile()
+        moveToState(Lifecycle.State.RESUMED)
+    }
+
+    private fun turnPageOfManga(from: Int) {
+        waitFor(hasContentDescription("Page $from"))
+        compose.onNodeWithContentDescription("Page $from").performTouchInput { swipeRight() }
+        waitFor(hasText("${from + 1} of ", substring = true))
+    }
+
+    @Test
+    fun `offers the page another device got to while the book was left open`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            turnPageOfManga(from = 42)
+            scenario.leaveAndReturn { komga.progress["volume2"] = FakeKomga.Progress(100) }
+            tap("Go")
+            waitFor("100 of 180")
+            turnPageOfManga(from = 100)
+            assertEquals("volume2" to 101, sentProgress("volume2").last())
+            assertTrue(komga.sentProgress.drop(1).all { it.second!! >= 100 })
+        }
+    }
+
+    @Test
+    fun `keeps the newer page of another device until the user stays and turns a page`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            waitFor("42 of 180")
+            scenario.leaveAndReturn { komga.progress["volume2"] = FakeKomga.Progress(100) }
+            waitFor("Go to page 100?")
+            scenario.leaveAndReturn {}
+            tap("Stay here")
+            waitUntil { compose.onAllNodes(hasText("Stay here")).fetchSemanticsNodes().isEmpty() }
+            scenario.leaveAndReturn {}
+            waitUntil { komga.toldAbout.count { it == "volume2" } == 4 }
+            assertEquals(emptyList<Any>(), sentProgress("volume2"))
+            compose.onNodeWithText("Stay here").assertDoesNotExist()
+            turnPageOfManga(from = 42)
+            assertEquals(listOf("volume2" to 43), sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `also offers the newer page after Android closed the app in the background`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            waitFor("42 of 180")
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.savedState()
+        }
+        komga.progress["volume2"] = FakeKomga.Progress(180, completed = true)
+        restoreApp(state) {
+            waitFor("Go to page 180?")
+            compose.onNodeWithText("42 of 180").assertExists()
+            tap("Go")
+            waitFor("180 of 180")
+            sentProgress("volume2")
+            assertEquals(FakeKomga.Progress(180, completed = true), komga.progress["volume2"])
+        }
+    }
+
+    @Test
+    fun `saves no page of a book that was left open until Komga says how far it has`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            waitFor("42 of 180")
+            val answer = CompletableDeferred<Unit>()
+            scenario.leaveAndReturn {
+                komga.progress["volume2"] = FakeKomga.Progress(100)
+                komga.readyToTell = answer
+            }
+            turnPageOfManga(from = 42)
+            assertEquals(emptyList<Any>(), sentProgress("volume2"))
+            answer.complete(Unit)
+            waitFor("Go to page 100?")
+            scenario.leaveAndReturn {}
+            assertEquals("The user hasn't answered", emptyList<Any>(), sentProgress("volume2"))
+            tap("Stay here")
+            compose.waitForIdle()
+            assertEquals(listOf("volume2" to 43), sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `asks again with the next page if Komga couldn't say how far it has`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            waitFor("42 of 180")
+            scenario.leaveAndReturn { komga.knowsProgress = false }
+            turnPageOfManga(from = 42)
+            waitUntil { komga.toldAbout.count { it == "volume2" } == 3 }
+            assertEquals(emptyList<Any>(), sentProgress("volume2"))
+            komga.knowsProgress = true
+            turnPageOfManga(from = 43)
+            waitUntil { komga.toldAbout.count { it == "volume2" } == 4 }
+            waitUntil { sentProgress("volume2") == listOf("volume2" to 44) }
+        }
+    }
+
+    @Test
+    fun `asks again when the user comes back, because an answer from before that may be old`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            waitFor("42 of 180")
+            val answer = CompletableDeferred<Unit>()
+            scenario.leaveAndReturn { komga.readyToTell = answer }
+            waitUntil { komga.toldAbout.count { it == "volume2" } == 2 }
+            scenario.leaveAndReturn {
+                answer.complete(Unit)
+                repeat(20) {
+                    Thread.sleep(10)
+                    shadowOf(Looper.getMainLooper()).idle()
+                }
+                komga.progress["volume2"] = FakeKomga.Progress(100)
+            }
+            waitFor("Go to page 100?")
+        }
+    }
+
+    @Test
+    fun `saves the page the user leaves at, although Komga didn't say in time how far it has`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            swipeToNextPage(from = 1)
+            assertEquals(listOf("one" to 2), sentProgress("one"))
+            scenario.leaveAndReturn { komga.readyToTell = CompletableDeferred() }
+            swipeToNextPage(from = 2)
+            scenario.leaveAndReturn { komga.readyToTell = CompletableDeferred(Unit) }
+            assertEquals(FakeKomga.Progress(3, completed = true), komga.progress["one"])
+        }
+    }
+
+    @Test
+    fun `offers no other page when the user looked back, started over or reads incognito`() {
+        fun comeBack(scenario: ActivityScenario<MainActivity>, book: String, position: String, asks: Boolean) {
+            waitFor(position)
+            compose.waitForIdle()
+            val before = komga.toldAbout.count { it == book }
+            scenario.leaveAndReturn {}
+            waitFor(position)
+            if (asks) waitUntil { komga.toldAbout.count { it == book } == before + 1 }
+            repeat(20) {
+                Thread.sleep(10)
+                compose.waitForIdle()
+            }
+            assertEquals(before + if (asks) 1 else 0, komga.toldAbout.count { it == book })
+            compose.onNodeWithText("Stay here").assertDoesNotExist()
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            swipeToNextPage(from = 1)
+            sentProgress("one")
+            komga.savesProgress = false
+            swipeToNextPage(from = 2)
+            sentProgress("one")
+            komga.savesProgress = true // Leaving is another try to save the last page, so Komga is ahead only then.
+            swipeToPreviousPage(from = 3)
+            comeBack(scenario, "one", "2 of 3", asks = true)
+            repeat(2) { compose.onNodeWithContentDescription("Back").performClick(); compose.waitForIdle() }
+            tap("Manga")
+            tap("Volume 3")
+            comeBack(scenario, "volume3", "1 of 190", asks = true)
+            compose.onNodeWithContentDescription("Back").performClick()
+            holdAndTap("Volume 2", "Read incognito")
+            comeBack(scenario, "volume2", "42 of 180", asks = false)
+        }
+    }
+
     @Test
     fun `the list shows how far the user got in the book they come back from`() {
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -1123,6 +1296,29 @@ class AppTest {
             komga.savesProgress = true
             model.markUnread()
             model.onLeave(2)
+            assertEquals(listOf("one" to null), sentProgress("one"))
+        }
+    }
+
+    @Test
+    fun `no page undoes that the book was marked while Komga was asked how far it has`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val model = GlobalContext.get().run { ReaderViewModel("one", incognito = false, get(), get(), SavedStateHandle()) }
+            waitUntil { model.state.value is Load.Ready }
+            model.onPageShown(0)
+            model.onLeave(0)
+            val answer = CompletableDeferred<Unit>()
+            komga.readyToTell = answer
+            model.onReturn()
+            model.onPageShown(1)
+            waitUntil { komga.toldAbout.count { it == "one" } == 2 }
+            model.markUnread()
+            answer.complete(Unit)
+            repeat(20) {
+                Thread.sleep(10)
+                compose.waitForIdle()
+            }
             assertEquals(listOf("one" to null), sentProgress("one"))
         }
     }
