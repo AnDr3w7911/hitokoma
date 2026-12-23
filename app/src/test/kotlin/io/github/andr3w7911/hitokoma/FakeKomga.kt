@@ -85,6 +85,9 @@ class FakeKomga(apiKey: String) {
     /** How often the image at a path has changed. */
     val imageVersions = ConcurrentHashMap<String, Int>()
 
+    /** The `If-Modified-Since` header of each request for a page the app had saved. */
+    val pagesSavedSince = CopyOnWriteArrayList<String>()
+
     /** False for a user without the `PAGE_STREAMING` role, who can only browse. */
     @Volatile
     var mayReadPages = true
@@ -169,6 +172,7 @@ class FakeKomga(apiKey: String) {
             path.endsWith("/thumbnail") || isPage -> {
                 images += path
                 imageFailure?.let { throw it }
+                if (isPage) request.headers[HttpHeaders.IfModifiedSince]?.let { pagesSavedSince += it }
                 val etag = "\"${imageVersions[path] ?: 0}\""
                 when {
                     isPage && !mayReadPages -> respondError(HttpStatusCode.Forbidden)
@@ -185,6 +189,7 @@ class FakeKomga(apiKey: String) {
                             headers = headers {
                                 append(HttpHeaders.ContentType, "image/png")
                                 append(HttpHeaders.ETag, etag)
+                                if (isPage) append(HttpHeaders.LastModified, LAST_MODIFIED)
                             },
                         )
                     }
@@ -288,5 +293,6 @@ class FakeKomga(apiKey: String) {
         private const val KEYS = "/api/v2/users/me/api-keys"
         private const val BOOKS = "/api/v1/books"
         private val BASIC_LOGIN = "Basic " + Base64.getEncoder().encodeToString("$EMAIL:$PASSWORD".encodeToByteArray())
+        const val LAST_MODIFIED = "Mon, 21 Dec 2026 08:00:00 GMT"
     }
 }
