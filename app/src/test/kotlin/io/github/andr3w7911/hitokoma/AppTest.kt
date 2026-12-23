@@ -22,8 +22,11 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -41,21 +44,25 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import io.github.andr3w7911.hitokoma.data.komga.LocalNetworkException
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
+import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
 import io.github.andr3w7911.hitokoma.ui.connect.ConnectViewModel
 import io.github.andr3w7911.hitokoma.ui.connect.LoginEmail
+import io.github.andr3w7911.hitokoma.ui.read.ReaderViewModel
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -909,6 +916,114 @@ class AppTest {
             compose.onNodeWithText("Volume 2").performTouchInput { longClick() }
             waitFor("Mark as read")
             compose.onNodeWithText("Reset progress").assertDoesNotExist() // There's nothing left to reset.
+        }
+    }
+
+    /** Opens the open book's menu, and closes it again. */
+    private fun optionsOfOpenBook(): List<String> {
+        compose.onNodeWithContentDescription("More options").performClick()
+        waitFor(hasAnyAncestor(isPopup()) and hasClickAction())
+        val options = compose.onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction()).fetchSemanticsNodes()
+            .map { it.config[SemanticsProperties.Text].single().text }
+        Espresso.pressBack()
+        waitUntil { compose.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty() }
+        return options
+    }
+
+    @Test
+    fun `an open book's menu offers what fits how far it was read by now`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            assertEquals(listOf("Mark as read"), optionsOfOpenBook())
+            swipeToNextPage(from = 1)
+            compose.waitForIdle()
+            assertEquals(listOf("Mark as read", "Reset progress"), optionsOfOpenBook())
+            swipeToNextPage(from = 2)
+            compose.waitForIdle()
+            assertEquals(listOf("Mark as unread"), optionsOfOpenBook())
+            swipeToPreviousPage(from = 3)
+            compose.waitForIdle()
+            assertEquals("It's still read", listOf("Mark as unread"), optionsOfOpenBook())
+        }
+    }
+
+    @Test
+    fun `marking an open book closes it, and the list shows the change`() {
+        fun choose(action: String) {
+            compose.onNodeWithContentDescription("More options").performClick()
+            tap(action)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            swipeToNextPage(from = 1)
+            choose("Reset progress")
+            waitFor("3 pages")
+            assertEquals("one" to null, sentProgress("one").last())
+            tap("Issue 1")
+            waitFor("1 of 3")
+            choose("Mark as read")
+            waitFor("Read")
+            assertEquals("one" to 3, sentProgress("one").last())
+            tap("Issue 1")
+            waitFor("1 of 3")
+            choose("Mark as unread")
+            waitFor("3 pages")
+            assertNull(komga.progress["one"])
+        }
+    }
+
+    @Test
+    fun `a page that stops moving after the book was marked doesn't undo that`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val model = GlobalContext.get().run { ReaderViewModel("one", incognito = false, get(), get(), SavedStateHandle()) }
+            waitUntil { model.state.value is Load.Ready }
+            model.onPageShown(0)
+            model.markUnread()
+            model.onPageShown(1)
+            assertEquals(listOf("one" to null), sentProgress("one"))
+        }
+    }
+
+    @Test
+    fun `reading incognito opens a book where the user left it and saves nothing, also after Android restored the app`() {
+        fun turnPage(from: Int) {
+            waitFor(hasContentDescription("Page $from"))
+            compose.onNodeWithContentDescription("Page $from").performTouchInput { swipeRight() }
+            waitFor("Incognito · ${from + 1} of 180")
+        }
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            tap("Comics")
+            tap("Manga")
+            holdAndTap("Volume 2", "Read incognito")
+            waitFor("Incognito · 42 of 180")
+            compose.onNodeWithContentDescription("More options").assertDoesNotExist()
+            turnPage(from = 42)
+            scenario.savedState()
+        }
+        restoreApp(state) {
+            turnPage(from = 43)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Page 42 of 180")
+            assertEquals(emptyList<Any>(), sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `a finished book stays read when it's read again incognito`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Manga")
+            holdAndTap("Volume 3", "Read incognito")
+            waitFor(hasContentDescription("Page 1"))
+            compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeRight() }
+            waitFor("Incognito · 2 of 190")
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Read")
+            assertEquals(emptyList<Any>(), sentProgress("volume3"))
         }
     }
 

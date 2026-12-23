@@ -9,7 +9,8 @@ Detection runs on the phone, so no page is sent to a cloud service.
 
 **Status: early.** The app signs in to a Komga server, browses its libraries, series and books, and pages through a book.
 While there's a connection, it saves the page you're on in Komga, and it opens the book there next time. Press and hold a
-book to mark it as read or unread. There's no zoom, webtoon mode or panel view yet.
+book to mark it as read or unread, or to read it incognito, which saves nothing. There's no zoom, webtoon mode or panel
+view yet.
 
 ## What it will do
 
