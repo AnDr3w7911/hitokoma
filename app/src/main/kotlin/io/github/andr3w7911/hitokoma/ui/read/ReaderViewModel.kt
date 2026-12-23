@@ -78,7 +78,7 @@ class ReaderViewModel(
         val atEnd = index == book.pages.lastIndex
         if (turned && (atEnd || !finished)) {
             progress.save(bookId, page)
-            saved = KomgaBook.ReadProgress(page, completed = false)
+            saved = KomgaBook.ReadProgress(page, completed = atEnd && saved?.completed == true)
         }
         if (turned && atEnd) finished = true
     }

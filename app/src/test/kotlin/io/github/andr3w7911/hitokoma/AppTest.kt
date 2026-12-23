@@ -945,6 +945,10 @@ class AppTest {
             swipeToPreviousPage(from = 3)
             sentProgress("one")
             assertEquals("It's still read", listOf("Mark as unread"), optionsOfOpenBook())
+            komga.savesProgress = false
+            swipeToNextPage(from = 2)
+            compose.waitForIdle()
+            assertEquals("Komga already has the last page", listOf("Mark as unread"), optionsOfOpenBook())
         }
     }
 
