@@ -9,7 +9,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,7 +36,11 @@ fun LibrariesScreen(onOpen: (KomgaLibrary) -> Unit, model: LibrariesViewModel = 
         )
     }
     Scaffold(
-        topBar = { TitleBar(stringResource(R.string.libraries), actions = { MoreButton(listOf(Action(stringResource(R.string.sign_out), model::signOut))) }) },
+        topBar = {
+            TitleBar(stringResource(R.string.libraries)) {
+                MoreButton(listOf(Action(stringResource(R.string.sign_out), model::signOut)))
+            }
+        },
     ) { padding ->
         val modifier = Modifier.padding(padding)
         when (val now = state) {

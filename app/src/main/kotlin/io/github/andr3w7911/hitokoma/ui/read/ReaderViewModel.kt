@@ -12,6 +12,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.reader.ReaderPage
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.Loader
+import kotlinx.coroutines.launch
 
 /** A book's pages, and the index of the one to open it at. */
 data class OpenBook(val pages: List<ReaderPage>, val start: Int)
@@ -24,7 +25,7 @@ class ReaderViewModel(
     private val progress: ProgressSaver,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
-    /** How far Komga has that the book was read, or will have once the last change is sent. */
+    /** How far the book was read. It's only completed once Komga has saved that, because it may not get there. */
     var saved by mutableStateOf<KomgaBook.ReadProgress?>(null)
         private set
 
@@ -39,6 +40,15 @@ class ReaderViewModel(
         OpenBook(pages, start.coerceAtLeast(0))
     }
     val state = loader.state
+
+    init {
+        viewModelScope.launch {
+            progress.savedPages.collect { (id, page) ->
+                val book = (state.value as? Load.Ready)?.value
+                if (id == bookId && book != null) saved = KomgaBook.ReadProgress(page, page == book.pages.last().number)
+            }
+        }
+    }
 
     private var shown: Int? = null
 
@@ -68,7 +78,7 @@ class ReaderViewModel(
         val atEnd = index == book.pages.lastIndex
         if (turned && (atEnd || !finished)) {
             progress.save(bookId, page)
-            saved = KomgaBook.ReadProgress(page, completed = atEnd)
+            saved = KomgaBook.ReadProgress(page, completed = false)
         }
         if (turned && atEnd) finished = true
     }

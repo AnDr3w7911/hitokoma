@@ -937,14 +937,49 @@ class AppTest {
             waitFor(hasContentDescription("Page 1"))
             assertEquals(listOf("Mark as read"), optionsOfOpenBook())
             swipeToNextPage(from = 1)
-            compose.waitForIdle()
+            sentProgress("one")
             assertEquals(listOf("Mark as read", "Reset progress"), optionsOfOpenBook())
             swipeToNextPage(from = 2)
-            compose.waitForIdle()
+            sentProgress("one")
             assertEquals(listOf("Mark as unread"), optionsOfOpenBook())
             swipeToPreviousPage(from = 3)
-            compose.waitForIdle()
+            sentProgress("one")
             assertEquals("It's still read", listOf("Mark as unread"), optionsOfOpenBook())
+        }
+    }
+
+    @Test
+    fun `an open book can still be marked as read when Komga couldn't save its last page`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            swipeToNextPage(from = 1)
+            sentProgress("one")
+            komga.savesProgress = false
+            swipeToNextPage(from = 2)
+            assertEquals(listOf("one" to 2), sentProgress("one"))
+            assertEquals(listOf("Mark as read", "Reset progress"), optionsOfOpenBook())
+        }
+    }
+
+    @Test
+    fun `a menu doesn't change while it's open`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            swipeToNextPage(from = 1)
+            sentProgress("one")
+            val answer = CompletableDeferred<Unit>()
+            komga.readyToSave = answer
+            swipeToNextPage(from = 2)
+            compose.onNodeWithContentDescription("More options").performClick()
+            waitFor("Mark as read")
+            answer.complete(Unit)
+            assertEquals("one" to 3, sentProgress("one").last())
+            compose.waitForIdle()
+            compose.onNodeWithText("Mark as read").assertIsDisplayed()
+            compose.onNodeWithText("Mark as unread").assertDoesNotExist()
+            Espresso.pressBack()
+            waitUntil { compose.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty() }
+            assertEquals(listOf("Mark as unread"), optionsOfOpenBook())
         }
     }
 
