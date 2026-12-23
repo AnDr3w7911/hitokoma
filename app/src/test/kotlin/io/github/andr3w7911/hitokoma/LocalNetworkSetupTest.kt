@@ -16,7 +16,10 @@ import org.koin.core.context.GlobalContext
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 
-/** That the real app is set up to ask for the local network, which the other tests replace or can't tell. */
+/**
+ * That the real app notices a blocked local network, and can ask for it. The other tests replace its HTTP engine, and
+ * can't tell when the permission is missing.
+ */
 @RunWith(RobolectricTestRunner::class)
 class LocalNetworkSetupTest {
     @After fun tearDown() = stopKoin()
