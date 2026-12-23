@@ -831,9 +831,7 @@ class AppTest {
             compose.onNodeWithContentDescription("Back").performClick()
             waitFor("180 pages")
             compose.onNodeWithText("Volume 1").performTouchInput { longClick() }
-            compose.waitForIdle()
-            compose.onNodeWithText("Reset progress").assertDoesNotExist() // There's nothing to reset.
-            compose.onNodeWithText("Mark as unread").assertDoesNotExist()
+            waitFor("1 of 3") // There's nothing to reset, so this is like a tap.
         }
     }
 
