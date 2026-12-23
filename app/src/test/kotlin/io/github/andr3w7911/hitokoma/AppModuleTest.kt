@@ -31,7 +31,7 @@ class AppModuleTest {
             injections = injectedParameters(
                 definition<SeriesViewModel>(String::class),
                 definition<BooksViewModel>(String::class),
-                definition<ReaderViewModel>(String::class),
+                definition<ReaderViewModel>(String::class, Boolean::class),
             ),
         )
     }

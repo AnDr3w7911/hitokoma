@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,19 +31,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.dropUnlessResumed
 import coil3.network.HttpException
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.reader.PagedReader
+import io.github.andr3w7911.hitokoma.ui.Action
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.Load
+import io.github.andr3w7911.hitokoma.ui.MoreButton
 import io.github.andr3w7911.hitokoma.ui.ReadBar
 import io.github.andr3w7911.hitokoma.ui.TitleBar
+import io.github.andr3w7911.hitokoma.ui.markActions
 import kotlinx.coroutines.flow.filterNotNull
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -53,13 +59,20 @@ fun ReaderScreen(
     bookId: String,
     title: String,
     rightToLeft: Boolean,
+    incognito: Boolean,
     onBack: () -> Unit,
-    model: ReaderViewModel = koinViewModel { parametersOf(bookId) },
+    model: ReaderViewModel = koinViewModel { parametersOf(bookId, incognito) },
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val book = (state as? Load.Ready)?.value
     if (book != null && book.pages.isNotEmpty()) {
-        Book(book, title, rightToLeft, onBack, model::onPageShown)
+        // Marking the book also closes it, because turning another page would undo that.
+        val actions = markActions(
+            model.saved,
+            onMarkRead = dropUnlessResumed { model.markRead(); onBack() },
+            onMarkUnread = dropUnlessResumed { model.markUnread(); onBack() },
+        )
+        Book(book, title, rightToLeft, incognito, actions, onBack, model::onPageShown)
         return
     }
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
@@ -78,6 +91,8 @@ private fun Book(
     book: OpenBook,
     title: String,
     rightToLeft: Boolean,
+    incognito: Boolean,
+    actions: List<Action>,
     onBack: () -> Unit,
     onPageShown: (index: Int) -> Unit,
 ) {
@@ -102,10 +117,14 @@ private fun Book(
         )
         AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
             TitleBar(title, onBack) {
+                if (incognito) {
+                    Icon(painterResource(R.drawable.ic_incognito), stringResource(R.string.incognito), Modifier.padding(end = 8.dp))
+                }
                 Text(
                     stringResource(R.string.reader_position, pager.currentPage + 1, pages.size),
-                    Modifier.padding(end = 16.dp),
+                    Modifier.padding(end = if (incognito) 16.dp else 0.dp),
                 )
+                if (!incognito) MoreButton(actions)
             }
         }
         AnimatedVisibility(showBar, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {

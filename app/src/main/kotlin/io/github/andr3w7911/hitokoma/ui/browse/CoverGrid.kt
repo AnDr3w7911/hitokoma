@@ -17,8 +17,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +40,8 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import io.github.andr3w7911.hitokoma.R
+import io.github.andr3w7911.hitokoma.ui.Action
+import io.github.andr3w7911.hitokoma.ui.ActionMenu
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
@@ -54,9 +54,6 @@ import java.util.UUID
  * It can't be opened, and offers no actions.
  */
 data class Caption(val title: String, val detail: String, val enabled: Boolean = true, val progress: Float? = null)
-
-/** Something the user can do with a cell, other than opening it. */
-class Action<T>(val label: String, val onClick: (T) -> Unit)
 
 /**
  * Covers in a grid that asks for more as the user scrolls. Their bars fill in the direction the books are read. Pressing
@@ -72,7 +69,7 @@ fun <T> CoverGrid(
     onLoadMore: () -> Unit,
     insets: PaddingValues,
     rightToLeft: Boolean = false,
-    actions: @Composable (T) -> List<Action<T>> = { emptyList() },
+    actions: @Composable (T) -> List<Action> = { emptyList() },
 ) {
     // Covers in memory are used without asking the server, so only until the list is closed. They may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
@@ -113,14 +110,7 @@ fun <T> CoverGrid(
                     onClick = { onOpen(covered.item) },
                     onLongClick = if (offered.isNotEmpty()) ({ menuOpen = true }) else null,
                 )
-                DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
-                    for (action in offered) {
-                        DropdownMenuItem(
-                            text = { Text(action.label) },
-                            onClick = { menuOpen = false; action.onClick(covered.item) },
-                        )
-                    }
-                }
+                ActionMenu(menuOpen, offered, onDismiss = { menuOpen = false })
             }
         }
         if (error != null) {

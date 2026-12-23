@@ -39,7 +39,12 @@ internal data class SeriesRoute(val libraryId: String, val title: String = "")
 internal data class BooksRoute(val seriesId: String, val rightToLeft: Boolean, val title: String = "")
 
 @Serializable
-internal data class ReaderRoute(val bookId: String, val rightToLeft: Boolean, val title: String = "")
+internal data class ReaderRoute(
+    val bookId: String,
+    val rightToLeft: Boolean,
+    val incognito: Boolean,
+    val title: String = "",
+)
 
 /** Shows the sign-in screen until a server is saved, then the comics on it. */
 @Composable
@@ -86,13 +91,15 @@ private fun Comics(progress: ProgressSaver = koinInject()) {
                 seriesId = route.seriesId,
                 title = route.title,
                 rightToLeft = route.rightToLeft,
-                onOpen = { nav.navigate(ReaderRoute(it.id, route.rightToLeft, it.metadata.title)) },
+                onOpen = { book, incognito ->
+                    nav.navigate(ReaderRoute(book.id, route.rightToLeft, incognito, book.metadata.title))
+                },
                 onBack = nav::navigateUp,
             )
         }
         composable<ReaderRoute> { entry ->
             val route = entry.toRoute<ReaderRoute>()
-            ReaderScreen(route.bookId, route.title, route.rightToLeft, onBack = nav::navigateUp)
+            ReaderScreen(route.bookId, route.title, route.rightToLeft, route.incognito, onBack = nav::navigateUp)
         }
     }
 }

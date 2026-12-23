@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -24,7 +26,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.dropUnlessResumed
 import io.github.andr3w7911.hitokoma.LOCAL_NETWORK_PERMISSION
 import io.github.andr3w7911.hitokoma.R
+import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
@@ -90,6 +96,42 @@ fun TitleBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable R
         },
         actions = actions,
     )
+}
+
+/** Something the user can choose in a menu. */
+class Action(val label: String, val onClick: () -> Unit)
+
+/** The [actions] stay as they were when the menu opened, so none changes just before the user taps it. */
+@Composable
+fun ActionMenu(open: Boolean, actions: List<Action>, onDismiss: () -> Unit) {
+    DropdownMenu(open, onDismiss) {
+        // This is only here while the menu can be seen, so the next time it starts with the newest actions.
+        val shown = remember { actions }
+        for (action in shown) {
+            DropdownMenuItem(text = { Text(action.label) }, onClick = { onDismiss(); action.onClick() })
+        }
+    }
+}
+
+/** The button for a menu in the [TitleBar]. */
+@Composable
+fun MoreButton(actions: List<Action>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ open = true }) {
+            Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more_options))
+        }
+        ActionMenu(open, actions, onDismiss = { open = false })
+    }
+}
+
+/** What the user can change about a book, given how far Komga has [saved] that it was read. */
+@Composable
+fun markActions(saved: KomgaBook.ReadProgress?, onMarkRead: () -> Unit, onMarkUnread: () -> Unit) = buildList {
+    if (saved?.completed != true) add(Action(stringResource(R.string.mark_read), onMarkRead))
+    // Komga does the same for both, but a book that was only started isn't read.
+    val unread = if (saved?.completed == true) R.string.mark_unread else R.string.reset_progress
+    if (saved != null) add(Action(stringResource(unread), onMarkUnread))
 }
 
 @Composable

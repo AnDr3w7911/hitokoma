@@ -4,7 +4,10 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -34,6 +37,11 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
 
     private val _markFailure = MutableStateFlow<KomgaException?>(null)
 
+    private val _savedPages = MutableSharedFlow<Pair<String, Int>>(extraBufferCapacity = 1, onBufferOverflow = DROP_OLDEST)
+
+    /** The book and the page each time Komga has saved one. */
+    val savedPages = _savedPages.asSharedFlow()
+
     /** Why a book couldn't be marked as read or unread, until the user has seen it. */
     val markFailure = _markFailure.asStateFlow()
 
@@ -46,7 +54,10 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
                 val (book, change) = unsent.value.entries.first()
                 try {
                     when (change) {
-                        is Change.Page -> api.saveProgress(book.server, book.id, change.number)
+                        is Change.Page -> {
+                            api.saveProgress(book.server, book.id, change.number)
+                            _savedPages.emit(book.id to change.number)
+                        }
                         Change.Read -> api.markRead(book.server, book.id)
                         Change.Unread -> api.clearProgress(book.server, book.id)
                     }
