@@ -639,6 +639,20 @@ class AppTest {
     }
 
     @Test
+    fun `a screen can be used soon after it opens`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithText("Comics").performClick()
+            compose.mainClock.advanceTimeBy(250)
+            compose.onNodeWithContentDescription("Back").performClick() // It does nothing while the screen still opens.
+            compose.mainClock.autoAdvance = true
+            waitFor("Libraries")
+        }
+    }
+
+    @Test
     fun `turns the pages of manga the other way`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
