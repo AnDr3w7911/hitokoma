@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -15,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -96,6 +98,17 @@ fun CenteredError(error: KomgaException, modifier: Modifier = Modifier, onRetry:
     } else {
         CenteredMessage(errorText(error), modifier, onRetry = onRetry)
     }
+}
+
+/** Says that something the user asked for didn't work. */
+@Composable
+fun FailureDialog(title: String, text: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.ok)) } },
+        title = { Text(title) },
+        text = { Text(text) },
+    )
 }
 
 /** A message in the middle of the screen, with a button to try again if [onRetry] is set. */

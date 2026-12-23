@@ -10,6 +10,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
+import io.github.andr3w7911.hitokoma.ui.FailureDialog
 import io.github.andr3w7911.hitokoma.ui.TitleBar
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -25,6 +26,13 @@ fun BooksScreen(
     val list by model.state.collectAsStateWithLifecycle()
     // Not before the reader is gone, because it may still save a page when it goes.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.onShown() }
+    if (model.markUnreadFailed) {
+        FailureDialog(
+            title = stringResource(R.string.mark_unread_failed),
+            text = stringResource(R.string.mark_unread_failed_help),
+            onDismiss = model::onMarkUnreadFailureSeen,
+        )
+    }
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
         CoverGrid(
             list = list,
@@ -37,9 +45,16 @@ fun BooksScreen(
             },
             onLoadMore = model::loadMore,
             insets = insets,
+            action = { it.readProgress?.let { saved -> markUnreadLabel(saved) } },
+            onAction = model::markUnread,
         )
     }
 }
+
+/** Komga does the same for both, but a book that was only started isn't read. */
+@Composable
+private fun markUnreadLabel(saved: KomgaBook.ReadProgress) =
+    stringResource(if (saved.completed) R.string.mark_unread else R.string.reset_progress)
 
 @Composable
 private fun detail(book: KomgaBook): String {

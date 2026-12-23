@@ -103,6 +103,14 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
         }.bodyOrThrow()
     }
 
+    /** Marks a book as unread on this [server]. Komga then forgets the page too. */
+    suspend fun clearProgress(server: KomgaServer, bookId: String) {
+        send("${server.url}/api/v1/books/${bookId.encodeURLPathPart()}/read-progress") {
+            method = HttpMethod.Delete
+            header(API_KEY_HEADER, server.apiKey)
+        }.bodyOrThrow()
+    }
+
     suspend fun pages(bookId: String): List<KomgaPage> = call("/api/v1/books/${bookId.encodeURLPathPart()}/pages")
 
     fun seriesCoverUrl(seriesId: String) = url("/api/v1/series/${seriesId.encodeURLPathPart()}/thumbnail")

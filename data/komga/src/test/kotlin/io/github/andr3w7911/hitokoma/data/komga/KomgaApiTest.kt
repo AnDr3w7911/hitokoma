@@ -172,6 +172,16 @@ class KomgaApiTest {
         assertEquals("application/json", request.body.contentType.toString())
     }
 
+    @Test fun `marks a book as unread on the server it's on, although another one is in use`() = runTest {
+        status = HttpStatusCode.NoContent
+        body = ""
+        api.clearProgress(KomgaServer("https://other.example.com", "other-key"), "b/1")
+        val request = requests.single()
+        assertEquals(HttpMethod.Delete, request.method)
+        assertEquals("https://other.example.com/api/v1/books/b%2F1/read-progress", request.url.toString())
+        assertEquals(listOf("other-key"), request.headers.getAll(API_KEY_HEADER))
+    }
+
     @Test fun `reads ebooks made of images`() = runTest {
         body = """{"content":[
             {"id":"a","seriesId":"s","media":{"status":"READY","pagesCount":24,"mediaProfile":"EPUB","epubDivinaCompatible":true},"metadata":{"title":"One"}}

@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -13,7 +12,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +27,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaLibrary
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
+import io.github.andr3w7911.hitokoma.ui.FailureDialog
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.TitleBar
 import org.koin.compose.viewmodel.koinViewModel
@@ -36,7 +35,13 @@ import org.koin.compose.viewmodel.koinViewModel
 @Composable
 fun LibrariesScreen(onOpen: (KomgaLibrary) -> Unit, model: LibrariesViewModel = koinViewModel()) {
     val state by model.state.collectAsStateWithLifecycle()
-    if (model.signOutFailed) SignOutFailed(onDismiss = model::onSignOutFailureSeen)
+    if (model.signOutFailed) {
+        FailureDialog(
+            title = stringResource(R.string.sign_out_failed),
+            text = stringResource(R.string.sign_out_failed_help),
+            onDismiss = model::onSignOutFailureSeen,
+        )
+    }
     Scaffold(
         topBar = { TitleBar(stringResource(R.string.libraries), actions = { Menu(onSignOut = model::signOut) }) },
     ) { padding ->
@@ -64,16 +69,6 @@ fun LibrariesScreen(onOpen: (KomgaLibrary) -> Unit, model: LibrariesViewModel = 
                 }
         }
     }
-}
-
-@Composable
-private fun SignOutFailed(onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.ok)) } },
-        title = { Text(stringResource(R.string.sign_out_failed)) },
-        text = { Text(stringResource(R.string.sign_out_failed_help)) },
-    )
 }
 
 @Composable

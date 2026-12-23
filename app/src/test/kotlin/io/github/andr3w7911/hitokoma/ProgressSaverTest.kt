@@ -88,6 +88,25 @@ class ProgressSaverTest {
         assertEquals(listOf("2", "3"), pagesOfA)
     }
 
+    @Test fun `marking a book as unread replaces a page that wasn't sent yet, and comes after one that's being sent`() = runTest {
+        val saver = saver()
+        saver.save("a", 2)
+        saver.markUnread("a")
+        letItSend()
+        assertEquals(listOf(""), pagesOfA)
+        ready = CompletableDeferred()
+        saver.save("a", 3)
+        letItSend()
+        saver.markUnread("a")
+        val waiting = launch { saver.awaitSent("a") }
+        letItSend()
+        assertFalse(waiting.isCompleted)
+        ready.complete(Unit)
+        letItSend()
+        assertTrue(waiting.isCompleted)
+        assertEquals(listOf("", "3", ""), pagesOfA)
+    }
+
     @Test fun `a page never goes to a server the user signed in to later`() = runTest {
         val saver = saver()
         saver.save("a", 5)

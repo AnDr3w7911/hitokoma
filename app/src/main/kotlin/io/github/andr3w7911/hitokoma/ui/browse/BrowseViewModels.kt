@@ -69,14 +69,42 @@ class BooksViewModel(seriesId: String, private val api: KomgaApi, private val pr
     /** Shows how far the user got in the book they come back from. */
     fun onShown() {
         val id = openedId ?: return
+        // If Komga can't say, the list stays as it was.
+        refresh(id) { book -> if (book != null) show(book) }
+    }
+
+    /** True if a book couldn't be marked as unread, until the user has seen that. */
+    var markUnreadFailed by mutableStateOf(false)
+        private set
+
+    /** Shows the book as unread right away, but takes that back if Komga doesn't agree. */
+    fun markUnread(book: KomgaBook) {
+        show(book.copy(readProgress = null))
+        progress.markUnread(book.id)
+        refresh(book.id) { now ->
+            show(now ?: book)
+            if (now == null || now.readProgress != null) markUnreadFailed = true
+        }
+    }
+
+    fun onMarkUnreadFailureSeen() {
+        markUnreadFailed = false
+    }
+
+    private fun show(book: KomgaBook) = loader.replace(Covered(book, api.bookCoverUrl(book.id)))
+
+    /** Asks for the book once Komga has the last change to it. [onAnswer] gets null if Komga can't say. */
+    private fun refresh(id: String, onAnswer: (KomgaBook?) -> Unit) {
         refreshes[id]?.cancel() // Its answer would be older.
         refreshes[id] = viewModelScope.launch {
             progress.awaitSent(id)
-            try {
-                loader.replace(Covered(api.book(id), api.bookCoverUrl(id)))
-            } catch (_: KomgaException) {
-                // The list stays as it was.
-            }
+            onAnswer(
+                try {
+                    api.book(id)
+                } catch (_: KomgaException) {
+                    null
+                },
+            )
         }
     }
 }

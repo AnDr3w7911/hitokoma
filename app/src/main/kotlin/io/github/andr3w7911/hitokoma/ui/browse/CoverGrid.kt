@@ -1,8 +1,9 @@
 package io.github.andr3w7911.hitokoma.ui.browse
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
@@ -16,23 +17,30 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.dropUnlessResumed
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
+import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
@@ -42,7 +50,10 @@ import java.util.UUID
 /** What a cell shows under its cover. A cell that isn't [enabled] is dimmed and can't be opened. */
 data class Caption(val title: String, val detail: String, val enabled: Boolean = true)
 
-/** Covers in a grid that asks for more as the user scrolls. */
+/**
+ * Covers in a grid that asks for more as the user scrolls. Pressing and holding one offers its [action], if it has one:
+ * [onAction] does what the action says.
+ */
 @Composable
 fun <T> CoverGrid(
     list: LoadedList<Covered<T>>,
@@ -52,6 +63,8 @@ fun <T> CoverGrid(
     onOpen: (T) -> Unit,
     onLoadMore: () -> Unit,
     insets: PaddingValues,
+    action: @Composable (T) -> String? = { null },
+    onAction: (T) -> Unit = {},
 ) {
     // Covers in memory are used without asking the server, so only until the list is closed. They may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
@@ -81,7 +94,25 @@ fun <T> CoverGrid(
             if (index >= list.items.size - LOAD_AHEAD && error == null) {
                 LaunchedEffect(list.items.size) { onLoadMore() }
             }
-            Cell(covered.coverUrl, visit, caption(covered.item), onClick = { onOpen(covered.item) })
+            Box {
+                val offered = action(covered.item)
+                var menuOpen by remember { mutableStateOf(false) }
+                Cell(
+                    covered.coverUrl,
+                    visit,
+                    caption(covered.item),
+                    onClick = { onOpen(covered.item) },
+                    onLongClick = if (offered != null) ({ menuOpen = true }) else null,
+                )
+                if (offered != null) {
+                    DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(offered) },
+                            onClick = { menuOpen = false; onAction(covered.item) },
+                        )
+                    }
+                }
+            }
         }
         if (error != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -94,12 +125,17 @@ fun <T> CoverGrid(
 }
 
 @Composable
-private fun Cell(coverUrl: String, visit: String, caption: Caption, onClick: () -> Unit) {
+private fun Cell(coverUrl: String, visit: String, caption: Caption, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
     val context = LocalPlatformContext.current
     Column(
         Modifier
             .clip(MaterialTheme.shapes.small)
-            .clickable(enabled = caption.enabled, onClick = dropUnlessResumed(block = onClick))
+            .combinedClickable(
+                enabled = caption.enabled,
+                onLongClickLabel = stringResource(R.string.more_options),
+                onLongClick = onLongClick,
+                onClick = dropUnlessResumed(block = onClick),
+            )
             .alpha(if (caption.enabled) 1f else 0.5f),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

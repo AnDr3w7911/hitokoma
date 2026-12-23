@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -678,7 +679,7 @@ class AppTest {
     }
 
     /** What the app told Komga so far, including what it's about to. */
-    private fun sentProgress(bookId: String): List<Pair<String, Int>> {
+    private fun sentProgress(bookId: String): List<Pair<String, Int?>> {
         compose.waitForIdle()
         runBlocking { GlobalContext.get().get<ProgressSaver>().awaitSent(bookId) }
         return komga.sentProgress
@@ -775,6 +776,55 @@ class AppTest {
                 compose.waitForIdle()
             }
             compose.onNodeWithText("Read").assertIsDisplayed()
+        }
+    }
+
+    /** Presses and holds a book in the list, then taps what that offers. */
+    private fun holdAndTap(book: String, action: String) {
+        waitFor(book)
+        compose.onNodeWithText(book).performTouchInput { longClick() }
+        tap(action)
+    }
+
+    @Test
+    fun `marks a finished book as unread, and forgets the page of a started one`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Manga")
+            holdAndTap("Volume 3", "Mark as unread")
+            waitFor("190 pages")
+            holdAndTap("Volume 2", "Reset progress")
+            tap("Volume 2")
+            waitFor("1 of 180")
+            assertEquals(listOf("volume3" to null, "volume2" to null), sentProgress("volume2"))
+            assertEquals(emptyMap<String, Any>(), komga.progress)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("180 pages")
+            compose.onNodeWithText("Volume 1").performTouchInput { longClick() }
+            compose.waitForIdle()
+            compose.onNodeWithText("Reset progress").assertDoesNotExist() // There's nothing to reset.
+            compose.onNodeWithText("Mark as unread").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `says so when a book couldn't be marked as unread`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Manga")
+            komga.savesProgress = false
+            holdAndTap("Volume 2", "Reset progress")
+            waitFor("Couldn’t change this in Komga")
+            tap("OK")
+            waitFor("Page 42 of 180")
+            komga.savesProgress = true
+            komga.knowsProgress = false // As good as no connection: it may not have worked.
+            holdAndTap("Volume 3", "Mark as unread")
+            waitFor("Couldn’t change this in Komga")
+            tap("OK")
+            waitFor("Read")
         }
     }
 
