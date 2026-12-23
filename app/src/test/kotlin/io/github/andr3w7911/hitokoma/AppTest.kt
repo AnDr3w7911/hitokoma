@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.Parcel
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -663,6 +664,12 @@ class AppTest {
         waitFor(hasText("${from + 1} of ", substring = true))
     }
 
+    private fun swipeToPreviousPage(from: Int) {
+        waitFor(hasContentDescription("Page $from"))
+        compose.onNodeWithContentDescription("Page $from").performTouchInput { swipeRight() }
+        waitFor(hasText("${from - 1} of ", substring = true))
+    }
+
     private fun openManga(volume: String) {
         signIn()
         tap("Comics")
@@ -745,6 +752,56 @@ class AppTest {
             compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeRight() }
             waitFor("2 of 190")
             assertEquals(listOf("volume3" to 2), sentProgress("volume3"))
+        }
+    }
+
+    @Test
+    fun `dragging a page and letting it go back isn't reading`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 3")
+            waitFor(hasContentDescription("Page 1"))
+            compose.onNodeWithContentDescription("Page 1").performTouchInput {
+                down(centerLeft)
+                repeat(8) { moveBy(Offset(width / 10f, 0f)) }
+            }
+            waitFor("2 of 190") // Closer to the next page, but not turned.
+            compose.onNodeWithContentDescription("Page 1").performTouchInput {
+                repeat(2) { moveBy(Offset(-width / 10f, 0f)) } // Still closer to the next page when the finger is lifted.
+                up()
+            }
+            waitFor("1 of 190")
+            assertEquals(emptyList<Any>(), sentProgress("volume3"))
+            assertEquals(FakeKomga.Progress(190, completed = true), komga.progress["volume3"])
+        }
+    }
+
+    @Test
+    fun `leaves a book read when the user looks back from its end, also after Android restored the app`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            swipeToNextPage(from = 1)
+            swipeToNextPage(from = 2)
+            swipeToPreviousPage(from = 3)
+            assertEquals("one" to 3, sentProgress("one").last())
+            swipeToNextPage(from = 2)
+            scenario.savedState()
+        }
+        restoreApp(state) {
+            swipeToPreviousPage(from = 3)
+            assertEquals("one" to 3, sentProgress("one").last())
+            assertEquals(FakeKomga.Progress(3, completed = true), komga.progress["one"])
+        }
+    }
+
+    @Test
+    fun `saves a page that's still moving when the user leaves`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            waitWithoutScreen { komga.progress["one"] == FakeKomga.Progress(2) }
         }
     }
 

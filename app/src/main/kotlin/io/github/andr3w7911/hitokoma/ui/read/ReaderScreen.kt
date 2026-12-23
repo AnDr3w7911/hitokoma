@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.network.HttpException
 import io.github.andr3w7911.hitokoma.R
@@ -35,8 +37,10 @@ import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.TitleBar
+import kotlinx.coroutines.flow.filterNotNull
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
+import kotlin.math.abs
 
 @Composable
 fun ReaderScreen(
@@ -73,7 +77,11 @@ private fun Book(
 ) {
     val pages = book.pages
     val pager = rememberPagerState(initialPage = book.start) { pages.size }
-    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { onPageShown(it) } }
+    // A page that's still moving may go back, so it doesn't count yet, unless the user leaves meanwhile.
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.currentPage.takeIf { pager.isAtRest } }.filterNotNull().collect { onPageShown(it) }
+    }
+    LifecycleStartEffect(pager) { onStopOrDispose { onPageShown(pager.targetPage) } }
     var showBar by rememberSaveable { mutableStateOf(true) }
     if (!showBar) LightStatusIcons()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -95,6 +103,9 @@ private fun Book(
         }
     }
 }
+
+/** `settledPage` doesn't tell, because it also changes when the finger is lifted, before the page moves into place. */
+private val PagerState.isAtRest get() = !isScrollInProgress && abs(currentPageOffsetFraction) < 0.01f
 
 @Composable
 private fun explain(error: Throwable): String? =
