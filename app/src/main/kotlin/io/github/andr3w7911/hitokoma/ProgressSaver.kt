@@ -62,7 +62,7 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
                         Change.Unread -> api.clearProgress(book.server, book.id)
                     }
                 } catch (e: KomgaException) {
-                    // Reading goes on, so for a page the next one is a new chance.
+                    // For a page, turning to the next one or leaving the book is a new chance.
                     if (change !is Change.Page && book.server == server()) _markFailure.value = e
                 }
                 // The user may have got further while this was being sent.

@@ -722,6 +722,41 @@ class AppTest {
     }
 
     @Test
+    fun `tries again to save the last page when the user goes back`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            swipeToNextPage(from = 1)
+            assertEquals(listOf("one" to 2), sentProgress("one"))
+            komga.savesProgress = false
+            swipeToNextPage(from = 2)
+            assertEquals(listOf("one" to 2), sentProgress("one"))
+            komga.savesProgress = true
+            swipeToPreviousPage(from = 3)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Read")
+            assertEquals(listOf("one" to 2, "one" to 3), sentProgress("one"))
+        }
+    }
+
+    @Test
+    fun `tries only once, because another device may have got further later`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            komga.savesProgress = false
+            swipeToNextPage(from = 1)
+            sentProgress("one")
+            scenario.moveToState(Lifecycle.State.CREATED)
+            runBlocking { GlobalContext.get().get<ProgressSaver>().awaitSent() }
+            komga.savesProgress = true
+            komga.progress["one"] = FakeKomga.Progress(3, completed = true)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Read")
+            assertEquals(emptyList<Any>(), sentProgress("one"))
+        }
+    }
+
+    @Test
     fun `the list shows how far the user got in the book they come back from`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
@@ -1030,14 +1065,19 @@ class AppTest {
     }
 
     @Test
-    fun `a page that stops moving after the book was marked doesn't undo that`() {
+    fun `no page undoes that the book was marked, whether it stops moving after that or wasn't saved before`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             val model = GlobalContext.get().run { ReaderViewModel("one", incognito = false, get(), get(), SavedStateHandle()) }
             waitUntil { model.state.value is Load.Ready }
             model.onPageShown(0)
-            model.markUnread()
+            komga.savesProgress = false
             model.onPageShown(1)
+            assertEquals(emptyList<Any>(), sentProgress("one"))
+            komga.savesProgress = true
+            model.markUnread()
+            model.onPageShown(2)
+            model.onLeave()
             assertEquals(listOf("one" to null), sentProgress("one"))
         }
     }
