@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
@@ -14,6 +15,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import io.github.andr3w7911.hitokoma.ProgressSaver
+import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.local.SavedServer
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.ui.browse.BooksScreen
@@ -53,8 +56,17 @@ fun HitokomaRoot(store: ServerStore = koinInject()) {
 }
 
 @Composable
-private fun Comics() {
+private fun Comics(progress: ProgressSaver = koinInject()) {
     val nav = rememberNavController()
+    val unreadFailed by progress.unreadFailed.collectAsStateWithLifecycle()
+    if (unreadFailed) {
+        // Here, because the user may be on another screen by the time it fails.
+        FailureDialog(
+            title = stringResource(R.string.mark_unread_failed),
+            text = stringResource(R.string.mark_unread_failed_help),
+            onDismiss = progress::onUnreadFailureSeen,
+        )
+    }
     NavHost(nav, startDestination = LibrariesRoute) {
         composable<LibrariesRoute> {
             LibrariesScreen(onOpen = { nav.navigate(SeriesRoute(it.id, it.name)) })
@@ -73,6 +85,7 @@ private fun Comics() {
             BooksScreen(
                 seriesId = route.seriesId,
                 title = route.title,
+                rightToLeft = route.rightToLeft,
                 onOpen = { nav.navigate(ReaderRoute(it.id, route.rightToLeft, it.metadata.title)) },
                 onBack = nav::navigateUp,
             )

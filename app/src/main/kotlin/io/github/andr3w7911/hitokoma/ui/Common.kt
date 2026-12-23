@@ -22,16 +22,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.dropUnlessResumed
 import io.github.andr3w7911.hitokoma.LOCAL_NETWORK_PERMISSION
@@ -95,20 +98,23 @@ fun CenteredProgress(modifier: Modifier = Modifier) {
 }
 
 /**
- * How much of a book was read, to draw over a cover or a page. It's white with a dark edge in both themes, because the
- * theme's own colors get lost on some pictures.
+ * How much of a book was read, to draw over a cover or a page. It fills in the direction the book is read, whatever the
+ * phone's language. It's white with a dark edge in both themes, because the theme's own colors get lost on some pictures.
  */
 @Composable
-fun ReadBar(progress: () -> Float, modifier: Modifier = Modifier) {
-    LinearProgressIndicator(
-        progress,
-        modifier.background(Color.Black.copy(alpha = 0.75f)).padding(2.dp).fillMaxWidth(),
-        color = Color.White,
-        trackColor = Color.White.copy(alpha = 0.3f),
-        strokeCap = StrokeCap.Butt,
-        gapSize = 0.dp,
-        drawStopIndicator = {},
-    )
+fun ReadBar(progress: () -> Float, rightToLeft: Boolean, modifier: Modifier = Modifier) {
+    val direction = if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr
+    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+        LinearProgressIndicator(
+            progress,
+            modifier.background(Color.Black.copy(alpha = 0.75f)).padding(2.dp).fillMaxWidth(),
+            color = Color.White,
+            trackColor = Color.White.copy(alpha = 0.3f),
+            strokeCap = StrokeCap.Butt,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
+        )
+    }
 }
 
 /** What went wrong, with a button to try again or to allow what was missing. */

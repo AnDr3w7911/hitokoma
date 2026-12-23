@@ -12,12 +12,15 @@ import android.os.Parcel
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -808,6 +811,31 @@ class AppTest {
         }
     }
 
+    /** How bright the bar is at its left and right end. */
+    private fun endsOfReadBar(): Pair<Float, Float> {
+        val bar = compose.onNode(anyReadBar, useUnmergedTree = true).captureToImage().toPixelMap()
+        val middle = bar.height - 4 // It's 4 pixels high with an edge of 2, at the bottom of the picture.
+        return bar[4, middle].luminance() to bar[bar.width - 5, middle].luminance()
+    }
+
+    @Test
+    fun `the bar fills in the direction the book is read, on the cover too`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            waitFor(hasReadBar(42 / 180f))
+            waitFor(hasContentDescription("Page 42"))
+            endsOfReadBar().let { (left, right) -> assertTrue("$left, $right", right > 0.9f && left < 0.5f) }
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Page 42 of 180")
+            endsOfReadBar().let { (left, right) -> assertTrue("$left, $right", right > 0.9f && left < 0.5f) }
+            compose.onNodeWithContentDescription("Back").performClick()
+            tap("Space / Patrol?")
+            tap("Issue 1")
+            waitFor(hasContentDescription("Page 1"))
+            endsOfReadBar().let { (left, right) -> assertTrue("$left, $right", left > 0.9f && right < 0.5f) }
+        }
+    }
+
     /** Presses and holds a book in the list, then taps what that offers. */
     private fun holdAndTap(book: String, action: String) {
         waitFor(book)
@@ -836,22 +864,46 @@ class AppTest {
     }
 
     @Test
-    fun `says so when a book couldn't be marked as unread`() {
+    fun `says so when a book couldn't be marked as unread, although the user has moved on`() {
+        fun fail(whileWaiting: () -> Unit) {
+            val answer = CompletableDeferred<Unit>()
+            komga.readyToSave = answer
+            holdAndTap("Volume 2", "Reset progress")
+            whileWaiting()
+            answer.complete(Unit)
+            tap("OK")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            waitFor("42 of 180")
+            compose.onNodeWithContentDescription("Back").performClick()
+            komga.savesProgress = false
+            fail {
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                compose.onNodeWithText("Couldn’t mark the book as unread").assertDoesNotExist()
+            }
+            waitFor("Page 42 of 180")
+            fail {
+                compose.onNodeWithContentDescription("Back").performClick()
+                waitFor("3 books")
+            }
+            tap("Manga")
+            waitFor("Page 42 of 180")
+        }
+    }
+
+    @Test
+    fun `leaves the list as it was when Komga can't say how far a book was read`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             tap("Comics")
             tap("Manga")
-            komga.savesProgress = false
+            komga.knowsProgress = false
             holdAndTap("Volume 2", "Reset progress")
-            waitFor("Couldn’t change this in Komga")
-            tap("OK")
+            waitUntil { komga.progress["volume2"] == null }
             waitFor("Page 42 of 180")
-            komga.savesProgress = true
-            komga.knowsProgress = false // As good as no connection: it may not have worked.
-            holdAndTap("Volume 3", "Mark as unread")
-            waitFor("Couldn’t change this in Komga")
-            tap("OK")
-            waitFor("Read")
+            compose.onNodeWithText("Couldn’t mark the book as unread").assertDoesNotExist() // Because that did work.
         }
     }
 
@@ -903,6 +955,21 @@ class AppTest {
     }
 
     @Test
+    fun `a page the user still holds isn't turned when the app is closed`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 3")
+            waitFor(hasContentDescription("Page 1"))
+            compose.onNodeWithContentDescription("Page 1").performTouchInput {
+                down(centerLeft)
+                repeat(4) { moveBy(Offset(width / 10f, 0f)) } // Far enough for the pager to go on, if it was let go of.
+            }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            runBlocking { GlobalContext.get().get<ProgressSaver>().awaitSent() }
+            assertEquals(emptyList<Any>(), komga.sentProgress)
+        }
+    }
+
+    @Test
     fun `leaves a book read when the user looks back from its end, also after Android restored the app`() {
         val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openIssue1()
@@ -910,11 +977,10 @@ class AppTest {
             swipeToNextPage(from = 2)
             swipeToPreviousPage(from = 3)
             assertEquals("one" to 3, sentProgress("one").last())
-            swipeToNextPage(from = 2)
             scenario.savedState()
         }
         restoreApp(state) {
-            swipeToPreviousPage(from = 3)
+            swipeToPreviousPage(from = 2)
             assertEquals("one" to 3, sentProgress("one").last())
             assertEquals(FakeKomga.Progress(3, completed = true), komga.progress["one"])
         }

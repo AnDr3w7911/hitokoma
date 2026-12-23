@@ -52,8 +52,8 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
 - **Komga decides whether the book is read.** On the last page `completed` becomes true, and on any other false. So
   sending page 1 of a finished book marks it as unfinished.
 - **Komga's web reader does that by just opening a finished book,** because it starts at page 1 and sends every page it
-  shows. Hitokoma also starts at page 1, but sends nothing until the user turns a page. After the last page it sends
-  no earlier one until the book is opened again, so looking back leaves it read.
+  shows. Hitokoma also starts at page 1, but sends nothing until the user turns a page, except for a book with a
+  single page. After the last page it sends no earlier one until the book is opened again, so looking back leaves it read.
 - **Unread and reset are the same.** `DELETE` on the same address removes the progress, and with it the page. It gives 204
   even if there was none.
 - **The last request wins.** Komga doesn't compare it with what it has, so an older page that arrives late replaces a

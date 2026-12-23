@@ -131,6 +131,10 @@ class FakeKomga(apiKey: String) {
     @Volatile
     var savesProgress = true
 
+    /** Komga changes how far a book was read only once this completes. */
+    @Volatile
+    var readyToSave = CompletableDeferred(Unit)
+
     /** False if asking for a single book fails, although everything else works. */
     @Volatile
     var knowsProgress = true
@@ -226,6 +230,7 @@ class FakeKomga(apiKey: String) {
         val json = headersOf(HttpHeaders.ContentType, "application/json")
         val (id, what) = request.url.encodedPath.removePrefix("$BOOKS/").split('/') + ""
         val book = books.find { it.id == id } ?: return respondError(HttpStatusCode.NotFound)
+        if (what == "read-progress") readyToSave.await()
         return when (what) {
             "" -> {
                 val answer = book.toJson()

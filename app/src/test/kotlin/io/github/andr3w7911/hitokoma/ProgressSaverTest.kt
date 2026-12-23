@@ -14,6 +14,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,6 +107,39 @@ class ProgressSaverTest {
         letItSend()
         assertTrue(waiting.isCompleted)
         assertEquals(listOf("", "3", ""), pagesOfA)
+    }
+
+    @Test fun `marks a book as unread without waiting, because nothing newer follows`() = runTest {
+        val saver = saver()
+        saver.markUnread("a")
+        runCurrent()
+        assertEquals(listOf(""), pagesOfA)
+    }
+
+    @Test fun `says when a book couldn't be marked as unread, but not when a page couldn't be saved`() = runTest {
+        val saver = saver()
+        failure = IOException("no route to host")
+        saver.save("a", 2)
+        letItSend()
+        assertFalse(saver.unreadFailed.value)
+        saver.markUnread("a")
+        letItSend()
+        assertTrue(saver.unreadFailed.value)
+        saver.onUnreadFailureSeen()
+        assertFalse(saver.unreadFailed.value)
+        saver.markUnread("a")
+        server = null // It fails because the user signed out, and is nothing to the next one who signs in.
+        letItSend()
+        assertFalse(saver.unreadFailed.value)
+    }
+
+    @Test fun `waits no longer than the limit for a server that doesn't answer`() = runTest {
+        val saver = saver()
+        ready = CompletableDeferred()
+        saver.save("a", 2)
+        saver.awaitSent("a", limit = 5.seconds)
+        assertEquals(5_000, currentTime)
+        assertEquals("It's still on its way", listOf("2"), pagesOfA)
     }
 
     @Test fun `a page never goes to a server the user signed in to later`() = runTest {

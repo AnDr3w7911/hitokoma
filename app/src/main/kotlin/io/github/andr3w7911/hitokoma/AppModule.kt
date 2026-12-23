@@ -55,5 +55,5 @@ val appModule = module {
     viewModelOf(::LibrariesViewModel)
     viewModel { (libraryId: String) -> SeriesViewModel(libraryId, get()) }
     viewModel { (seriesId: String) -> BooksViewModel(seriesId, get(), get()) }
-    viewModel { (bookId: String) -> ReaderViewModel(bookId, get(), get()) }
+    viewModel { (bookId: String) -> ReaderViewModel(bookId, get(), get(), get()) }
 }

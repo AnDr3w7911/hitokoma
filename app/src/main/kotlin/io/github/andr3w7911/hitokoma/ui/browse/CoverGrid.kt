@@ -56,8 +56,8 @@ import java.util.UUID
 data class Caption(val title: String, val detail: String, val enabled: Boolean = true, val progress: Float? = null)
 
 /**
- * Covers in a grid that asks for more as the user scrolls. Pressing and holding one offers its [action], if it has one:
- * [onAction] does what the action says.
+ * Covers in a grid that asks for more as the user scrolls. Their bars fill in the direction the books are read. Pressing
+ * and holding a cover offers its [action], if it has one: [onAction] does what the action says.
  */
 @Composable
 fun <T> CoverGrid(
@@ -68,6 +68,7 @@ fun <T> CoverGrid(
     onOpen: (T) -> Unit,
     onLoadMore: () -> Unit,
     insets: PaddingValues,
+    rightToLeft: Boolean = false,
     action: @Composable (T) -> String? = { null },
     onAction: (T) -> Unit = {},
 ) {
@@ -106,6 +107,7 @@ fun <T> CoverGrid(
                     covered.coverUrl,
                     visit,
                     caption(covered.item),
+                    rightToLeft,
                     onClick = { onOpen(covered.item) },
                     onLongClick = if (offered != null) ({ menuOpen = true }) else null,
                 )
@@ -130,7 +132,14 @@ fun <T> CoverGrid(
 }
 
 @Composable
-private fun Cell(coverUrl: String, visit: String, caption: Caption, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
+private fun Cell(
+    coverUrl: String,
+    visit: String,
+    caption: Caption,
+    rightToLeft: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+) {
     val context = LocalPlatformContext.current
     Column(
         Modifier
@@ -156,7 +165,7 @@ private fun Cell(coverUrl: String, visit: String, caption: Caption, onClick: () 
                     .aspectRatio(COVER_RATIO)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             )
-            caption.progress?.let { ReadBar({ it }, Modifier.align(Alignment.BottomCenter)) }
+            caption.progress?.let { ReadBar({ it }, rightToLeft, Modifier.align(Alignment.BottomCenter)) }
         }
         Text(
             caption.title,
