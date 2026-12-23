@@ -40,15 +40,18 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
         }
     }
 
-    /** Returns right away. The page goes to the server that's in use now, even if the user signs out before it's sent. */
+    /**
+     * Returns right away. The page is for the server that's in use now, and never goes to one the user signs in to later.
+     * It's lost if the user signs out before it's sent, because Komga then forgets the app's key.
+     */
     fun save(bookId: String, page: Int) {
         val book = Book(server() ?: return, bookId)
         unsent.update { it + (book to page) }
     }
 
-    /** Waits until Komga has the last page of this book, or it couldn't be sent. */
-    suspend fun awaitSent(bookId: String) {
-        unsent.first { books -> books.keys.none { it.id == bookId } }
+    /** Waits until Komga has the last page of this book, or of every book, or it couldn't be sent. */
+    suspend fun awaitSent(bookId: String? = null) {
+        unsent.first { books -> books.keys.none { bookId == null || it.id == bookId } }
     }
 
     companion object {

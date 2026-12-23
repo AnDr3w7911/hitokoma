@@ -98,7 +98,10 @@ class FakeKomga(apiKey: String) {
         @Volatile var pages: Int,
         val status: String = "READY",
         val profile: String = "DIVINA",
-    )
+    ) {
+        /** An ebook made of text has none, although Komga estimates a number. */
+        val pagesToShow get() = if (profile == "EPUB") 0 else pages
+    }
 
     private val books = listOf(
         Book("one", "ser", "Issue 1", pages = 3),
@@ -110,8 +113,10 @@ class FakeKomga(apiKey: String) {
         Book("strip", "zebra", "Strip", pages = 1),
     )
 
+    /** Puts a file with another number of [pages] in a book's place. Komga then moves the saved page. */
     fun replaceFile(bookId: String, pages: Int) {
         books.first { it.id == bookId }.pages = pages
+        progress.computeIfPresent(bookId) { _, saved -> saved.copy(page = if (saved.completed) pages else 1) }
     }
 
     data class Progress(val page: Int, val completed: Boolean = false)
@@ -125,6 +130,13 @@ class FakeKomga(apiKey: String) {
     /** False if asking for a single book fails, although everything else works. */
     @Volatile
     var knowsProgress = true
+
+    /** The books the app asked for one at a time, by their ID. */
+    val toldAbout = CopyOnWriteArrayList<String>()
+
+    /** Komga looks a single book up right away, but answers only once this completes. */
+    @Volatile
+    var readyToTell = CompletableDeferred(Unit)
 
     /** What every request fails with, if set. */
     @Volatile
@@ -211,11 +223,17 @@ class FakeKomga(apiKey: String) {
         val (id, what) = request.url.encodedPath.removePrefix("$BOOKS/").split('/') + ""
         val book = books.find { it.id == id } ?: return respondError(HttpStatusCode.NotFound)
         return when (what) {
-            "" -> if (knowsProgress) respond(book.toJson(), headers = json) else respondError(HttpStatusCode.InternalServerError)
-            "pages" -> respond((1..book.pages).joinToString(",", "[", "]") { """{"number":$it,"mediaType":"image/png"}""" }, headers = json)
+            "" -> {
+                val answer = book.toJson()
+                val ready = readyToTell
+                toldAbout += id
+                ready.await()
+                if (knowsProgress) respond(answer, headers = json) else respondError(HttpStatusCode.InternalServerError)
+            }
+            "pages" -> respond((1..book.pagesToShow).joinToString(",", "[", "]") { """{"number":$it,"mediaType":"image/png"}""" }, headers = json)
             "read-progress" if request.method == HttpMethod.Patch -> {
                 val page = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject.getValue("page").jsonPrimitive.int
-                if (page !in 1..book.pages) return respondError(HttpStatusCode.BadRequest)
+                if (page !in 1..book.pagesToShow) return respondError(HttpStatusCode.BadRequest)
                 progress[id] = Progress(page, completed = page == book.pages)
                 sentProgress += id to page
                 respond("", HttpStatusCode.NoContent)

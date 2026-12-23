@@ -2,10 +2,11 @@ package io.github.andr3w7911.hitokoma.ui.browse
 
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
@@ -22,7 +23,8 @@ fun BooksScreen(
     model: BooksViewModel = koinViewModel { parametersOf(seriesId) },
 ) {
     val list by model.state.collectAsStateWithLifecycle()
-    LaunchedEffect(model) { model.onShown() }
+    // Not before the reader is gone, because it may still save a page when it goes.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.onShown() }
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
         CoverGrid(
             list = list,

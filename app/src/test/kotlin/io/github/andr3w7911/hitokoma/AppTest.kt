@@ -606,7 +606,7 @@ class AppTest {
             waitFor("2 of 3")
             waitUntil { "/api/v1/books/one/pages/3" in komga.images }
             compose.onNodeWithContentDescription("Back").performClick()
-            waitFor("3 pages")
+            waitFor("Page 2 of 3")
             assertTrue("/api/v1/series/ser/thumbnail" in komga.images)
         }
     }
@@ -725,6 +725,56 @@ class AppTest {
             waitFor("1 of 3")
             compose.onNodeWithContentDescription("Back").performClick()
             waitFor("Read")
+        }
+    }
+
+    @Test
+    fun `the list shows a page that was still moving when the user went back`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.autoAdvance = true
+            waitFor("Page 2 of 3")
+        }
+    }
+
+    @Test
+    fun `the list shows how far the user got after Android restored the app in the reader`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            swipeToNextPage(from = 1)
+            scenario.savedState()
+        }
+        restoreApp(state) {
+            swipeToNextPage(from = 2)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Read")
+        }
+    }
+
+    @Test
+    fun `a slow answer about a book doesn't replace a newer one in the list`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            swipeToNextPage(from = 1)
+            val slow = CompletableDeferred<Unit>()
+            komga.readyToTell = slow
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitUntil { komga.toldAbout.count { it == "one" } == 2 }
+            komga.readyToTell = CompletableDeferred(Unit)
+            tap("Issue 1")
+            swipeToNextPage(from = 2)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Read")
+            slow.complete(Unit)
+            repeat(20) {
+                Thread.sleep(10)
+                compose.waitForIdle()
+            }
+            compose.onNodeWithText("Read").assertIsDisplayed()
         }
     }
 

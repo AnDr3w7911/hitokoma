@@ -14,6 +14,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSlice
 import io.github.andr3w7911.hitokoma.ui.ListLoader
 import io.github.andr3w7911.hitokoma.ui.Loader
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class LibrariesViewModel(api: KomgaApi, private val signOut: SignOut) : ViewModel() {
@@ -51,10 +52,13 @@ class SeriesViewModel(libraryId: String, api: KomgaApi) : ViewModel() {
 
 class BooksViewModel(seriesId: String, private val api: KomgaApi, private val progress: ProgressSaver) : ViewModel() {
     private val loader = ListLoader<Covered<KomgaBook>>(viewModelScope, { it.item.id }) { index ->
+        // When Android restored the app in the reader, this list is only made once the user goes back.
+        progress.awaitSent()
         api.books(seriesId, index).withCovers { api.bookCoverUrl(it.id) }
     }
     val state = loader.state
     private var openedId: String? = null
+    private val refreshes = mutableMapOf<String, Job>()
 
     fun loadMore() = loader.loadMore()
 
@@ -65,7 +69,8 @@ class BooksViewModel(seriesId: String, private val api: KomgaApi, private val pr
     /** Shows how far the user got in the book they come back from. */
     fun onShown() {
         val id = openedId ?: return
-        viewModelScope.launch {
+        refreshes[id]?.cancel() // Its answer would be older.
+        refreshes[id] = viewModelScope.launch {
             progress.awaitSent(id)
             try {
                 loader.replace(Covered(api.book(id), api.bookCoverUrl(id)))
