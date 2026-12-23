@@ -31,7 +31,6 @@ object KomgaImageCache : CacheStrategy {
         if (!options.networkCachePolicy.readEnabled) return ReadResult(cacheResponse)
         val headers = networkRequest.headers.newBuilder()
         cacheResponse.headers["ETag"]?.let { headers["If-None-Match"] = it }
-        cacheResponse.headers["Last-Modified"]?.let { headers["If-Modified-Since"] = it }
         return ReadResult(networkRequest.copy(headers = headers.build()))
     }
 

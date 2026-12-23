@@ -82,8 +82,8 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   address can give another image. Komga sends an `ETag` with every image. Send it back as `If-None-Match` before using a
   saved image, and Komga answers 304 if it's still right.
 - **The date of a page doesn't help.** Pages also come with `Last-Modified`, but Komga ignores `If-Modified-Since` next to
-  `If-None-Match`. On its own, with `Accept: image/*`, it gives 500 if the page hasn't changed. The app still sends both,
-  which does no harm as long as there's an `ETag`.
+  `If-None-Match`. On its own, with `Accept: image/*`, it gives 500 if the page hasn't changed. So the app only sends
+  the `ETag`.
 - **Every request with the key counts as a sign-in.** Komga adds a line for each one to the user's authentication
   activity, covers and pages included. So scrolling through a list of 50 books adds more than 50 lines.
 - **Lists count from 0, pages from 1.** `page=0` is the first part of a list of series or books. `/pages/1` is the first
