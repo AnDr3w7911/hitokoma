@@ -592,7 +592,7 @@ class AppTest {
             waitUntil { pagesInMemory() == 2 }
             assertEquals(2, komga.sentImages.count { it == cover })
             assertEquals(1, komga.sentImages.count { it == unchanged })
-            assertEquals(setOf(FakeKomga.LAST_MODIFIED), komga.pagesSavedSince.toSet())
+            assertEquals("Komga fails if it only gets the date", emptyList<String>(), komga.pagesSavedSince)
             val shown = images.memoryCache!!.keys.filter { it.key.endsWith(page) }.map { images.memoryCache!![it]!!.image.width }
             assertEquals(listOf(21), shown)
         }
