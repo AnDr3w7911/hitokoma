@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -115,9 +117,11 @@ private fun Book(
         )
         AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
             TitleBar(title, onBack) {
-                val position = if (incognito) R.string.reader_position_incognito else R.string.reader_position
+                if (incognito) {
+                    Icon(painterResource(R.drawable.ic_incognito), stringResource(R.string.incognito), Modifier.padding(end = 8.dp))
+                }
                 Text(
-                    stringResource(position, pager.currentPage + 1, pages.size),
+                    stringResource(R.string.reader_position, pager.currentPage + 1, pages.size),
                     Modifier.padding(end = if (incognito) 16.dp else 0.dp),
                 )
                 if (!incognito) MoreButton(actions)

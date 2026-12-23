@@ -45,7 +45,7 @@
     <string name="reader_show_bar">Show the title and progress</string>
     <string name="reader_hide_bar">Hide the title and progress</string>
     <string name="reader_position">%1$d of %2$d</string>
-    <string name="reader_position_incognito">Incognito · %1$d of %2$d</string>
+    <string name="incognito">Incognito</string>
 
     <string name="error_no_address">Enter your server’s address.</string>
     <string name="error_address">That doesn’t look like a server address. It should look like https://komga.example.com or https://192.168.1.20:25600.</string>

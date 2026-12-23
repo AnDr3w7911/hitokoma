@@ -991,14 +991,15 @@ class AppTest {
         fun turnPage(from: Int) {
             waitFor(hasContentDescription("Page $from"))
             compose.onNodeWithContentDescription("Page $from").performTouchInput { swipeRight() }
-            waitFor("Incognito · ${from + 1} of 180")
+            waitFor("${from + 1} of 180")
+            compose.onNodeWithContentDescription("Incognito").assertIsDisplayed()
         }
         val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
             tap("Comics")
             tap("Manga")
             holdAndTap("Volume 2", "Read incognito")
-            waitFor("Incognito · 42 of 180")
+            waitFor("42 of 180")
             compose.onNodeWithContentDescription("More options").assertDoesNotExist()
             turnPage(from = 42)
             scenario.savedState()
@@ -1020,7 +1021,7 @@ class AppTest {
             holdAndTap("Volume 3", "Read incognito")
             waitFor(hasContentDescription("Page 1"))
             compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeRight() }
-            waitFor("Incognito · 2 of 190")
+            waitFor("2 of 190")
             compose.onNodeWithContentDescription("Back").performClick()
             waitFor("Read")
             assertEquals(emptyList<Any>(), sentProgress("volume3"))
