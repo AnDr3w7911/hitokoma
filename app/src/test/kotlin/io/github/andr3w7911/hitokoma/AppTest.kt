@@ -966,6 +966,18 @@ class AppTest {
     }
 
     @Test
+    fun `a finished book can still be marked as unread when Komga couldn't save a page of it`() {
+        komga.progress["one"] = FakeKomga.Progress(3, completed = true)
+        komga.savesProgress = false
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            swipeToNextPage(from = 1)
+            assertEquals(emptyList<Pair<String, Int?>>(), sentProgress("one"))
+            assertEquals(listOf("Mark as unread"), optionsOfOpenBook())
+        }
+    }
+
+    @Test
     fun `a menu doesn't change while it's open or closing`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()

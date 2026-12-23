@@ -25,7 +25,7 @@ class ReaderViewModel(
     private val progress: ProgressSaver,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
-    /** How far the book was read. It's only completed once Komga has saved that, because it may not get there. */
+    /** How far Komga has that the book was read. Only the first page the user turns to counts before it's saved. */
     var saved by mutableStateOf<KomgaBook.ReadProgress?>(null)
         private set
 
@@ -78,7 +78,7 @@ class ReaderViewModel(
         val atEnd = index == book.pages.lastIndex
         if (turned && (atEnd || !finished)) {
             progress.save(bookId, page)
-            saved = KomgaBook.ReadProgress(page, completed = atEnd && saved?.completed == true)
+            if (saved == null) saved = KomgaBook.ReadProgress(page, completed = false)
         }
         if (turned && atEnd) finished = true
     }
