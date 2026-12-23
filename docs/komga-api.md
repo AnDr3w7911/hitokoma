@@ -62,9 +62,9 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
 - **The last request wins.** Komga doesn't compare it with what it has, so an older page that arrives late replaces a
   newer one. Send one at a time.
 - **Komga can refuse an older page, but the app doesn't use that yet.** `PUT /api/v1/books/{id}/progression` also takes
-  the time of reading, and gives 409 if Komga has something newer. Two traps: a page from a phone whose clock is ahead
-  blocks the others until that time has passed, and after `DELETE` there's no time left, so an older page is accepted.
-  A `PATCH` replaces everything, whatever its time.
+  the time of reading, and gives 409 unless that's later than the time Komga has. Three traps: sending the same request
+  again also gives 409, a page from a phone whose clock is ahead blocks the others until that time has passed, and after
+  `DELETE` there's no time left, so an older page is accepted. A `PATCH` replaces everything, whatever its time.
 - **A page outside the book gives 400.** So does any page of an EPUB made of text.
 - **A replaced file moves the page.** When the number of pages changes, Komga puts an unfinished book back at page 1 and
   a finished one at its new last page. Don't count on the saved page being inside the book, though.
@@ -81,10 +81,11 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
 - **Pages can change too.** Replacing a book's file, or removing pages in Komga, keeps the book's ID, so the same page
   address can give another image. Komga sends an `ETag` with every image. Send it back as `If-None-Match` before using a
   saved image, and Komga answers 304 if it's still right.
-- **The date of a page doesn't help.** Pages also come with `Last-Modified`, but Komga ignores `If-Modified-Since` when
-  there's an `ETag`. With only the date and `Accept: image/*`, it answers 500 if the page hasn't changed.
+- **The date of a page doesn't help.** Pages also come with `Last-Modified`, but Komga ignores `If-Modified-Since` next to
+  `If-None-Match`. On its own, with `Accept: image/*`, it gives 500 if the page hasn't changed. The app still sends both,
+  which does no harm as long as there's an `ETag`.
 - **Every request with the key counts as a sign-in.** Komga adds a line for each one to the user's authentication
-  activity, covers and pages included. So opening a list of 50 books adds more than 50 lines.
+  activity, covers and pages included. So scrolling through a list of 50 books adds more than 50 lines.
 - **Lists count from 0, pages from 1.** `page=0` is the first part of a list of series or books. `/pages/1` is the first
   page of a book.
 - **Lists can shift.** If something is added while the user scrolls, an item can come back in the next part.
