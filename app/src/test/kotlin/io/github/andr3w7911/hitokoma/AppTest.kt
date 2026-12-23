@@ -302,6 +302,18 @@ class AppTest {
     }
 
     @Test
+    fun `hides the password and the API key while they're typed`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            type("Password", "secret")
+            compose.onNodeWithText("Password").assert(hasText("••••••"))
+            tap("Use an API key instead")
+            type("API key", "secret")
+            compose.onNodeWithText("API key").assert(hasText("••••••"))
+        }
+    }
+
+    @Test
     fun `a sign-in that the app was closed on doesn't replace a newer one`() {
         val answer = CompletableDeferred<Unit>()
         komga.readyToMakeKeys = answer
@@ -639,6 +651,23 @@ class AppTest {
     }
 
     @Test
+    fun `a screen can be used soon after it opens, but not by the second tap of a double tap`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithText("Comics").performClick()
+            compose.mainClock.advanceTimeBy(250)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.advanceTimeBy(150)
+            compose.onNodeWithText("Libraries").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.autoAdvance = true
+            waitFor("Libraries")
+        }
+    }
+
+    @Test
     fun `turns the pages of manga the other way`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
@@ -718,6 +747,58 @@ class AppTest {
             swipeToNextPage(from = 2)
             scenario.moveToState(Lifecycle.State.CREATED)
             waitWithoutScreen { komga.progress["one"] == FakeKomga.Progress(3, completed = true) }
+        }
+    }
+
+    @Test
+    fun `tries again to save the last page when the user goes back`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            swipeToNextPage(from = 1)
+            assertEquals(listOf("one" to 2), sentProgress("one"))
+            komga.savesProgress = false
+            swipeToNextPage(from = 2)
+            assertEquals(listOf("one" to 2), sentProgress("one"))
+            komga.savesProgress = true
+            swipeToPreviousPage(from = 3)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Read")
+            assertEquals(listOf("one" to 2, "one" to 3), sentProgress("one"))
+        }
+    }
+
+    @Test
+    fun `turning the phone isn't leaving the book, so a page that couldn't be saved is still tried again after that`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            komga.savesProgress = false
+            swipeToNextPage(from = 1)
+            sentProgress("one")
+            scenario.recreate()
+            waitFor("2 of 3")
+            sentProgress("one")
+            komga.savesProgress = true
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Page 2 of 3")
+            assertEquals(listOf("one" to 2), sentProgress("one"))
+        }
+    }
+
+    @Test
+    fun `tries only once, because another device may have got further later`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            komga.savesProgress = false
+            swipeToNextPage(from = 1)
+            sentProgress("one")
+            scenario.moveToState(Lifecycle.State.CREATED)
+            runBlocking { GlobalContext.get().get<ProgressSaver>().awaitSent() }
+            komga.savesProgress = true
+            komga.progress["one"] = FakeKomga.Progress(3, completed = true)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Read")
+            assertEquals(emptyList<Any>(), sentProgress("one"))
         }
     }
 
@@ -1030,14 +1111,18 @@ class AppTest {
     }
 
     @Test
-    fun `a page that stops moving after the book was marked doesn't undo that`() {
+    fun `no page undoes that the book was marked, whether it stops moving after that or wasn't saved before`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             val model = GlobalContext.get().run { ReaderViewModel("one", incognito = false, get(), get(), SavedStateHandle()) }
             waitUntil { model.state.value is Load.Ready }
             model.onPageShown(0)
-            model.markUnread()
+            komga.savesProgress = false
             model.onPageShown(1)
+            assertEquals(emptyList<Any>(), sentProgress("one"))
+            komga.savesProgress = true
+            model.markUnread()
+            model.onLeave(2)
             assertEquals(listOf("one" to null), sentProgress("one"))
         }
     }

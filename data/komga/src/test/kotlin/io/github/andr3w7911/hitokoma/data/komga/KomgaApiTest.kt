@@ -236,7 +236,8 @@ class KomgaApiTest {
         http.get("https://example.com/elsewhere")
         http.get("https://example.com.evil.test/komga/api/v1/libraries")
         http.get("https://example.com:8443/komga/api/v1/libraries")
-        assertEquals(listOf("secret", null, null, null), requests.map { it.headers[API_KEY_HEADER] })
+        http.get("http://example.com:443/komga/api/v1/libraries")
+        assertEquals(listOf("secret", null, null, null, null), requests.map { it.headers[API_KEY_HEADER] })
     }
 
     @Test fun `doesn't follow redirects`() = runTest {

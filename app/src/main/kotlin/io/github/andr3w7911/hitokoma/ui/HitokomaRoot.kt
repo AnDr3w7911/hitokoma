@@ -1,5 +1,8 @@
 package io.github.andr3w7911.hitokoma.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -60,6 +63,12 @@ fun HitokomaRoot(store: ServerStore = koinInject()) {
     }
 }
 
+/**
+ * Taps are ignored while a screen opens, so this is much shorter than Navigation's own 700. It's still long enough for
+ * the second tap of a double tap to be ignored, which would otherwise count on the next screen.
+ */
+private const val FADE_MILLIS = 300
+
 @Composable
 private fun Comics(progress: ProgressSaver = koinInject()) {
     val nav = rememberNavController()
@@ -72,7 +81,12 @@ private fun Comics(progress: ProgressSaver = koinInject()) {
             onDismiss = progress::onMarkFailureSeen,
         )
     }
-    NavHost(nav, startDestination = LibrariesRoute) {
+    NavHost(
+        nav,
+        startDestination = LibrariesRoute,
+        enterTransition = { fadeIn(tween(FADE_MILLIS)) },
+        exitTransition = { fadeOut(tween(FADE_MILLIS)) },
+    ) {
         composable<LibrariesRoute> {
             LibrariesScreen(onOpen = { nav.navigate(SeriesRoute(it.id, it.name)) })
         }

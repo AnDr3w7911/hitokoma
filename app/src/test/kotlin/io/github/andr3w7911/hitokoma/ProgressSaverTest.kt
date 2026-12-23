@@ -92,6 +92,22 @@ class ProgressSaverTest {
         assertEquals(listOf("2", "3"), pagesOfA)
     }
 
+    @Test fun `tries a page again if it was asked for again while the first try failed, but not if that worked`() = runTest {
+        val saver = saver()
+        for (works in listOf(false, true)) {
+            arrived.clear()
+            ready = CompletableDeferred()
+            failure = if (works) null else IOException("no route to host")
+            saver.save("a", 2)
+            letItSend()
+            saver.save("a", 2)
+            ready.complete(Unit)
+            letItSend()
+            assertEquals(if (works) listOf("2") else listOf("2", "2"), pagesOfA)
+            saver.awaitSent("a") // It isn't tried for ever.
+        }
+    }
+
     @Test fun `marking a book replaces a page that wasn't sent yet, and comes after one that's being sent`() = runTest {
         val saver = saver()
         saver.save("a", 2)

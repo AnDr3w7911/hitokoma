@@ -19,7 +19,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Saves in Komga how far books were read. It sends one change at a time, and only the newest of each book, so that an
  * older page doesn't arrive after a newer one. That can still happen if the server only gets to a page after the app gave
- * up on it. A change that can't be sent is dropped.
+ * up on it. A change that can't be sent is dropped, unless [save] was called again meanwhile.
  *
  * [scope] has to outlive the reader, because the last page is sent after the user has left it.
  */
@@ -27,7 +27,8 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
     private data class Book(val server: KomgaServer, val id: String)
 
     private sealed interface Change {
-        data class Page(val number: Int) : Change
+        /** Not a data class: asking for the same page again is another try, in case the one that's under way fails. */
+        class Page(val number: Int) : Change
         data object Read : Change
         data object Unread : Change
     }
@@ -52,7 +53,7 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
                 // Marking a book as read or unread ends the pause, because the user is waiting to see it in the list.
                 withTimeoutOrNull(PAUSE) { unsent.first { books -> books.values.any { it !is Change.Page } } }
                 val (book, change) = unsent.value.entries.first()
-                try {
+                val sent = try {
                     when (change) {
                         is Change.Page -> {
                             api.saveProgress(book.server, book.id, change.number)
@@ -61,12 +62,18 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
                         Change.Read -> api.markRead(book.server, book.id)
                         Change.Unread -> api.clearProgress(book.server, book.id)
                     }
+                    true
                 } catch (e: KomgaException) {
-                    // Reading goes on, so for a page the next one is a new chance.
+                    // For a page, turning to the next one or leaving the book is a new chance.
                     if (change !is Change.Page && book.server == server()) _markFailure.value = e
+                    false
                 }
                 // The user may have got further while this was being sent.
-                unsent.update { if (it[book] == change) it - book else it }
+                unsent.update { books ->
+                    val newest = books[book]
+                    val isSamePage = change is Change.Page && newest is Change.Page && newest.number == change.number
+                    if (newest === change || sent && isSamePage) books - book else books
+                }
             }
         }
     }

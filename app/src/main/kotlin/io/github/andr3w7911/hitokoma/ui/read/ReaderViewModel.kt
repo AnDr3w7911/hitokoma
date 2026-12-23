@@ -44,6 +44,7 @@ class ReaderViewModel(
     init {
         viewModelScope.launch {
             progress.savedPages.collect { (id, page) ->
+                if (id == bookId && page == unsaved) unsaved = null
                 val pages = (state.value as? Load.Ready)?.value?.pages
                 if (id == bookId && pages != null) saved = KomgaBook.ReadProgress(page, page == pages.lastOrNull()?.number)
             }
@@ -51,6 +52,9 @@ class ReaderViewModel(
     }
 
     private var shown: Int? = null
+
+    /** The last page given to [progress], until Komga has it or the user leaves. */
+    private var unsaved: Int? = null
 
     /** True once the user marked the book as read or unread. A page would undo that, so none is saved while it closes. */
     private var marked = false
@@ -67,7 +71,12 @@ class ReaderViewModel(
 
     fun retry() = loader.load()
 
-    /** Saves the page, unless the book was only opened there. That isn't reading yet, except when it has no other page. */
+    /**
+     * Saves the page, unless the book was only opened there. That isn't reading yet, except when it has no other page.
+     *
+     * The first call has to be for the page the user starts at. It isn't saved, so without that call the first page they
+     * turn to would be lost.
+     */
     fun onPageShown(index: Int) {
         if (incognito || marked) return
         val book = (state.value as? Load.Ready)?.value ?: return
@@ -78,9 +87,24 @@ class ReaderViewModel(
         val atEnd = index == book.pages.lastIndex
         if (turned && (atEnd || !finished)) {
             progress.save(bookId, page)
+            unsaved = page
             if (saved == null) saved = KomgaBook.ReadProgress(page, completed = false)
         }
         if (turned && atEnd) finished = true
+    }
+
+    /**
+     * Saves the page the user leaves at, which is null while they still hold it. If Komga doesn't have the last page yet,
+     * one try starts after this, because no other may follow. Only one: later, another device may have got further.
+     *
+     * It has to be called before the list is shown again. The list only waits for pages that are already on their way, and
+     * would show an older one.
+     */
+    fun onLeave(index: Int?) {
+        index?.let { onPageShown(it) }
+        val page = unsaved ?: return
+        unsaved = null
+        if (!marked) progress.save(bookId, page)
     }
 
     /** The book has to be closed after this, like after [markUnread]. */

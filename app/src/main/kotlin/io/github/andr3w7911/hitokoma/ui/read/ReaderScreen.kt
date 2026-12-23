@@ -72,7 +72,7 @@ fun ReaderScreen(
             onMarkRead = dropUnlessResumed { model.markRead(); onBack() },
             onMarkUnread = dropUnlessResumed { model.markUnread(); onBack() },
         )
-        Book(book, title, rightToLeft, incognito, actions, onBack, model::onPageShown)
+        Book(book, title, rightToLeft, incognito, actions, onBack, model::onPageShown, model::onLeave)
         return
     }
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
@@ -95,15 +95,24 @@ private fun Book(
     actions: List<Action>,
     onBack: () -> Unit,
     onPageShown: (index: Int) -> Unit,
+    onLeave: (index: Int?) -> Unit,
 ) {
     val pages = book.pages
     val pager = rememberPagerState(initialPage = book.start) { pages.size }
     // A page that's still moving may go back, so it doesn't count yet, unless the user let go of it and leaves meanwhile.
+    // This starts with the page the book opens at, as `onPageShown` needs.
     LaunchedEffect(pager) {
         snapshotFlow { pager.currentPage.takeIf { pager.isAtRest } }.filterNotNull().collect { onPageShown(it) }
     }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
-    LifecycleStartEffect(pager) { onStopOrDispose { if (!dragged) onPageShown(pager.targetPage) } }
+    val activity = LocalActivity.current
+    // When going back, the reader stops before the list is shown, as `onLeave` needs.
+    LifecycleStartEffect(pager) {
+        onStopOrDispose {
+            // Android also stops the reader to turn the phone, and then starts it again at this page.
+            if (activity?.isChangingConfigurations != true) onLeave(if (dragged) null else pager.targetPage)
+        }
+    }
     var showBar by rememberSaveable { mutableStateOf(true) }
     if (!showBar) LightStatusIcons()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
