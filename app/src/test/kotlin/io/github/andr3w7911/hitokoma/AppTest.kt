@@ -302,6 +302,18 @@ class AppTest {
     }
 
     @Test
+    fun `hides the password and the API key while they're typed`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            type("Password", "secret")
+            compose.onNodeWithText("Password").assert(hasText("••••••"))
+            tap("Use an API key instead")
+            type("API key", "secret")
+            compose.onNodeWithText("API key").assert(hasText("••••••"))
+        }
+    }
+
+    @Test
     fun `a sign-in that the app was closed on doesn't replace a newer one`() {
         val answer = CompletableDeferred<Unit>()
         komga.readyToMakeKeys = answer
