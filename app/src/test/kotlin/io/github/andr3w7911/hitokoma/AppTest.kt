@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestMultiple
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -72,6 +73,7 @@ import java.nio.ByteBuffer
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
+import kotlin.math.abs
 
 /** Walks through the real app, with only the server and the Android Keystore replaced. */
 @RunWith(RobolectricTestRunner::class)
@@ -776,6 +778,33 @@ class AppTest {
                 compose.waitForIdle()
             }
             compose.onNodeWithText("Read").assertIsDisplayed()
+        }
+    }
+
+    private fun hasReadBar(part: Float) = SemanticsMatcher("has a bar at $part") {
+        val bar = it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
+        bar != null && bar.range == 0f..1f && abs(bar.current - part) < 0.001f
+    }
+
+    private val anyReadBar = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
+    @Test
+    fun `a bar shows how much was read, on the page and on the covers of started books`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Manga")
+            waitFor(hasReadBar(42 / 180f)) // Not one for each book: the others weren't started, or are finished.
+            assertEquals(1, compose.onAllNodes(anyReadBar).fetchSemanticsNodes().size)
+            tap("Volume 1")
+            waitFor(hasContentDescription("Page 1"))
+            waitFor(hasReadBar(1 / 3f))
+            compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeRight() }
+            waitFor(hasReadBar(2 / 3f))
+            compose.onNodeWithContentDescription("Page 2").performClick()
+            waitUntil { compose.onAllNodes(anyReadBar).fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithContentDescription("Page 2").performClick()
+            waitFor(hasReadBar(2 / 3f))
         }
     }
 

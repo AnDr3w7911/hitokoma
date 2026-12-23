@@ -37,7 +37,7 @@ fun BooksScreen(
         CoverGrid(
             list = list,
             id = { it.id },
-            caption = { Caption(it.metadata.title, detail(it), enabled = it.hasPages) },
+            caption = { Caption(it.metadata.title, detail(it), enabled = it.hasPages, progress = readPart(it)) },
             emptyText = stringResource(R.string.books_empty),
             onOpen = {
                 model.onOpen(it)
@@ -49,6 +49,12 @@ fun BooksScreen(
             onAction = model::markUnread,
         )
     }
+}
+
+/** How much was read of a book that's started but not finished. */
+private fun readPart(book: KomgaBook): Float? {
+    val saved = book.readProgress ?: return null
+    return if (saved.completed || !book.hasPages) null else saved.page.toFloat() / book.media.pagesCount
 }
 
 /** Komga does the same for both, but a book that was only started isn't read. */

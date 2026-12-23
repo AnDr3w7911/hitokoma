@@ -11,11 +11,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,9 +26,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,6 +43,7 @@ import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.Load
+import io.github.andr3w7911.hitokoma.ui.ReadBar
 import io.github.andr3w7911.hitokoma.ui.TitleBar
 import kotlinx.coroutines.flow.filterNotNull
 import org.koin.compose.viewmodel.koinViewModel
@@ -66,7 +74,7 @@ fun ReaderScreen(
     }
 }
 
-/** The pages, with a bar on top that a tap hides or shows. */
+/** The pages, with the title on top and a bar below for how much was read. A tap hides or shows both. */
 @Composable
 private fun Book(
     book: OpenBook,
@@ -98,6 +106,19 @@ private fun Book(
                 Text(
                     stringResource(R.string.reader_position, pager.currentPage + 1, pages.size),
                     Modifier.padding(end = 16.dp),
+                )
+            }
+        }
+        AnimatedVisibility(showBar, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+            // It fills in the direction the book is read, whatever the phone's language.
+            val direction = if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                ReadBar(
+                    progress = { (pager.currentPage + pager.currentPageOffsetFraction + 1) / pages.size },
+                    modifier = Modifier
+                        .safeDrawingPadding() // Above Android's own buttons, and clear of a camera cutout.
+                        .padding(16.dp)
+                        .clip(CircleShape),
                 )
             }
         }

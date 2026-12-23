@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -45,10 +46,14 @@ import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.LoadedList
+import io.github.andr3w7911.hitokoma.ui.ReadBar
 import java.util.UUID
 
-/** What a cell shows under its cover. A cell that isn't [enabled] is dimmed and can't be opened. */
-data class Caption(val title: String, val detail: String, val enabled: Boolean = true)
+/**
+ * What a cell shows under its cover, and with [progress] a bar on it, from 0 to 1. A cell that isn't [enabled] is dimmed
+ * and can't be opened.
+ */
+data class Caption(val title: String, val detail: String, val enabled: Boolean = true, val progress: Float? = null)
 
 /**
  * Covers in a grid that asks for more as the user scrolls. Pressing and holding one offers its [action], if it has one:
@@ -139,18 +144,20 @@ private fun Cell(coverUrl: String, visit: String, caption: Caption, onClick: () 
             .alpha(if (caption.enabled) 1f else 0.5f),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        AsyncImage(
-            model = remember(coverUrl, visit) {
-                ImageRequest.Builder(context).data(coverUrl).memoryCacheKeyExtra("visit", visit).build()
-            },
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(COVER_RATIO)
-                .clip(MaterialTheme.shapes.small)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        )
+        Box(Modifier.clip(MaterialTheme.shapes.small)) {
+            AsyncImage(
+                model = remember(coverUrl, visit) {
+                    ImageRequest.Builder(context).data(coverUrl).memoryCacheKeyExtra("visit", visit).build()
+                },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(COVER_RATIO)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            )
+            caption.progress?.let { ReadBar({ it }, Modifier.align(Alignment.BottomCenter)) }
+        }
         Text(
             caption.title,
             style = MaterialTheme.typography.bodyMedium,
