@@ -35,6 +35,10 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
         data object Unread : Change
     }
 
+    /** The book and page that were sent last, until Komga confirms that. */
+    @Volatile
+    private var unconfirmed: Pair<String, Int>? = null
+
     /** The last change to each book, until Komga has it. */
     private val unsent = MutableStateFlow(emptyMap<Book, Change>())
 
@@ -77,8 +81,10 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
     private suspend fun send(book: Book, change: Change) {
         when (change) {
             is Change.Page -> {
+                unconfirmed = book.id to change.number
                 api.saveProgress(book.server, book.id, change.number)
                 _savedPages.emit(book.id to change.number)
+                unconfirmed = null
             }
             Change.Read -> api.markRead(book.server, book.id)
             Change.Unread -> api.clearProgress(book.server, book.id)
@@ -110,6 +116,12 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
         _markFailure.value = null
     }
 
+    /**
+     * The page of this book that was sent last, if Komga hasn't confirmed it. It may still get there, or have got there
+     * although no answer came back.
+     */
+    fun unconfirmed(bookId: String): Int? = unconfirmed?.takeIf { it.first == bookId }?.second
+
     private fun change(bookId: String, change: Change) {
         val book = Book(server() ?: return, bookId)
         unsent.update { it + (book to change) }
@@ -134,7 +146,8 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
 
 /**
  * What Komga [had] when the user left a book open, which is null if it wasn't started. The app may also have [sent]
- * pages that Komga hadn't confirmed yet. Any of them can be the one it has now.
+ * pages that Komga hadn't confirmed yet. Any of them can be the one it has now. Pages the user only turned past don't
+ * belong there, because another device that got to one would be taken for this one.
  */
 @Serializable
 data class LeftAt(val had: KomgaBook.ReadProgress?, val sent: List<Int> = emptyList()) {

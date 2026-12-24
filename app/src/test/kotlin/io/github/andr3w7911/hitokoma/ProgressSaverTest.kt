@@ -179,6 +179,25 @@ class ProgressSaverTest {
         assertNull(saver.markFailure.value)
     }
 
+    @Test fun `knows which page was sent without an answer, but not one that's only waiting`() = runTest {
+        val saver = saver()
+        ready = CompletableDeferred()
+        saver.save("a", 2)
+        assertNull(saver.unconfirmed("a"))
+        letItSend()
+        saver.save("a", 3)
+        assertEquals(2, saver.unconfirmed("a"))
+        assertNull(saver.unconfirmed("b"))
+        failure = IOException("timeout")
+        ready.complete(Unit)
+        letItSend()
+        assertEquals("It may have arrived", 3, saver.unconfirmed("a"))
+        failure = null
+        saver.save("a", 4)
+        letItSend()
+        assertNull(saver.unconfirmed("a"))
+    }
+
     @Test fun `waits no longer than the limit for a server that doesn't answer`() = runTest {
         val saver = saver()
         ready = CompletableDeferred()

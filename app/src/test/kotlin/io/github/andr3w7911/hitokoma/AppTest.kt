@@ -1301,6 +1301,84 @@ class AppTest {
     }
 
     @Test
+    fun `offers a page that was still being sent when the user looked back and left, once another device gets there`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val model = readerModel("volume2")
+            komga.readyToSave = CompletableDeferred()
+            model.onPageShown(41)
+            model.onPageShown(79)
+            waitUntil { "volume2" in komga.toldToSave }
+            model.onPageShown(49)
+            model.onLeave(49)
+            komga.readyToSave.complete(Unit)
+            waitUntil { model.saved?.page == 50 }
+            komga.progress["volume2"] = FakeKomga.Progress(80)
+            model.onReturn()
+            waitUntil { model.newer == 79 }
+        }
+    }
+
+    @Test
+    fun `offers a page the user only flicked past here, when another device gets there`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val state = SavedStateHandle()
+            readerModel("volume2", state).run {
+                onPageShown(41)
+                for (index in listOf(43, 46, 42)) onPageShown(index)
+                onLeave(42)
+            }
+            val restored = state.restored()
+            assertEquals("Only the last page was sent", listOf("volume2" to 43), sentProgress("volume2"))
+            komga.progress["volume2"] = FakeKomga.Progress(47)
+            val model = readerModel("volume2", restored)
+            model.onPageShown(42)
+            model.onReturn()
+            waitUntil { model.newer == 46 }
+        }
+    }
+
+    @Test
+    fun `offers a page that couldn't be saved here before the user looked back, when another device gets there`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val model = readerModel("volume2")
+            komga.savesProgress = false
+            model.onPageShown(41)
+            for (index in listOf(57, 59, 49)) {
+                model.onPageShown(index)
+                sentProgress("volume2")
+            }
+            model.onLeave(49)
+            sentProgress("volume2")
+            komga.savesProgress = true
+            komga.progress["volume2"] = FakeKomga.Progress(58)
+            model.onReturn()
+            waitUntil { model.newer == 57 }
+            assertEquals(emptyList<Any>(), sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `saves the page the user turned to again after leaving, although Komga only gets to the ones from before then`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val model = readerModel("volume2")
+            komga.readyToSave = CompletableDeferred()
+            model.onPageShown(41)
+            model.onPageShown(42)
+            waitUntil { "volume2" in komga.toldToSave }
+            model.onPageShown(41)
+            model.onLeave(41)
+            model.onReturn()
+            model.onPageShown(42)
+            komga.readyToSave.complete(Unit)
+            waitUntil { komga.sentProgress == listOf("volume2" to 43, "volume2" to 42, "volume2" to 43) }
+        }
+    }
+
+    @Test
     fun `offers nothing when both devices finished the book`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()

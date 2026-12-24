@@ -49,11 +49,12 @@ class ReaderViewModel(
         viewModelScope.launch {
             progress.savedPages.collect { (id, page) ->
                 if (id != bookId) return@collect
-                if (page == unsaved) unsaved = null
+                // One that's held back can have the same number, and an older one may still follow this.
+                if (page == unsaved && page == lastSent) unsaved = null
                 val pages = (state.value as? Load.Ready)?.value?.pages ?: return@collect
                 saved = KomgaBook.ReadProgress(page, page == pages.lastOrNull()?.number)
-                sent = sent.drop(sent.lastIndexOf(page) + 1) // Those before it can't arrive any more.
-                if (leftAt != null) leftAt = LeftAt(saved, sent)
+                // Those sent before it can't arrive any more.
+                leftAt = leftAt?.let { LeftAt(saved, it.sent.drop(it.sent.lastIndexOf(page) + 1)) }
             }
         }
     }
@@ -84,8 +85,8 @@ class ReaderViewModel(
      */
     private var leftAt by savedState.saved<LeftAt?> { null }
 
-    /** The pages given to [progress], in order, until Komga has confirmed them or a later one. */
-    private var sent = leftAt?.sent.orEmpty()
+    /** The last page given to [progress]. */
+    private var lastSent: Int? = null
 
     /** The index of the page another device got to while the book was left open, until the user answers or leaves. */
     var newer by mutableStateOf<Int?>(null)
@@ -153,7 +154,7 @@ class ReaderViewModel(
     }
 
     private fun save(page: Int) {
-        sent += page
+        lastSent = page
         progress.save(bookId, page, leftAt)
     }
 
@@ -194,7 +195,8 @@ class ReaderViewModel(
         asking?.cancel()
         newer = null
         val page = unsaved.takeUnless { marked }
-        leftAt = (leftAt ?: LeftAt(saved)).copy(sent = sent + listOfNotNull(page))
+        val before = leftAt ?: LeftAt(saved)
+        leftAt = before.copy(sent = before.sent + listOfNotNull(progress.unconfirmed(bookId), page))
         page?.let { save(it) }
     }
 
