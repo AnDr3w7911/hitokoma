@@ -28,7 +28,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -43,11 +48,20 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.size.Size
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import me.saket.telephoto.ExperimentalTelephotoApi
 import me.saket.telephoto.zoomable.DoubleClickToZoomListener
+import me.saket.telephoto.zoomable.HardwareShortcutsSpec
+import me.saket.telephoto.zoomable.Viewport
+import me.saket.telephoto.zoomable.ZoomFocalPoint
 import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.ZoomableContentLocation
 import me.saket.telephoto.zoomable.ZoomableState
 import me.saket.telephoto.zoomable.rememberZoomableState
+import me.saket.telephoto.zoomable.spatial.CoordinateSpace
+import me.saket.telephoto.zoomable.spatial.SpatialOffset
 import me.saket.telephoto.zoomable.zoomable
 import java.util.UUID
 import kotlin.math.abs
@@ -88,16 +102,47 @@ fun PagedReader(
             key = { pages[it].number },
             modifier = modifier.fillMaxSize(),
         ) { index ->
-            val zoom = rememberZoomableState(ZoomSpec(maxZoomFactor = MAX_ZOOM))
-            LaunchedEffect(zoom) {
-                // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
-                snapshotFlow { abs(state.getOffsetDistanceInPages(index)) > 0.99f }
-                    .filter { isOffScreen -> isOffScreen }
-                    .collect { zoom.resetZoom(snap()) }
-            }
+            // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
+            val zoom = rememberZoom(isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f })
             Page(pages[index], visit, zoom, explain, tapLabel, onTap)
         }
     }
+}
+
+/**
+ * How far a page is zoomed in, and where. It's whole again once it's off the screen.
+ *
+ * When the phone is turned, the same part of the page stays in the middle. Telephoto saves that in pixels of a page that
+ * fits the screen, and after turning, those are somewhere else on the page.
+ */
+@OptIn(ExperimentalTelephotoApi::class)
+@Composable
+private fun rememberZoom(isOffScreen: () -> Boolean): ZoomableState {
+    val zoom = rememberZoomableState(ZoomSpec(maxZoomFactor = MAX_ZOOM), hardwareShortcutsSpec = HardwareShortcutsSpec.Disabled)
+    // How large the page is, compared to when all of it fits, and what's in the middle, from 0 to 1 across and down.
+    var lastSeen by rememberSaveable { mutableStateOf<List<Float>?>(null) }
+    LaunchedEffect(zoom) {
+        snapshotFlow { zoom.contentTransformation.isSpecified }.first { isLoaded -> isLoaded }
+
+        fun page() = with(zoom.coordinateSystem) { contentBounds(clipToViewport = false).rectIn(CoordinateSpace.Viewport) }
+        if (!isOffScreen()) {
+            lastSeen?.let { (size, x, y) ->
+                zoom.resetZoom(snap())
+                val middle = SpatialOffset(page().run { Offset(left + width * x, top + height * y) }, CoordinateSpace.Viewport)
+                zoom.zoomBy(size, ZoomFocalPoint.moveToViewportCenter(middle), snap())
+            }
+        }
+        launch {
+            snapshotFlow {
+                val page = page()
+                val middle = zoom.coordinateSystem.viewportSize.center - page.topLeft
+                listOf(zoom.contentTransformation.scaleMetadata.userZoom, middle.x / page.width, middle.y / page.height)
+                    .takeUnless { page.isEmpty }
+            }.filterNotNull().collect { lastSeen = it }
+        }
+        snapshotFlow(isOffScreen).filter { it }.collect { zoom.resetZoom(snap()) }
+    }
+    return zoom
 }
 
 @Composable
@@ -139,7 +184,20 @@ private fun Page(
             },
             success = {
                 zoom.setContentLocation(ZoomableContentLocation.scaledInsideAndCenterAligned(painter.intrinsicSize))
-                Box(Modifier.zoomable(zoom, onClick = { latestOnTap() }, onDoubleClick = ZoomInOrOut)) {
+                var dragged by remember { mutableStateOf(false) }
+                val onDoubleTap = DoubleClickToZoomListener { _, tappedAt ->
+                    when {
+                        dragged -> latestOnTap() // Telephoto also takes a tap and then a swipe for a double tap.
+                        zoom.isZoomedIn -> zoom.resetZoom()
+                        // Telephoto's own way goes by the size of the image, so it would hardly zoom into a small one.
+                        else -> zoom.zoomBy(DOUBLE_TAP_ZOOM, tappedAt)
+                    }
+                }
+                Box(
+                    Modifier
+                        .onTouch { dragged = it }
+                        .zoomable(zoom, onClick = { latestOnTap() }, onDoubleClick = onDoubleTap),
+                ) {
                     // The zoom makes a small page as large as the screen, so it's only made smaller here.
                     this@SubcomposeAsyncImage.SubcomposeAsyncImageContent(
                         Modifier.fillMaxSize(),
@@ -188,9 +246,15 @@ private fun SharpPage(request: ImageRequest) {
     }
 }
 
-/** Telephoto's own version goes by the size of the image, so it would hardly zoom into a small one. */
-private val ZoomInOrOut = DoubleClickToZoomListener { zoom, tappedAt ->
-    if (zoom.isZoomedIn) zoom.resetZoom() else zoom.zoomBy(DOUBLE_TAP_ZOOM, tappedAt)
+/** Calls [isDragging] with false when a finger touches the screen, and with true once that moves or turns the page. */
+private fun Modifier.onTouch(isDragging: (Boolean) -> Unit) = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val fingers = awaitPointerEvent(PointerEventPass.Final).changes // By then, whoever wanted it has used it.
+            if (fingers.any { it.changedToDownIgnoreConsumed() }) isDragging(false)
+            if (fingers.any { it.pressed && it.previousPressed && it.isConsumed }) isDragging(true)
+        }
+    }
 }
 
 private val ZoomableState.isZoomedIn get() = (zoomFraction ?: 0f) > 0.01f
