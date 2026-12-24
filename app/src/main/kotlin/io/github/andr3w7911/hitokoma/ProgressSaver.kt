@@ -133,14 +133,14 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
 }
 
 /**
- * What Komga [had] when the user left a book open, which is null if it wasn't started. The app may also have [sent] a
- * page just then. Whether that arrived isn't known if Android closed the app meanwhile.
+ * What Komga [had] when the user left a book open, which is null if it wasn't started. The app may also have [sent]
+ * pages that Komga hadn't confirmed yet. Any of them can be the one it has now.
  */
 @Serializable
-data class LeftAt(val had: KomgaBook.ReadProgress?, val sent: Int? = null) {
+data class LeftAt(val had: KomgaBook.ReadProgress?, val sent: List<Int> = emptyList()) {
     /** False if Komga has [now] because of another device. A page doesn't tell, because a book can be read again. */
     fun explains(now: KomgaBook.ReadProgress): Boolean {
         val savedSince = had?.lastModified != null && had.lastModified != now.lastModified
-        return now.page == sent || now.page == had?.page && !savedSince
+        return now.page in sent || now.page == had?.page && !savedSince
     }
 }
