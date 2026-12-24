@@ -68,6 +68,9 @@ fun ReaderScreen(
     onBack: () -> Unit,
     model: ReaderViewModel = koinViewModel { parametersOf(bookId, incognito) },
 ) {
+    LifecycleStartEffect(model) {
+        onStopOrDispose { model.onStop() }
+    }
     val state by model.state.collectAsStateWithLifecycle()
     val book = (state as? Load.Ready)?.value
     if (book != null && book.pages.isNotEmpty()) {
@@ -120,10 +123,17 @@ private fun Book(
     }
     val scope = rememberCoroutineScope()
     model.newer?.let { newer ->
-        NewerPageDialog(newer + 1) { go ->
-            model.onNewerAnswered(go)
-            if (go) scope.launch { pager.scrollToPage(newer) }
-        }
+        NewerPageDialog(
+            page = newer + 1,
+            onGo = {
+                scope.launch {
+                    pager.scrollToPage(newer)
+                    model.onWentToNewer(newer)
+                }
+            },
+            onStay = model::onStay,
+            onBack = dropUnlessResumed(block = onBack),
+        )
     }
     var showBar by rememberSaveable { mutableStateOf(true) }
     if (!showBar) LightStatusIcons()
@@ -161,16 +171,18 @@ private fun Book(
     }
 }
 
-/** Offers to go to the [page] another device got to. */
+/**
+ * Offers to go to the [page] another device got to. The user may be about to turn a page when this opens, so only the
+ * buttons are an answer. A tap beside it does nothing, and going back leaves the book as it always does.
+ */
 @Composable
-private fun NewerPageDialog(page: Int, onAnswer: (go: Boolean) -> Unit) {
+private fun NewerPageDialog(page: Int, onGo: () -> Unit, onStay: () -> Unit, onBack: () -> Unit) {
     AlertDialog(
-        onDismissRequest = { onAnswer(false) },
-        confirmButton = { TextButton({ onAnswer(true) }) { Text(stringResource(R.string.newer_page_go)) } },
-        dismissButton = { TextButton({ onAnswer(false) }) { Text(stringResource(R.string.newer_page_stay)) } },
+        onDismissRequest = onBack,
+        confirmButton = { TextButton(onGo) { Text(stringResource(R.string.newer_page_go)) } },
+        dismissButton = { TextButton(onStay) { Text(stringResource(R.string.newer_page_stay)) } },
         title = { Text(stringResource(R.string.newer_page, page)) },
         text = { Text(stringResource(R.string.newer_page_help)) },
-        // The user may be about to turn a page when this opens, and that mustn't count as an answer.
         properties = DialogProperties(dismissOnClickOutside = false),
     )
 }

@@ -28,7 +28,7 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
 
     private sealed interface Change {
         /** Not a data class: asking for the same page again is another try, in case the one that's under way fails. */
-        class Page(val number: Int) : Change
+        class Page(val number: Int, val leftAt: Int?) : Change
         data object Read : Change
         data object Unread : Change
     }
@@ -55,7 +55,7 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
                 val (book, change) = unsent.value.entries.first()
                 val sent = try {
                     when (change) {
-                        is Change.Page -> {
+                        is Change.Page -> if (!isOvertaken(book, change)) {
                             api.saveProgress(book.server, book.id, change.number)
                             _savedPages.emit(book.id to change.number)
                         }
@@ -78,11 +78,20 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
         }
     }
 
+    private suspend fun isOvertaken(book: Book, page: Change.Page): Boolean {
+        val leftAt = page.leftAt ?: return false
+        val now = api.book(book.id, book.server).readProgress?.page ?: return false
+        return now != leftAt && now > page.number
+    }
+
     /**
      * Returns right away. The page is for the server that's in use now, and never goes to one the user signs in to later.
      * It's lost if the user signs out before it's sent, because Komga then forgets the app's key.
+     *
+     * [leftAt] is for a book that was left open, and is the page Komga had then. If another device has got further since,
+     * the page isn't saved.
      */
-    fun save(bookId: String, page: Int) = change(bookId, Change.Page(page))
+    fun save(bookId: String, page: Int, leftAt: Int? = null) = change(bookId, Change.Page(page, leftAt))
 
     /** This is like [save], but [markFailure] tells if it didn't work. */
     fun markRead(bookId: String) = change(bookId, Change.Read)

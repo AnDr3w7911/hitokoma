@@ -87,7 +87,8 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     suspend fun books(seriesId: String, index: Int): KomgaSlice<KomgaBook> =
         search("/api/v1/books/list", "seriesId", seriesId, sort = "metadata.numberSort,asc", index)
 
-    suspend fun book(bookId: String): KomgaBook = call("/api/v1/books/${bookId.encodeURLPathPart()}")
+    suspend fun book(bookId: String, server: KomgaServer = currentServer()): KomgaBook =
+        call("/api/v1/books/${bookId.encodeURLPathPart()}", server)
 
     /**
      * Saves that the user got to [page], which counts from 1. On the last page Komga marks the book as read, and on any
