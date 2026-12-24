@@ -56,7 +56,7 @@
     <string name="error_not_https">Use an https:// address, so your sign-in isn’t sent in the open.</string>
     <string name="error_no_login">Enter your Komga email and password.</string>
     <string name="error_key">That doesn’t look like an API key.</string>
-    <string name="error_wrong_path">Couldn’t find Komga at this address. If you copied it from your browser, leave out the page at the end, such as /dashboard.</string>
+    <string name="error_wrong_path">Something answered at this address, but it doesn’t look like Komga. If you copied it from your browser, leave out the page at the end, such as /dashboard.</string>
     <string name="error_not_saved">Couldn’t save the API key on this phone.</string>
     <string name="error_unreachable">Can’t reach the server. Check the address and your connection.</string>
     <string name="error_local_network">This server is on your home network, and Android only lets Hitokoma use that with your permission. If Android doesn’t ask, allow “Nearby devices” for Hitokoma in Android’s settings.</string>

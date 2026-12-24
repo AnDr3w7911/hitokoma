@@ -35,6 +35,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -64,6 +65,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -382,7 +384,8 @@ class AppTest {
 
     @Test
     fun `explains what's wrong with an address copied from the browser`() {
-        val problem = "Couldn’t find Komga at this address. If you copied it from your browser, leave out the page at the end, such as /dashboard."
+        val problem = "Something answered at this address, but it doesn’t look like Komga. If you copied it from your browser, " +
+            "leave out the page at the end, such as /dashboard."
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("Connect to Komga")
             type("Server address", "https://komga.example.com/libraries/lib/series?page=1")
@@ -395,6 +398,11 @@ class AppTest {
             type("API key", "good-key")
             tap("Connect")
             waitFor(problem)
+            komga.isKomga = false
+            type("Server address", "https://example.com/komga")
+            tap("Connect")
+            waitFor(problem)
+            komga.isKomga = true
             type("Server address", "https://komga.example.com")
             tap("Connect")
             waitFor("Comics")
@@ -405,10 +413,25 @@ class AppTest {
     fun `screen readers say why signing in failed`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("Connect to Komga")
+            val error = compose.onNodeWithText("Enter your server’s address.")
             tap("Connect")
+            error.assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            // The same error is only read out again if it's a new one on the screen.
+            val before = error.fetchSemanticsNode().id
+            tap("Connect")
+            assertNotEquals(before, error.fetchSemanticsNode().id)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h200dp")
+    fun `shows why signing in failed when there's little room`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            type("Password", FakeKomga.PASSWORD)
+            compose.onNodeWithText("Password").performImeAction()
             waitFor("Enter your server’s address.")
-            compose.onNodeWithText("Enter your server’s address.")
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            compose.onNodeWithText("Enter your server’s address.").assertIsDisplayed()
         }
     }
 

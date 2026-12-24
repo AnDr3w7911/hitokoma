@@ -3,6 +3,7 @@ package io.github.andr3w7911.hitokoma.ui.connect
 import android.os.Build
 import android.security.NetworkSecurityPolicy
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
@@ -62,6 +63,10 @@ class ConnectViewModel(
     var error by mutableStateOf<ConnectError?>(null)
         private set
 
+    /** How often the user tried to sign in. It tells an [error] from the same one before it. */
+    var tries by mutableIntStateOf(0)
+        private set
+
     fun onAddressChange(text: String) {
         address = text.firstLine()
         savedState[ADDRESS] = address
@@ -95,6 +100,7 @@ class ConnectViewModel(
     /** Signs in to Komga and saves the address and API key. Saving opens the libraries. */
     fun connect() {
         if (connecting) return
+        tries++
         val url = when (val parsed = parseServerAddress(address, NetworkSecurityPolicy.getInstance()::isCleartextTrafficPermitted)) {
             is ServerAddress.Valid -> parsed.url
             ServerAddress.Missing -> return fail(ConnectError.NoAddress)
