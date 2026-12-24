@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -19,10 +21,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -91,7 +98,9 @@ fun ConnectScreen(model: ConnectViewModel = koinViewModel()) {
                     onGo = model::connect,
                 )
             }
-            model.error?.let { Text(connectErrorText(it), color = MaterialTheme.colorScheme.error) }
+            model.error?.let {
+                key(model.tries) { ErrorMessage(connectErrorText(it)) }
+            }
             val blocked = (model.error as? ConnectError.Komga)?.error is KomgaException.LocalNetworkBlocked
             val ask = rememberLocalNetworkRequest(onAnswer = model::connect)
             Button(if (blocked) ask else model::connect, enabled = !model.connecting) {
@@ -106,6 +115,18 @@ fun ConnectScreen(model: ConnectViewModel = koinViewModel()) {
             }
         }
     }
+}
+
+/** Scrolls to itself, because it can be under the keyboard, and TalkBack reads it out. Both only happen when it's new. */
+@Composable
+private fun ErrorMessage(text: String) {
+    val place = remember { BringIntoViewRequester() }
+    LaunchedEffect(place) { place.bringIntoView() }
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.bringIntoViewRequester(place).semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 @Composable
@@ -145,5 +166,6 @@ private fun connectErrorText(error: ConnectError): String = when (error) {
     ConnectError.KeysNotAllowed -> stringResource(R.string.error_keys_not_allowed)
     ConnectError.KomgaTooOld -> stringResource(R.string.error_komga_too_old)
     ConnectError.NotSaved -> stringResource(R.string.error_not_saved)
+    ConnectError.WrongPath -> stringResource(R.string.error_wrong_path)
     is ConnectError.Komga -> errorText(error.error)
 }

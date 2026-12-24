@@ -3,6 +3,7 @@ package io.github.andr3w7911.hitokoma.ui.connect
 import android.os.Build
 import android.security.NetworkSecurityPolicy
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
@@ -31,6 +32,10 @@ sealed interface ConnectError {
     data object KeysNotAllowed : ConnectError
     data object KomgaTooOld : ConnectError
     data object NotSaved : ConnectError
+
+    /** The address has a path, and what answered there isn't Komga's API. */
+    data object WrongPath : ConnectError
+
     data class Komga(val error: KomgaException) : ConnectError
 }
 
@@ -56,6 +61,10 @@ class ConnectViewModel(
     var connecting by mutableStateOf(false)
         private set
     var error by mutableStateOf<ConnectError?>(null)
+        private set
+
+    /** How often the user tried to sign in. It tells an [error] from the same one before it. */
+    var tries by mutableIntStateOf(0)
         private set
 
     fun onAddressChange(text: String) {
@@ -91,6 +100,7 @@ class ConnectViewModel(
     /** Signs in to Komga and saves the address and API key. Saving opens the libraries. */
     fun connect() {
         if (connecting) return
+        tries++
         val url = when (val parsed = parseServerAddress(address, NetworkSecurityPolicy.getInstance()::isCleartextTrafficPermitted)) {
             is ServerAddress.Valid -> parsed.url
             ServerAddress.Missing -> return fail(ConnectError.NoAddress)
@@ -102,21 +112,24 @@ class ConnectViewModel(
             // Other characters can't go in a request header.
             if (key.isEmpty() || key.any { it !in '!'..'~' }) return fail(ConnectError.BadKey)
             val server = KomgaServer(url, key)
-            connect { check(server) ?: save(server) }
+            connect(url) { check(server) ?: save(server) }
         } else {
             // Copied text can bring invisible characters. A password could have them, but not an email address.
             val address = email.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }.trim()
             val login = KomgaLogin(address, password)
             if (login.email.isEmpty() || login.password.isEmpty()) return fail(ConnectError.NoLogin)
-            connect { makeKey(url, login) }
+            connect(url) { makeKey(url, login) }
         }
     }
 
-    private fun connect(signIn: suspend () -> ConnectError?) {
+    private fun connect(url: String, signIn: suspend () -> ConnectError?) {
         connecting = true
         error = null
         viewModelScope.launch {
-            error = signIn()
+            val problem = signIn()
+            // Komga's own web page answers at an address that was copied from the browser.
+            val notKomga = (problem as? ConnectError.Komga)?.error is KomgaException.UnexpectedAnswer
+            error = if (notKomga && '/' in url.substringAfter("://")) ConnectError.WrongPath else problem
             if (error == null) forgetSecrets()
             connecting = false
         }
