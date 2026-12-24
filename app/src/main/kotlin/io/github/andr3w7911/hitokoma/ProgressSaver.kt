@@ -54,15 +54,9 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
                 withTimeoutOrNull(PAUSE) { unsent.first { books -> books.values.any { it !is Change.Page } } }
                 val (book, change) = unsent.value.entries.first()
                 val sent = try {
-                    when (change) {
-                        is Change.Page -> if (!isOvertaken(book, change)) {
-                            api.saveProgress(book.server, book.id, change.number)
-                            _savedPages.emit(book.id to change.number)
-                        }
-                        Change.Read -> api.markRead(book.server, book.id)
-                        Change.Unread -> api.clearProgress(book.server, book.id)
-                    }
-                    true
+                    val overtaken = change is Change.Page && isOvertaken(book, change)
+                    if (!overtaken) send(book, change)
+                    !overtaken
                 } catch (e: KomgaException) {
                     // For a page, turning to the next one or leaving the book is a new chance.
                     if (change !is Change.Page && book.server == server()) _markFailure.value = e
@@ -78,6 +72,18 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
         }
     }
 
+    private suspend fun send(book: Book, change: Change) {
+        when (change) {
+            is Change.Page -> {
+                api.saveProgress(book.server, book.id, change.number)
+                _savedPages.emit(book.id to change.number)
+            }
+            Change.Read -> api.markRead(book.server, book.id)
+            Change.Unread -> api.clearProgress(book.server, book.id)
+        }
+    }
+
+    /** Whether another device got further than [page] since the user left the book open. */
     private suspend fun isOvertaken(book: Book, page: Change.Page): Boolean {
         val leftAt = page.leftAt ?: return false
         val now = api.book(book.id, book.server).readProgress?.page ?: return false

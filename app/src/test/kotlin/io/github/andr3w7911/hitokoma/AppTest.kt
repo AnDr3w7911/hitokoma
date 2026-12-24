@@ -905,7 +905,7 @@ class AppTest {
             answer.complete(Unit)
             waitFor("Go to page 100?")
             for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                ShadowDialog.getLatestDialog().dispatchTouchEvent(MotionEvent.obtain(0, 0, action, 1f, 1f, 0))
+                ShadowDialog.getLatestDialog().dispatchTouchEvent(MotionEvent.obtain(0, 0, action, -100f, -100f, 0))
             }
             compose.waitForIdle()
             compose.onNodeWithText("Go to page 100?").assertExists("A tap beside it isn't an answer")
