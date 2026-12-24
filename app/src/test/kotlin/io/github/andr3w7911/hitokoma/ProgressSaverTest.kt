@@ -1,6 +1,7 @@
 package io.github.andr3w7911.hitokoma
 
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
+import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
@@ -8,9 +9,13 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -31,22 +36,31 @@ import kotlin.time.Duration.Companion.seconds
 class ProgressSaverTest {
     private var server: KomgaServer? = KomgaServer("https://one.example.com", "key-one")
 
-    /** What arrived, such as "key-one one.example.com a 5" for page 5 of book "a", or "true" and "" for read and unread. */
+    /**
+     * What arrived, such as "key-one one.example.com a 5" for page 5 of book "a", or "true" and "" for read and unread.
+     * It's "asked" when the app only asks how far the book was read, and then it's told [pageInKomga].
+     */
     private val arrived = mutableListOf<String>()
     private var failure: IOException? = null
     private var ready = CompletableDeferred(Unit)
+    private var pageInKomga = 0
 
     private fun TestScope.saver(): ProgressSaver {
         val engine = MockEngine(
             MockEngineConfig().apply {
                 dispatcher = StandardTestDispatcher(testScheduler)
                 addHandler { request ->
-                    val page = request.body.toByteArray().decodeToString().substringAfter(':').removeSuffix("}")
-                    val book = request.url.encodedPath.substringBeforeLast('/').substringAfterLast('/')
+                    val asks = request.method == HttpMethod.Get
+                    val sent = request.body.toByteArray().decodeToString().substringAfter(':').removeSuffix("}")
+                    val page = if (asks) "asked" else sent
+                    val book = request.url.encodedPath.removePrefix("/api/v1/books/").substringBefore('/')
                     arrived += "${request.headers["X-API-Key"]} ${request.url.host} $book $page"
                     ready.await()
                     failure?.let { throw it }
-                    respond("", HttpStatusCode.NoContent)
+                    if (!asks) return@addHandler respond("", HttpStatusCode.NoContent)
+                    val json = """{"id":"$book","media":{"status":"READY"},"metadata":{"title":""},
+                        "readProgress":{"page":$pageInKomga,"completed":false}}"""
+                    respond(json, headers = headersOf(HttpHeaders.ContentType, "application/json"))
                 }
             },
         )
@@ -54,6 +68,8 @@ class ProgressSaverTest {
     }
 
     private fun TestScope.letItSend() = advanceTimeBy(10.seconds)
+
+    private fun leftAt(page: Int) = LeftAt(KomgaBook.ReadProgress(page, completed = false))
 
     private val pagesOfA get() = arrived.map { it.substringAfter("a ") }
 
@@ -163,6 +179,25 @@ class ProgressSaverTest {
         assertNull(saver.markFailure.value)
     }
 
+    @Test fun `knows which page was sent without an answer, but not one that's only waiting`() = runTest {
+        val saver = saver()
+        ready = CompletableDeferred()
+        saver.save("a", 2)
+        assertNull(saver.unconfirmed("a"))
+        letItSend()
+        saver.save("a", 3)
+        assertEquals(2, saver.unconfirmed("a"))
+        assertNull(saver.unconfirmed("b"))
+        failure = IOException("timeout")
+        ready.complete(Unit)
+        letItSend()
+        assertEquals("It may have arrived", 3, saver.unconfirmed("a"))
+        failure = null
+        saver.save("a", 4)
+        letItSend()
+        assertNull(saver.unconfirmed("a"))
+    }
+
     @Test fun `waits no longer than the limit for a server that doesn't answer`() = runTest {
         val saver = saver()
         ready = CompletableDeferred()
@@ -181,6 +216,36 @@ class ProgressSaverTest {
         saver.save("a", 2)
         letItSend()
         assertEquals(listOf("key-one one.example.com a 5", "key-two two.example.com a 2"), arrived)
+    }
+
+    // Komga's answer is read on a real thread. The test's clock doesn't wait for that, but `savedPages` does.
+
+    @Test fun `saves a page of a book that was left open only if no other device got further`() = runTest {
+        val saver = saver()
+        pageInKomga = 9
+        saver.save("a", 6, leftAt(5))
+        saver.save("b", 2)
+        assertEquals("b" to 2, saver.savedPages.first())
+        assertEquals(listOf("key-one one.example.com a asked", "key-one one.example.com b 2"), arrived)
+
+        arrived.clear()
+        saver.save("a", 6, leftAt(9)) // The user looked back.
+        server = KomgaServer("https://two.example.com", "key-two")
+        assertEquals("a" to 6, saver.savedPages.first())
+        assertEquals(listOf("key-one one.example.com a asked", "key-one one.example.com a 6"), arrived)
+    }
+
+    @Test fun `saves a page although another device got further, if the user stays there meanwhile`() = runTest {
+        val saver = saver()
+        pageInKomga = 9
+        ready = CompletableDeferred()
+        saver.save("a", 6, leftAt(5))
+        letItSend()
+        assertEquals(listOf("asked"), pagesOfA)
+        saver.save("a", 6)
+        saver.save("b", 2)
+        ready.complete(Unit)
+        assertEquals("a" to 6, saver.savedPages.first())
     }
 
     @Test fun `sends the last page of every book, and says when it's done with one`() = runTest {

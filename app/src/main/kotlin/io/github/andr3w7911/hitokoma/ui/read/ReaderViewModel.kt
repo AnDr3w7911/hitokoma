@@ -5,13 +5,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.serialization.saved
 import androidx.lifecycle.viewModelScope
+import io.github.andr3w7911.hitokoma.LeftAt
 import io.github.andr3w7911.hitokoma.ProgressSaver
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
+import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.reader.ReaderPage
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.Loader
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** A book's pages, and the index of the one to open it at. */
@@ -21,7 +25,7 @@ data class OpenBook(val pages: List<ReaderPage>, val start: Int)
 class ReaderViewModel(
     private val bookId: String,
     private val incognito: Boolean,
-    api: KomgaApi,
+    private val api: KomgaApi,
     private val progress: ProgressSaver,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
@@ -34,26 +38,30 @@ class ReaderViewModel(
         progress.awaitSent(bookId, limit = ProgressSaver.OPENING_LIMIT)
         val saved = api.book(bookId).readProgress
         val pages = api.pages(bookId).map { ReaderPage(it.number, api.pageUrl(bookId, it)) }
-        // A book that was read starts over. The saved page can be past the end if the file was replaced.
-        val start = if (saved == null || saved.completed) 0 else pages.indexOfLast { it.number <= saved.page }
+        // A book that was read starts over.
+        val start = if (saved == null || saved.completed) 0 else pages.indexAt(saved.page)
         this.saved = saved
-        OpenBook(pages, start.coerceAtLeast(0))
+        OpenBook(pages, start)
     }
     val state = loader.state
 
     init {
         viewModelScope.launch {
             progress.savedPages.collect { (id, page) ->
-                if (id == bookId && page == unsaved) unsaved = null
-                val pages = (state.value as? Load.Ready)?.value?.pages
-                if (id == bookId && pages != null) saved = KomgaBook.ReadProgress(page, page == pages.lastOrNull()?.number)
+                if (id != bookId) return@collect
+                // One that's held back can have the same number, and an older one may still follow this.
+                if (page == unsaved && page == lastSent) unsaved = null
+                val pages = (state.value as? Load.Ready)?.value?.pages ?: return@collect
+                saved = KomgaBook.ReadProgress(page, page == pages.lastOrNull()?.number)
+                // Those sent before it can't arrive any more.
+                leftAt = leftAt?.let { LeftAt(saved, it.sent.drop(it.sent.lastIndexOf(page) + 1)) }
             }
         }
     }
 
     private var shown: Int? = null
 
-    /** The last page given to [progress], until Komga has it or the user leaves. */
+    /** The last page the user turned to, until Komga has it. */
     private var unsaved: Int? = null
 
     /** True once the user marked the book as read or unread. A page would undo that, so none is saved while it closes. */
@@ -69,10 +77,90 @@ class ReaderViewModel(
             savedState["finished"] = value
         }
 
+    /**
+     * Set when the user leaves the book open. Another device may get further from then on, so pages are held back until
+     * Komga was asked about that and the user has answered. Then it's null again.
+     *
+     * Android often closes the app while the user reads on another device, so this has to outlive the view model.
+     */
+    private var leftAt by savedState.saved<LeftAt?> { null }
+
+    /** The last page given to [progress]. */
+    private var lastSent: Int? = null
+
+    /** The index of the page another device got to while the book was left open, until the user answers or leaves. */
+    var newer by mutableStateOf<Int?>(null)
+        private set
+
+    private var asking: Job? = null
+
+    /** True once the user left before the first page was shown. What was loaded may be old by the time they see it. */
+    private var leftEarly = false
+
     fun retry() = loader.load()
 
     /**
+     * Asks Komga whether another device got further while the book was left open. It has to be called each time the reader
+     * comes to the front, and does nothing when the book was only just opened.
+     */
+    fun onReturn() {
+        if (leftEarly && leftAt == null) leftAt = LeftAt(saved)
+        leftEarly = false
+        if (leftAt != null && !incognito && !marked) askForNewer()
+    }
+
+    private fun askForNewer() {
+        if (asking?.isActive == true) return
+        asking = viewModelScope.launch {
+            // Komga may not have the page yet that was saved when the user left.
+            progress.awaitSent(bookId, limit = ProgressSaver.OPENING_LIMIT)
+            val now = try {
+                api.book(bookId).readProgress
+            } catch (_: KomgaException) {
+                return@launch // The next page the user turns to is a new chance.
+            }
+            val before = leftAt ?: return@launch // The user has answered meanwhile.
+            saved = now
+            val pages = (state.value as? Load.Ready)?.value?.pages ?: return@launch
+            val there = pages.indexAt(now?.page ?: 0)
+            // The user may have got to the end meanwhile and looked back.
+            val here = pages.indexAt(maxOf(shown ?: before.had?.page ?: 0, unsaved ?: 0))
+            // Komga can also have a later page than the one on screen because the user looked back, or started over.
+            val fromHere = now == null || before.explains(now) || finished && now.completed
+            if (!fromHere && there > here) newer = there else saveAgain()
+        }
+    }
+
+    /** The user stays on the page they're at. The next one they turn to replaces the [newer] one. */
+    fun onStay() {
+        finished = false
+        saveAgain()
+    }
+
+    /** Has to be called once the [newer] page, at [index], is on screen. That's like opening the book there. */
+    fun onWentToNewer(index: Int) {
+        if (index != newer) return // By now another one is offered.
+        shown = (state.value as? Load.Ready)?.value?.pages?.get(index)?.number
+        unsaved = null
+        onStay()
+        finished = saved?.completed == true
+    }
+
+    /** Saves pages from now on, and the one the user got to meanwhile. */
+    private fun saveAgain() {
+        newer = null
+        leftAt = null
+        unsaved?.let { save(it) }
+    }
+
+    private fun save(page: Int) {
+        lastSent = page
+        progress.save(bookId, page, leftAt)
+    }
+
+    /**
      * Saves the page, unless the book was only opened there. That isn't reading yet, except when it has no other page.
+     * After the book was left open, Komga is asked first whether another device got further.
      *
      * The first call has to be for the page the user starts at. It isn't saved, so without that call the first page they
      * turn to would be lost.
@@ -86,8 +174,8 @@ class ReaderViewModel(
         val turned = page != before && (before != null || book.pages.size == 1)
         val atEnd = index == book.pages.lastIndex
         if (turned && (atEnd || !finished)) {
-            progress.save(bookId, page)
             unsaved = page
+            if (leftAt == null) save(page) else askForNewer()
             if (saved == null) saved = KomgaBook.ReadProgress(page, completed = false)
         }
         if (turned && atEnd) finished = true
@@ -95,26 +183,44 @@ class ReaderViewModel(
 
     /**
      * Saves the page the user leaves at, which is null while they still hold it. If Komga doesn't have the last page yet,
-     * one try starts after this, because no other may follow. Only one: later, another device may have got further.
+     * it's sent once more, because no other may follow. From now on another device may get further, also before that
+     * page is sent, so [progress] asks Komga first.
      *
      * It has to be called before the list is shown again. The list only waits for pages that are already on their way, and
      * would show an older one.
      */
     fun onLeave(index: Int?) {
         index?.let { onPageShown(it) }
-        val page = unsaved ?: return
-        unsaved = null
-        if (!marked) progress.save(bookId, page)
+        // Another device may get further after that answer.
+        asking?.cancel()
+        newer = null
+        val page = unsaved.takeUnless { marked }
+        val before = leftAt ?: LeftAt(saved)
+        leftAt = before.copy(sent = before.sent + listOfNotNull(progress.unconfirmed(bookId), page))
+        page?.let { save(it) }
+    }
+
+    /** Has to be called whenever the reader stops, also before the book is on screen. */
+    fun onStop() {
+        if (shown == null) leftEarly = true
     }
 
     /** The book has to be closed after this, like after [markUnread]. */
     fun markRead() {
-        marked = true
+        stopSaving()
         progress.markRead(bookId)
     }
 
     fun markUnread() {
-        marked = true
+        stopSaving()
         progress.markUnread(bookId)
     }
+
+    private fun stopSaving() {
+        marked = true
+        asking?.cancel()
+    }
 }
+
+/** The index of a page Komga has saved, which can be past the end if the file was replaced. */
+private fun List<ReaderPage>.indexAt(page: Int) = indexOfLast { it.number <= page }.coerceAtLeast(0)

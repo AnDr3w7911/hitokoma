@@ -40,8 +40,9 @@ data class KomgaBook(
     @Serializable
     data class Metadata(val title: String)
 
+    /** [lastModified] is when that was saved. It's null for a page the app saved, because Komga doesn't tell it then. */
     @Serializable
-    data class ReadProgress(val page: Int, val completed: Boolean)
+    data class ReadProgress(val page: Int, val completed: Boolean, val lastModified: String? = null)
 
     /**
      * False while Komga is still analyzing the file, when that failed, and for ebooks that aren't made of images. For

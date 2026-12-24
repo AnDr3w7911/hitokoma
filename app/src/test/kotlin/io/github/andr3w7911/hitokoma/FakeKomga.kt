@@ -21,9 +21,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.time.Instant
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * A Komga server with one library, and one that's unavailable. Its first series has a book with three pages, one that Komga couldn't read and a novel.
@@ -120,7 +122,10 @@ class FakeKomga(apiKey: String) {
         progress.computeIfPresent(bookId) { _, saved -> saved.copy(page = if (saved.completed) pages else 1) }
     }
 
-    data class Progress(val page: Int, val completed: Boolean = false)
+    data class Progress(val page: Int, val completed: Boolean = false) {
+        /** Every save changes it, also of the same page. */
+        val lastModified: Instant = Instant.ofEpochSecond(saves.incrementAndGet())
+    }
 
     /** How far the user has read each book, by its ID. Tests can change it, as another device would. */
     val progress = ConcurrentHashMap(mapOf("volume2" to Progress(42), "volume3" to Progress(190, completed = true)))
@@ -131,6 +136,9 @@ class FakeKomga(apiKey: String) {
     /** False if changing how far a book was read fails, although everything else works. */
     @Volatile
     var savesProgress = true
+
+    /** The book of every change to [progress] that arrived, whether it was made or not. */
+    val toldToSave = CopyOnWriteArrayList<String>()
 
     /** Komga changes how far a book was read only once this completes. */
     @Volatile
@@ -231,7 +239,10 @@ class FakeKomga(apiKey: String) {
         val json = headersOf(HttpHeaders.ContentType, "application/json")
         val (id, what) = request.url.encodedPath.removePrefix("$BOOKS/").split('/') + ""
         val book = books.find { it.id == id } ?: return respondError(HttpStatusCode.NotFound)
-        if (what == "read-progress") readyToSave.await()
+        if (what == "read-progress") {
+            toldToSave += id
+            readyToSave.await()
+        }
         return when (what) {
             "" -> {
                 val answer = book.toJson()
@@ -262,7 +273,9 @@ class FakeKomga(apiKey: String) {
 
     private fun Book.toJson(): String {
         val media = """{"status":"$status","pagesCount":$pages,"mediaProfile":"$profile","epubDivinaCompatible":false}"""
-        val saved = progress[id]?.let { """{"page":${it.page},"completed":${it.completed}}""" }
+        val saved = progress[id]?.let {
+            """{"page":${it.page},"completed":${it.completed},"lastModified":"${it.lastModified}"}"""
+        }
         return """{"id":"$id","seriesId":"$seriesId","media":$media,"metadata":{"title":"$title"},"readProgress":$saved}"""
     }
 
@@ -293,6 +306,7 @@ class FakeKomga(apiKey: String) {
         private const val KEYS = "/api/v2/users/me/api-keys"
         private const val BOOKS = "/api/v1/books"
         private val BASIC_LOGIN = "Basic " + Base64.getEncoder().encodeToString("$EMAIL:$PASSWORD".encodeToByteArray())
+        private val saves = AtomicLong()
         const val LAST_MODIFIED = "Mon, 21 Dec 2026 08:00:00 GMT"
     }
 }

@@ -8,9 +8,10 @@ time dragging. Hitokoma will find the panels and speech balloons on each page, t
 Detection will run on the phone, so no page is sent to a cloud service.
 
 **Status: early.** The app signs in to a Komga server, browses its libraries, series and books, and pages through a
-book. While there's a connection, it saves the page you're on in Komga, and it opens the book there next time. Press and
-hold a book to mark it as read or unread, or use the menu while it's open. You can also read a book incognito, which
-doesn't save your progress. There's no zoom, webtoon mode or panel view yet.
+book. While there's a connection, it saves the page you're on in Komga, and it opens the book there next time. If you left
+a book open and got further on another device, it offers to go to that page. Press and hold a book to mark it as read or
+unread, or use the menu while it's open. You can also read a book incognito, which doesn't save your progress. There's no
+zoom, webtoon mode or panel view yet.
 
 ## What it will do
 
