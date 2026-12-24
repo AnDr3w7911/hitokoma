@@ -1082,8 +1082,11 @@ class AppTest {
     /** What's left of this if Android closes the app now. */
     private fun SavedStateHandle.restored() = SavedStateHandle.createHandle(savedStateProvider().saveState(), null)
 
-    /** For a book that was left open at [page] while another device got to 100. */
-    private fun modelLeftAt(page: Int): ReaderViewModel {
+    /**
+     * For a book that was left open at [page] while another device got to 100. After coming back, the user turns to the
+     * pages at [indexes] before Komga answers.
+     */
+    private fun modelLeftAt(page: Int, vararg indexes: Int): ReaderViewModel {
         val model = readerModel("volume2")
         model.onPageShown(41)
         model.onPageShown(page - 1)
@@ -1091,7 +1094,10 @@ class AppTest {
         model.onLeave(page - 1)
         komga.progress["volume2"] = FakeKomga.Progress(100)
         komga.sentProgress.clear()
+        komga.readyToTell = CompletableDeferred()
         model.onReturn()
+        for (index in indexes) model.onPageShown(index)
+        komga.readyToTell.complete(Unit)
         return model
     }
 
@@ -1099,8 +1105,7 @@ class AppTest {
     fun `saves the pages after the newer one, but not one from before, although the book was finished here`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            val model = modelLeftAt(180)
-            model.onPageShown(10) // Looking back.
+            val model = modelLeftAt(180, 10) // Looking back.
             waitUntil { model.newer == 99 }
             model.onPageShown(179)
             model.onWentToNewer(99)
@@ -1115,8 +1120,7 @@ class AppTest {
     fun `saves the pages after the one the user stays at, although the book was finished here`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            val model = modelLeftAt(180)
-            model.onPageShown(10) // Looking back.
+            val model = modelLeftAt(180, 10) // Looking back.
             waitUntil { model.newer == 99 }
             model.onStay()
             model.onPageShown(11)
@@ -1139,9 +1143,11 @@ class AppTest {
             komga.readyToSave.complete(Unit)
             waitUntil { komga.progress["volume2"] == FakeKomga.Progress(43) }
             val model = readerModel("volume2", restored)
+            komga.readyToTell = CompletableDeferred()
             model.onReturn()
             model.onPageShown(42)
             model.onPageShown(41) // Back again before Komga answers.
+            komga.readyToTell.complete(Unit)
             waitUntil { komga.progress["volume2"] == FakeKomga.Progress(42) }
             assertNull(model.newer)
         }
@@ -1163,8 +1169,8 @@ class AppTest {
             waitUntil { komga.progress["volume3"] == FakeKomga.Progress(4) }
             komga.progress["volume3"] = FakeKomga.Progress(190, completed = true)
             val model = readerModel("volume3", restored)
-            model.onReturn()
             model.onPageShown(3)
+            model.onReturn()
             waitUntil { model.newer == 189 }
             model.onWentToNewer(189)
             model.onPageShown(189)
@@ -1228,9 +1234,7 @@ class AppTest {
     fun `saves the last page the user got to while Komga was asked, instead of offering one before it`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            val model = modelLeftAt(43)
-            model.onPageShown(179)
-            model.onPageShown(50) // Looking back.
+            val model = modelLeftAt(43, 179, 50) // Looking back.
             waitUntil { komga.progress["volume2"] == FakeKomga.Progress(180, completed = true) }
             assertNull(model.newer)
         }
@@ -1240,8 +1244,7 @@ class AppTest {
     fun `saves the page the user stays at, also if they left without answering first`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            val model = modelLeftAt(43)
-            model.onPageShown(43)
+            val model = modelLeftAt(43, 43)
             waitUntil { model.newer == 99 }
             model.onLeave(43)
             assertEquals(emptyList<Any>(), sentProgress("volume2"))
