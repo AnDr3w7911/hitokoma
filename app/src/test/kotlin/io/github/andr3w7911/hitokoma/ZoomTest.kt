@@ -75,6 +75,9 @@ class ZoomTest : WholeAppTest() {
     private fun TouchInjectionScope.pinchOut(around: Offset = center) =
         pinch(around - Offset(20f, 0f), around - Offset(80f, 0f), around + Offset(20f, 0f), around + Offset(80f, 0f))
 
+    private fun TouchInjectionScope.pinchIn() =
+        pinch(center - Offset(150f, 0f), center - Offset(10f, 0f), center + Offset(150f, 0f), center + Offset(10f, 0f))
+
     /** Which part of page 1 is in the middle of the screen, from 0 to 1. */
     private fun middleOfScreen(): Offset {
         val screen = compose.onRoot().fetchSemanticsNode().size.center.toOffset()
@@ -123,7 +126,7 @@ class ZoomTest : WholeAppTest() {
             openIssue1()
             touch(1) { pinchOut() }
             assertTrue("${boundsOf(1)}", boundsOf(1).width > 720f)
-            touch(1) { pinch(center - Offset(150f, 0f), center - Offset(10f, 0f), center + Offset(150f, 0f), center + Offset(10f, 0f)) }
+            touch(1) { pinchIn() }
             assertEquals(360f, boundsOf(1).width, 1f)
             compose.onNodeWithText("Issue 1").assertExists("The title bar was hidden")
             compose.onNodeWithText("1 of 3").assertExists()
@@ -202,10 +205,10 @@ class ZoomTest : WholeAppTest() {
 
     @Test
     fun `a tap that's quickly followed by a swipe is still a tap`() {
-        fun TouchInjectionScope.tapAndDrag(by: Offset) {
+        fun TouchInjectionScope.tapAndDrag(by: Offset, from: Offset = center) {
             click()
             advanceEventTime(120)
-            down(center)
+            down(from)
             repeat(5) { moveBy(by / 5f) }
             up()
         }
@@ -221,10 +224,54 @@ class ZoomTest : WholeAppTest() {
             assertEquals(900f, boundsOf(1).width, 1f)
             assertTrue("${boundsOf(1)}", boundsOf(1).left > before.left + 50f)
             touch(1) { doubleClick() }
-            touch(1) { tapAndDrag(Offset(-250f, 0f)) }
+            touch(1) { tapAndDrag(Offset(-250f, 0f), from = centerRight - Offset(10f, 0f)) }
             waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
             page(2).assertIsDisplayed()
             assertEquals(listOf("one" to 2), sentProgress("one"))
+        }
+    }
+
+    @Test
+    fun `a pinch right after a tap still zooms in`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            touch(1) {
+                click()
+                advanceEventTime(120)
+                pinchOut()
+            }
+            waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
+            assertTrue("${boundsOf(1)}", boundsOf(1).width > 720f)
+        }
+    }
+
+    @Test
+    fun `a page can be turned right after it was zoomed out`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            touch(1) { doubleClick() }
+            compose.mainClock.autoAdvance = false
+            page(1).performTouchInput { doubleClick() }
+            compose.mainClock.advanceTimeBy(300)
+            page(1).performTouchInput { swipeLeft() }
+            compose.mainClock.autoAdvance = true
+            waitFor("2 of 3")
+        }
+    }
+
+    @Test
+    fun `a page that was pinched too small gets its size back, also when tapped right away`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            compose.mainClock.autoAdvance = false
+            page(1).performTouchInput { pinchIn() }
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue("${boundsOf(1)}", boundsOf(1).width < 359f)
+            page(1).performTouchInput { click() }
+            compose.mainClock.autoAdvance = true
+            waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
+            assertEquals(360f, boundsOf(1).width, 1f)
         }
     }
 
@@ -294,6 +341,66 @@ class ZoomTest : WholeAppTest() {
             waitUntil { boundsOf(1).width > 360f }
             assertEquals(1800f, boundsOf(1).width, 1f)
             assertSamePart(before, middleOfScreen())
+        }
+    }
+
+    @Test
+    fun `turning the phone and turning it back shows the same part of a page, also if all of its width fit in between`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            touch(1) { doubleClick(Offset(5f, 250f)) }
+            val before = middleOfScreen()
+            for (turned in listOf("w740dp-h360dp-land", "w360dp-h740dp-port")) {
+                RuntimeEnvironment.setQualifiers(turned)
+                scenario.recreate()
+                waitFor(hasContentDescription("Page 1"))
+            }
+            assertEquals(900f, boundsOf(1).width, 1f)
+            assertSamePart(before, middleOfScreen())
+        }
+    }
+
+    @Test
+    fun `a page that can't load is also whole again after the user went to another one`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            touch(1) { doubleClick() }
+            images.memoryCache!!.clear()
+            images.diskCache!!.clear()
+            komga.imageFailure = IOException()
+            scenario.recreate()
+            waitFor("Couldn’t load page 1")
+            compose.onRoot().performTouchInput { swipeLeft() }
+            waitFor("2 of 3")
+            compose.onRoot().performTouchInput { swipeRight() }
+            waitFor("1 of 3")
+            komga.imageFailure = null
+            compose.onAllNodesWithText("Try again").onFirst().performClick()
+            waitFor(hasContentDescription("Page 1"))
+            waitABit()
+            assertEquals(360f, boundsOf(1).width, 1f)
+        }
+    }
+
+    @Test
+    fun `a page is also whole again if it was pinched right after the phone was turned`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            touch(1) { doubleClick() }
+            compose.mainClock.autoAdvance = false
+            scenario.recreate()
+            var waited = 0
+            while (compose.onAllNodes(hasContentDescription("Page 1")).fetchSemanticsNodes().isEmpty()) {
+                assertTrue("The page didn't appear", waited++ < 500)
+                Thread.sleep(10)
+                compose.mainClock.advanceTimeByFrame()
+            }
+            page(1).performTouchInput { pinchOut() }
+            compose.mainClock.autoAdvance = true
+            while (compose.onAllNodesWithText("1 of 3").fetchSemanticsNodes().isNotEmpty()) touch(1) { swipeLeft() }
+            touch(2) { swipeRight() }
+            waitFor("1 of 3")
+            assertEquals(360f, boundsOf(1).width, 1f)
         }
     }
 
