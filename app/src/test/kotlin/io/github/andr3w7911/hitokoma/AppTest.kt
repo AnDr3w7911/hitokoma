@@ -1067,10 +1067,19 @@ class AppTest {
         }
     }
 
-    /** The reader's view model without its screen, for a book that was left open at [page] while another device got to 100. */
-    private fun modelLeftAt(page: Int): ReaderViewModel {
-        val model = GlobalContext.get().run { ReaderViewModel("volume2", incognito = false, get(), get(), SavedStateHandle()) }
+    /** The reader's view model without its screen. */
+    private fun readerModel(bookId: String, savedState: SavedStateHandle = SavedStateHandle()): ReaderViewModel {
+        val model = GlobalContext.get().run { ReaderViewModel(bookId, incognito = false, get(), get(), savedState) }
         waitUntil { model.state.value is Load.Ready }
+        return model
+    }
+
+    /** What's left of this if Android closes the app now. */
+    private fun SavedStateHandle.restored() = SavedStateHandle.createHandle(savedStateProvider().saveState(), null)
+
+    /** For a book that was left open at [page] while another device got to 100. */
+    private fun modelLeftAt(page: Int): ReaderViewModel {
+        val model = readerModel("volume2")
         model.onPageShown(41)
         model.onPageShown(page - 1)
         waitUntil { model.saved?.page == page }
@@ -1094,6 +1103,141 @@ class AppTest {
             assertEquals(emptyList<Any>(), sentProgress("volume2"))
             model.onPageShown(100)
             assertEquals(listOf("volume2" to 101), sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `saves the pages after the one the user stays at, although the book was finished here`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val model = modelLeftAt(180)
+            model.onPageShown(10) // Looking back.
+            waitUntil { model.newer == 99 }
+            model.onStay()
+            model.onPageShown(11)
+            assertEquals(listOf("volume2" to 12), sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `knows the page it sent when the user left, also if it only arrived after Android closed the app`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val state = SavedStateHandle()
+            komga.readyToSave = CompletableDeferred()
+            readerModel("volume2", state).run {
+                onPageShown(41)
+                onPageShown(42)
+                onLeave(42)
+            }
+            val restored = state.restored()
+            komga.readyToSave.complete(Unit)
+            waitUntil { komga.progress["volume2"] == FakeKomga.Progress(43) }
+            val model = readerModel("volume2", restored)
+            model.onReturn()
+            model.onPageShown(42)
+            model.onPageShown(41) // Back again before Komga answers.
+            waitUntil { komga.progress["volume2"] == FakeKomga.Progress(42) }
+            assertNull(model.newer)
+        }
+    }
+
+    @Test
+    fun `offers the last page when another device finished a book that was started over here`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val state = SavedStateHandle()
+            komga.readyToSave = CompletableDeferred()
+            readerModel("volume3", state).run {
+                onPageShown(0)
+                onPageShown(3)
+                onLeave(3)
+            }
+            val restored = state.restored()
+            komga.readyToSave.complete(Unit)
+            waitUntil { komga.progress["volume3"] == FakeKomga.Progress(4) }
+            komga.progress["volume3"] = FakeKomga.Progress(190, completed = true)
+            val model = readerModel("volume3", restored)
+            model.onReturn()
+            model.onPageShown(3)
+            waitUntil { model.newer == 189 }
+            model.onWentToNewer(189)
+            model.onPageShown(189)
+            model.onPageShown(188)
+            assertEquals("Looking back leaves it read", listOf("volume3" to 4), sentProgress("volume3"))
+        }
+    }
+
+    @Test
+    fun `offers nothing when both devices finished the book`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val model = readerModel("volume2")
+            model.onPageShown(41)
+            model.onPageShown(179)
+            model.onPageShown(10) // Looking back.
+            waitUntil { model.saved?.completed == true }
+            model.onLeave(10)
+            // Coming back twice, because only Komga's answer tells when it was saved.
+            repeat(2) {
+                komga.progress["volume2"] = FakeKomga.Progress(180, completed = true)
+                val asked = komga.toldAbout.size
+                model.onReturn()
+                waitUntil { komga.toldAbout.size > asked }
+                repeat(20) {
+                    Thread.sleep(10)
+                    compose.waitForIdle()
+                }
+                assertNull(model.newer)
+                model.onLeave(10)
+            }
+        }
+    }
+
+    @Test
+    fun `offers the last page when another device read a finished book again while the user didn't answer`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val model = readerModel("volume3")
+            model.onPageShown(0)
+            model.onLeave(0)
+            komga.progress["volume3"] = FakeKomga.Progress(10)
+            model.onReturn()
+            waitUntil { model.newer == 9 }
+            model.onLeave(0)
+            komga.progress["volume3"] = FakeKomga.Progress(190, completed = true)
+            model.onReturn()
+            waitUntil { model.newer == 189 }
+        }
+    }
+
+    @Test
+    fun `also offers the newer page when the user left before the loaded book was on screen`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val model = readerModel("volume2")
+            model.onStop()
+            komga.progress["volume2"] = FakeKomga.Progress(100)
+            model.onReturn()
+            model.onPageShown(41)
+            waitUntil { model.newer == 99 }
+        }
+    }
+
+    @Test
+    fun `asks nothing when Android restores a book that wasn't left open`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            val state = SavedStateHandle()
+            readerModel("volume2", state).onReturn()
+            val model = readerModel("volume2", state.restored())
+            val before = komga.toldAbout.size
+            model.onReturn()
+            repeat(20) {
+                Thread.sleep(10)
+                compose.waitForIdle()
+            }
+            assertEquals(before, komga.toldAbout.size)
         }
     }
 

@@ -1,6 +1,7 @@
 package io.github.andr3w7911.hitokoma
 
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
+import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -28,7 +30,7 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
 
     private sealed interface Change {
         /** Not a data class: asking for the same page again is another try, in case the one that's under way fails. */
-        class Page(val number: Int, val leftAt: Int?) : Change
+        class Page(val number: Int, val leftAt: LeftAt?) : Change
         data object Read : Change
         data object Unread : Change
     }
@@ -86,18 +88,17 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
     /** Whether another device got further than [page] since the user left the book open. */
     private suspend fun isOvertaken(book: Book, page: Change.Page): Boolean {
         val leftAt = page.leftAt ?: return false
-        val now = api.book(book.id, book.server).readProgress?.page ?: return false
-        return now != leftAt && now > page.number
+        val now = api.book(book.id, book.server).readProgress ?: return false
+        return !leftAt.explains(now) && now.page > page.number
     }
 
     /**
      * Returns right away. The page is for the server that's in use now, and never goes to one the user signs in to later.
      * It's lost if the user signs out before it's sent, because Komga then forgets the app's key.
      *
-     * [leftAt] is for a book that was left open, and is the page Komga had then. If another device has got further since,
-     * the page isn't saved.
+     * [leftAt] is for a book that was left open. If another device has got further since, the page isn't saved.
      */
-    fun save(bookId: String, page: Int, leftAt: Int? = null) = change(bookId, Change.Page(page, leftAt))
+    fun save(bookId: String, page: Int, leftAt: LeftAt? = null) = change(bookId, Change.Page(page, leftAt))
 
     /** This is like [save], but [markFailure] tells if it didn't work. */
     fun markRead(bookId: String) = change(bookId, Change.Read)
@@ -128,5 +129,18 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
 
         /** How long opening a book or a list waits for a change that's being sent. Usually it's sent much sooner. */
         val OPENING_LIMIT = 5.seconds
+    }
+}
+
+/**
+ * What Komga [had] when the user left a book open, which is null if it wasn't started. The app may also have [sent] a
+ * page just then. Whether that arrived isn't known if Android closed the app meanwhile.
+ */
+@Serializable
+data class LeftAt(val had: KomgaBook.ReadProgress?, val sent: Int? = null) {
+    /** False if Komga has [now] because of another device. A page doesn't tell, because a book can be read again. */
+    fun explains(now: KomgaBook.ReadProgress): Boolean {
+        val savedSince = had?.lastModified != null && had.lastModified != now.lastModified
+        return now.page == sent || now.page == had?.page && !savedSince
     }
 }

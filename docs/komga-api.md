@@ -61,7 +61,8 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   even if there was none.
 - **The last request wins.** Komga doesn't compare it with what it has, so an older page that arrives late replaces a
   newer one. Send one at a time. If a book was left open for a while, ask how far Komga has before sending the next page,
-  because another device may have got further.
+  because another device may have got further. The page alone doesn't tell, because a book can be read again.
+  `lastModified` in `readProgress` does: every save changes it, also of the same page. It only counts whole seconds.
 - **Komga can refuse an older page, but the app doesn't use that yet.** `PUT /api/v1/books/{id}/progression` also takes
   the time of reading, and gives 409 unless that's later than the time Komga has. Three traps: sending the same request
   again also gives 409, a page from a phone whose clock is ahead blocks the others until that time has passed, and after

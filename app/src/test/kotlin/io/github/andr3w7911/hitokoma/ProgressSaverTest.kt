@@ -1,6 +1,7 @@
 package io.github.andr3w7911.hitokoma
 
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
+import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
@@ -67,6 +68,8 @@ class ProgressSaverTest {
     }
 
     private fun TestScope.letItSend() = advanceTimeBy(10.seconds)
+
+    private fun leftAt(page: Int) = LeftAt(KomgaBook.ReadProgress(page, completed = false))
 
     private val pagesOfA get() = arrived.map { it.substringAfter("a ") }
 
@@ -201,13 +204,13 @@ class ProgressSaverTest {
     @Test fun `saves a page of a book that was left open only if no other device got further`() = runTest {
         val saver = saver()
         pageInKomga = 9
-        saver.save("a", 6, leftAt = 5)
+        saver.save("a", 6, leftAt(5))
         saver.save("b", 2)
         assertEquals("b" to 2, saver.savedPages.first())
         assertEquals(listOf("key-one one.example.com a asked", "key-one one.example.com b 2"), arrived)
 
         arrived.clear()
-        saver.save("a", 6, leftAt = 9) // The user looked back.
+        saver.save("a", 6, leftAt(9)) // The user looked back.
         server = KomgaServer("https://two.example.com", "key-two")
         assertEquals("a" to 6, saver.savedPages.first())
         assertEquals(listOf("key-one one.example.com a asked", "key-one one.example.com a 6"), arrived)
@@ -217,7 +220,7 @@ class ProgressSaverTest {
         val saver = saver()
         pageInKomga = 9
         ready = CompletableDeferred()
-        saver.save("a", 6, leftAt = 5)
+        saver.save("a", 6, leftAt(5))
         letItSend()
         assertEquals(listOf("asked"), pagesOfA)
         saver.save("a", 6)
