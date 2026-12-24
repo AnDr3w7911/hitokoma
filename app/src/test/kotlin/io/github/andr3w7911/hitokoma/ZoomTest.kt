@@ -32,6 +32,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.center
 import androidx.compose.ui.unit.toOffset
 import androidx.test.core.app.ActivityScenario
@@ -232,6 +233,40 @@ class ZoomTest : WholeAppTest() {
     }
 
     @Test
+    fun `quick swipes up aren't taps, also where the page can't move any further`() {
+        fun TouchInjectionScope.swipeUpQuickly() = repeat(3) {
+            swipeUp(durationMillis = 100)
+            advanceEventTime(150)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            touch(1) { swipeUpQuickly() }
+            compose.mainClock.advanceTimeBy(1_000)
+            assertEquals(360f, boundsOf(1).width, 1f)
+            compose.onNode(hasTitle).assertExists()
+            touch(1) { doubleClick() }
+            touch(1) { swipeUpQuickly() }
+            compose.mainClock.advanceTimeBy(1_000)
+            assertEquals(900f, boundsOf(1).width, 1f)
+            compose.onNode(hasTitle).assertExists()
+        }
+    }
+
+    @Test
+    fun `a finger that leaves the screen for a moment only taps once`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            touch(1) {
+                click()
+                advanceEventTime(10)
+                click()
+            }
+            waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
+            assertEquals(360f, boundsOf(1).width, 1f)
+        }
+    }
+
+    @Test
     fun `a pinch right after a tap still zooms in`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
@@ -350,14 +385,23 @@ class ZoomTest : WholeAppTest() {
             openIssue1()
             touch(1) { doubleClick(Offset(5f, 250f)) }
             val before = middleOfScreen()
-            for (turned in listOf("w740dp-h360dp-land", "w360dp-h740dp-port")) {
-                RuntimeEnvironment.setQualifiers(turned)
-                scenario.recreate()
-                waitFor(hasContentDescription("Page 1"))
-            }
+            scenario.turnTo("w740dp-h360dp-land")
+            scenario.turnTo("w360dp-h740dp-port")
             assertEquals(900f, boundsOf(1).width, 1f)
             assertSamePart(before, middleOfScreen())
+
+            // Zooming out and in again somewhere else starts over.
+            scenario.turnTo("w740dp-h360dp-land")
+            repeat(2) { touch(1) { doubleClick() } }
+            scenario.turnTo("w360dp-h740dp-port")
+            assertSamePart(Offset(0.5f, 0.5f), middleOfScreen())
         }
+    }
+
+    private fun ActivityScenario<MainActivity>.turnTo(screen: String) {
+        RuntimeEnvironment.setQualifiers(screen)
+        recreate()
+        waitFor(hasContentDescription("Page 1"))
     }
 
     @Test

@@ -34,7 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -149,10 +151,10 @@ private fun rememberZoom(isOffScreen: () -> Boolean): ZoomableState {
         snapshotFlow {
             val screen = zoom.coordinateSystem.viewportSize
             val page = page()
-            val (_, x, y) = lastSeen ?: listOf(1f, 0.5f, 0.5f)
+            val (_, x, y) = lastSeen.takeIf { zoom.isZoomedIn } ?: listOf(1f, 0.5f, 0.5f)
             listOf(
                 zoom.size,
-                // If all of it fits, it says nothing about where the user was before turning the phone.
+                // Where all of it fits, it's always in the middle, so this keeps where it was before turning the phone.
                 if (page.width > screen.width) (screen.width / 2 - page.left) / page.width else x,
                 if (page.height > screen.height) (screen.height / 2 - page.top) / page.height else y,
             )
@@ -267,11 +269,22 @@ private fun SharpPage(request: ImageRequest) {
 
 /** Telephoto has this too, but it loses a tap if a swipe quickly follows. This looks at each touch before Telephoto does. */
 private suspend fun PointerInputScope.detectTaps(onTap: () -> Unit, onDoubleTap: (Offset) -> Unit) = awaitEachGesture {
-    awaitFirstDown(pass = PointerEventPass.Initial)
-    if (waitForUpOrCancellation(PointerEventPass.Initial) == null) return@awaitEachGesture
-    val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown(pass = PointerEventPass.Initial) }
-    if (second != null && waitForUpOrCancellation(PointerEventPass.Initial) != null) onDoubleTap(second.position) else onTap()
+    val firstUp = waitForTap(awaitFirstDown(pass = PointerEventPass.Initial)) ?: return@awaitEachGesture
+    val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) {
+        var down: PointerInputChange
+        do {
+            down = awaitFirstDown(pass = PointerEventPass.Initial)
+            // A finger can also leave the screen for a moment without the user meaning to.
+        } while (down.uptimeMillis - firstUp.uptimeMillis < viewConfiguration.doubleTapMinTimeMillis)
+        down
+    }
+    if (second != null && waitForTap(second) != null) onDoubleTap(second.position) else onTap()
 }
+
+/** Null if it wasn't a tap. Compose takes a swipe for one if nothing moved, as when the page is already at its edge. */
+private suspend fun AwaitPointerEventScope.waitForTap(down: PointerInputChange): PointerInputChange? =
+    waitForUpOrCancellation(PointerEventPass.Initial)
+        ?.takeIf { up -> (up.position - down.position).getDistance() < viewConfiguration.touchSlop }
 
 /** How large a page is, compared to when all of it fits on the screen. 0 if it hasn't loaded. */
 private val ZoomableState.size get() = contentTransformation.scaleMetadata.userZoom
