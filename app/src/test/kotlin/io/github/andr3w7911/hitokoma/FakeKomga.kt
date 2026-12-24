@@ -159,6 +159,10 @@ class FakeKomga(apiKey: String) {
     @Volatile
     var failure: IOException? = null
 
+    /** False for another kind of server, which has nothing at Komga's addresses. */
+    @Volatile
+    var isKomga = true
+
     /** What every request for an image fails with, if set. */
     @Volatile
     var imageFailure: IOException? = null
@@ -170,6 +174,11 @@ class FakeKomga(apiKey: String) {
         val signedIn = request.headers[HttpHeaders.Authorization] == BASIC_LOGIN ||
             acceptsKeys && keys.values.any { it.secret == request.headers["X-API-Key"] }
         when {
+            !isKomga -> respondError(HttpStatusCode.NotFound)
+            // The rest is Komga's web page, whatever the address, and it doesn't need the key.
+            !path.startsWith("/api/") && request.method == HttpMethod.Get ->
+                respond("<!doctype html><title>Komga</title>", headers = headersOf(HttpHeaders.ContentType, "text/html;charset=UTF-8"))
+            !path.startsWith("/api/") -> respondError(HttpStatusCode.MethodNotAllowed)
             !signedIn -> respondError(HttpStatusCode.Unauthorized)
             path == KEYS -> makeKey(request)
             path.startsWith("$KEYS/") && request.method == HttpMethod.Delete -> when {

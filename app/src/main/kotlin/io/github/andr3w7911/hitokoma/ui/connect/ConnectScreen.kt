@@ -22,7 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -91,7 +93,14 @@ fun ConnectScreen(model: ConnectViewModel = koinViewModel()) {
                     onGo = model::connect,
                 )
             }
-            model.error?.let { Text(connectErrorText(it), color = MaterialTheme.colorScheme.error) }
+            model.error?.let {
+                Text(
+                    text = connectErrorText(it),
+                    color = MaterialTheme.colorScheme.error,
+                    // TalkBack says it, although it's above the button that was tapped.
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             val blocked = (model.error as? ConnectError.Komga)?.error is KomgaException.LocalNetworkBlocked
             val ask = rememberLocalNetworkRequest(onAnswer = model::connect)
             Button(if (blocked) ask else model::connect, enabled = !model.connecting) {
@@ -145,5 +154,6 @@ private fun connectErrorText(error: ConnectError): String = when (error) {
     ConnectError.KeysNotAllowed -> stringResource(R.string.error_keys_not_allowed)
     ConnectError.KomgaTooOld -> stringResource(R.string.error_komga_too_old)
     ConnectError.NotSaved -> stringResource(R.string.error_not_saved)
+    ConnectError.WrongPath -> stringResource(R.string.error_wrong_path)
     is ConnectError.Komga -> errorText(error.error)
 }

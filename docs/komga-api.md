@@ -73,6 +73,9 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
 
 ## Things to watch out for
 
+- **Other addresses give Komga's web page.** If the path doesn't start with `/api/`, a `GET` answers 200 with HTML,
+  whatever the key, and a `POST` gives 405. So an address copied from the browser, such as
+  `https://komga.example.com/dashboard`, answers but doesn't work. The app then says to leave out the page at the end.
 - **Ask for images as images.** Page image requests need `Accept: image/*`. With `*/*`, Komga sends the pages of a PDF
   book as PDF files, which Android can't show as images.
 - **A page count doesn't mean there are pages.** For an EPUB made of text, `media.pagesCount` is an estimate from the

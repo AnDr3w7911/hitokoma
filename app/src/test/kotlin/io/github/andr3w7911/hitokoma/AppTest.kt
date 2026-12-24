@@ -16,6 +16,7 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -278,7 +279,7 @@ class AppTest {
             type("Password", FakeKomga.PASSWORD)
             tap("Connect")
             waitFor("This server doesn’t let your Komga user make API keys.")
-            type("Server address", "komga.example.com/elsewhere")
+            komga.isKomga = false
             tap("Connect")
             waitFor("Something answered at this address, but it isn’t Komga.")
         }
@@ -360,7 +361,7 @@ class AppTest {
             type("Server address", "komga.example.com")
             tap("Connect")
             waitFor("Komga didn’t accept the API key.")
-            type("Server address", "komga.example.com/elsewhere")
+            komga.isKomga = false
             type("API key", "good-key")
             tap("Connect")
             waitFor("Something answered at this address, but it isn’t Komga.")
@@ -376,6 +377,38 @@ class AppTest {
             type("Server address", " ")
             tap("Connect")
             waitFor("Enter your server’s address.")
+        }
+    }
+
+    @Test
+    fun `explains what's wrong with an address copied from the browser`() {
+        val problem = "Couldn’t find Komga at this address. If you copied it from your browser, leave out the page at the end, such as /dashboard."
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            type("Server address", "https://komga.example.com/libraries/lib/series?page=1")
+            type("Email", FakeKomga.EMAIL)
+            type("Password", FakeKomga.PASSWORD)
+            tap("Connect")
+            waitFor(problem)
+            tap("Use an API key instead")
+            compose.onNodeWithText(problem).assertDoesNotExist()
+            type("API key", "good-key")
+            tap("Connect")
+            waitFor(problem)
+            type("Server address", "https://komga.example.com")
+            tap("Connect")
+            waitFor("Comics")
+        }
+    }
+
+    @Test
+    fun `screen readers say why signing in failed`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            tap("Connect")
+            waitFor("Enter your server’s address.")
+            compose.onNodeWithText("Enter your server’s address.")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         }
     }
 
