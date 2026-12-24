@@ -1062,9 +1062,11 @@ class AppTest {
                 waitWithoutScreen { komga.progress["one"] == FakeKomga.Progress(3, completed = true) }
             }
         }
+        val before = komga.toldAbout.size
         restoreApp(state) {
             waitFor("2 of 3")
-            waitUntil { komga.toldAbout.count { it == "one" } == 3 }
+            // Once to open the book, and once to ask whether another device got further.
+            waitUntil { komga.toldAbout.size == before + 2 }
             waitABit()
             compose.onNodeWithText("Stay here").assertDoesNotExist()
         }
@@ -1428,9 +1430,9 @@ class AppTest {
             waitFor("Page 2 of 3")
             tap("Issue 1")
             swipeToNextPage(from = 2)
+            assertEquals(listOf("one" to 2, "one" to 3), sentProgress("one"))
             komga.knowsProgress = false
             compose.onNodeWithContentDescription("Back").performClick()
-            assertEquals(listOf("one" to 2, "one" to 3), sentProgress("one"))
             waitFor("Page 2 of 3") // Komga couldn't say, so the list stays as it was.
             komga.knowsProgress = true
             tap("Issue 1")
@@ -1507,6 +1509,7 @@ class AppTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
             swipeToNextPage(from = 1)
+            sentProgress("one")
             val slow = CompletableDeferred<Unit>()
             komga.readyToTell = slow
             compose.onNodeWithContentDescription("Back").performClick()
