@@ -2,6 +2,7 @@ package io.github.andr3w7911.hitokoma
 
 import android.app.DownloadManager
 import android.content.Context
+import android.os.storage.StorageManager
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
 import io.github.andr3w7911.hitokoma.detection.ModelFiles
@@ -70,6 +71,7 @@ class ModelDownloads(
     private class Download(val id: Long, val status: Int, val file: File?)
 
     private val manager = context.getSystemService(DownloadManager::class.java)
+    private val storage = context.getSystemService(StorageManager::class.java)
     private val lock = Mutex()
 
     fun onAppOpened() = checkAll(mayDownload = true)
@@ -132,7 +134,8 @@ class ModelDownloads(
     private fun download(source: ModelSource) {
         val folder = source.file.parentFile!!
         folder.mkdirs()
-        if (folder.usableSpace < source.bytes * 2) return // For the download, and for the model next to it.
+        val space = storage.getAllocatableBytes(storage.getUuidForPath(folder))
+        if (space < source.bytes * 2) return // For the download, and for the model next to it.
         val id = manager.enqueue(
             DownloadManager.Request(source.url.toUri())
                 .setTitle(context.getString(source.title))
@@ -143,7 +146,6 @@ class ModelDownloads(
     }
 
     private fun save(download: Download, source: ModelSource) {
-        if (source.file.parentFile!!.usableSpace < source.bytes) return
         val part = File("${source.file}.part")
         try {
             if (unpack(download, source, part) != source.sha256) {
@@ -170,6 +172,7 @@ class ModelDownloads(
         val hash = MessageDigest.getInstance("SHA-256")
         try {
             target.outputStream().use { output ->
+                storage.allocateBytes(output.fd, source.bytes) // Throws an IOException if there isn't enough space.
                 download.file.inputStream().buffered().use { input ->
                     val model = if (source.url.endsWith(".zip")) ZipInputStream(input).apply { nextEntry } else input
                     val hashed = Channels.newChannel(DigestInputStream(model, hash))

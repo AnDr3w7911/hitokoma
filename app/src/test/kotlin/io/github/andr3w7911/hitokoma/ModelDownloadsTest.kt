@@ -45,6 +45,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 @RunWith(RobolectricTestRunner::class)
+@Config(shadows = [FreeSpace::class])
 class ModelDownloadsTest {
     @get:Rule
     val folder = TemporaryFolder()
@@ -63,6 +64,7 @@ class ModelDownloadsTest {
     fun tearDown() {
         scope.cancel()
         stopKoin()
+        FreeSpace.bytes = FreeSpace.PLENTY
         assertEquals(emptyList<Throwable>(), crashes)
     }
 
@@ -266,10 +268,11 @@ class ModelDownloadsTest {
     }
 
     @Test fun `downloads nothing that wouldn't fit`() {
-        val huge = source(panels.url, panelModel, bytes = Long.MAX_VALUE / 4)
-        startApp(listOf(huge, balloons))
+        FreeSpace.bytes = panels.bytes * 2 - 1
+        startApp()
         assertEquals(setOf(balloons.url), downloads().keys)
-        startApp() // As if there's enough space now.
+        FreeSpace.bytes++
+        models.onAppOpened()
         assertEquals(setOf(panels.url, balloons.url), downloads().keys)
     }
 
@@ -277,12 +280,12 @@ class ModelDownloadsTest {
         startApp()
         arrive(panels, zip(panelModel))
         arrive(balloons, balloonModel)
-        val huge = source(panels.url, panelModel, bytes = Long.MAX_VALUE / 4)
-        startApp(listOf(huge, balloons))
-        assertFalse(panels.file.exists())
-        assertTrue(balloons.file.exists())
-        startApp()
-        assertTrue(panels.file.exists())
+        FreeSpace.bytes = panels.bytes - 1
+        tellApp()
+        assertEquals(setOf(panels.note.name, balloons.file.name), savedFiles())
+        FreeSpace.bytes++
+        models.onAppOpened()
+        assertEquals(setOf(panels.file.name, balloons.file.name), savedFiles())
     }
 
     @Test fun `one model that can't be saved doesn't hold up the other`() {

@@ -105,6 +105,7 @@ class AppTest : WholeAppTest() {
     private val appKey = "Hitokoma on ${Build.MODEL}"
 
     @Test
+    @Config(shadows = [FreeSpace::class])
     fun `downloads the detection models once signed in`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val downloads = shadowOf(app.getSystemService(DownloadManager::class.java))
