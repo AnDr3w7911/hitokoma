@@ -46,8 +46,8 @@ Debug builds also accept `http://localhost`, to reach a test server on your comp
 
 ## How detection works
 
-The code for this is in `:detection`, moved here from a separate prototype. The app doesn't use it yet: what's still
-planned is downloading the models, detecting in the background, saving the results and showing the whole page when
+The code for this is in `:detection`, moved here from a separate prototype. The app downloads the models, but doesn't use
+them yet: what's still planned is detecting in the background, saving the results and showing the whole page when
 detection isn't sure.
 
 1. **Find the panels.** The page is turned to grayscale, shrunk to 384×384 and run through rf-detr-nano, a small object
@@ -56,6 +56,11 @@ detection isn't sure.
 3. **Put them in order.** Panels are sorted into rows, then left to right, or right to left for manga.
 4. **Check the result.** If a balloon lies outside every panel, a panel was probably missed, so the reader shows the whole
    page. It does the same when a model fails or isn't confident.
+
+The models aren't in the APK. Once you've signed in, the app downloads them from GitHub and Hugging Face: 111 MB, only
+over Wi-Fi or another connection without a data limit, and 127 MB once they're saved. Android's download manager does
+that, so it carries on after a lost connection and while the app is closed. A file with the wrong hash is refused and
+downloaded again.
 
 Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). Detection will happen in the background, once per
 page, and the results will be saved so turning a page never waits for a model.
@@ -86,7 +91,7 @@ CI runs the same command on every push.
 
 | Module | Holds |
 | --- | --- |
-| `:app` | Screens and navigation. Also saving progress, signing out, and the rules for saved images and the home network |
+| `:app` | Screens and navigation. Also saving progress, signing out, downloading the models, and the rules for saved images and the home network |
 | `:data:komga` | Komga API client |
 | `:data:local` | The saved server and its encrypted API key. Later also the database, downloads and saved detection results |
 | `:reader` | Page renderer. Later also guided view and bubble zoom |

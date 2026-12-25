@@ -19,6 +19,8 @@
 
 # Models are downloaded, never committed
 *.onnx
+*.onnx.zip
+*.tflite
 
 # Build output
 .gradle/
@@ -31,5 +33,7 @@ build/
 .idea/
 *.iml
 local.properties
+.env
+keystore.properties
 *.jks
 *.keystore

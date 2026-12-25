@@ -13,6 +13,7 @@ import org.koin.core.annotation.KoinExperimentalAPI
 import org.koin.test.verify.definition
 import org.koin.test.verify.injectedParameters
 import org.koin.test.verify.verify
+import java.io.File
 
 class AppModuleTest {
     @OptIn(KoinExperimentalAPI::class)
@@ -27,11 +28,13 @@ class AppModuleTest {
                 HttpClientConfig::class,
                 SavedStateHandle::class,
                 Function0::class,
+                File::class,
             ),
             injections = injectedParameters(
                 definition<SeriesViewModel>(String::class),
                 definition<BooksViewModel>(String::class),
                 definition<ReaderViewModel>(String::class, Boolean::class),
+                definition<ModelDownloads>(List::class),
             ),
         )
     }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
@@ -18,6 +19,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import io.github.andr3w7911.hitokoma.ModelDownloads
 import io.github.andr3w7911.hitokoma.ProgressSaver
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.local.SavedServer
@@ -70,7 +72,8 @@ fun HitokomaRoot(store: ServerStore = koinInject()) {
 private const val FADE_MILLIS = 300
 
 @Composable
-private fun Comics(progress: ProgressSaver = koinInject()) {
+private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownloads = koinInject()) {
+    LaunchedEffect(models) { models.start() }
     val nav = rememberNavController()
     val markFailure by progress.markFailure.collectAsStateWithLifecycle()
     markFailure?.let { error ->
