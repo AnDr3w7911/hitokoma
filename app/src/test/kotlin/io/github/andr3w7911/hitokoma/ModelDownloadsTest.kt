@@ -20,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -36,6 +37,8 @@ import org.robolectric.shadows.ShadowDownloadManager
 import org.robolectric.util.ReflectionHelpers
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -229,6 +232,33 @@ class ModelDownloadsTest {
         arrive(start, zip(panelModel))
         tellApp()
         assertEquals(1001, start.file.length())
+    }
+
+    @Test fun `an error while reading isn't taken for the end of the file`() {
+        val brokenAfterAWhile = object : InputStream() {
+            private var left = 10_000
+            override fun read() = if (left-- > 0) 1 else throw IOException()
+            override fun read(b: ByteArray, off: Int, len: Int) =
+                minOf(len, left).also { if (it == 0) throw IOException() else left -= it }
+        }
+        assertThrows(IOException::class.java) { brokenAfterAWhile.copyTo(ByteArrayOutputStream(), limit = 20_000) }
+    }
+
+    @Test fun `starts over after the app's data was cleared`() {
+        startApp()
+        val before = downloads()
+        panels.file.parentFile!!.deleteRecursively()
+        startApp()
+        assertEquals(2, manager.query(DownloadManager.Query()).use { it.count })
+        assertEquals(emptySet<Long>(), before.values.intersect(downloads().values.toSet()))
+    }
+
+    @Test fun `a wrong clock doesn't stop the downloads for good`() {
+        panels.file.parentFile!!.mkdirs()
+        panels.pause.createNewFile()
+        panels.pause.setLastModified(System.currentTimeMillis() + 365.days.inWholeMilliseconds)
+        startApp()
+        assertEquals(setOf(panels.url, balloons.url), downloads().keys)
     }
 
     @Test fun `starts a failed download again after an hour, but only when the app is opened`() {

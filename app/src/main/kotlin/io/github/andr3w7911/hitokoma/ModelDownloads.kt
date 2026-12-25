@@ -14,8 +14,9 @@ import kotlinx.coroutines.sync.withLock
 import java.io.EOFException
 import java.io.File
 import java.io.IOException
-import java.nio.channels.Channels
-import java.security.DigestInputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
@@ -106,8 +107,7 @@ class ModelDownloads(
     }
 
     private fun find(source: ModelSource): Download? {
-        val id = if (source.note.isFile) source.note.readText().toLongOrNull() else null
-        if (id == null) return null
+        val id = source.downloadId ?: return null
         return checkNotNull(manager.query(DownloadManager.Query().setFilterById(id))).use { cursor ->
             if (!cursor.moveToFirst()) { // The user cancelled it.
                 source.note.delete()
@@ -123,19 +123,23 @@ class ModelDownloads(
         }
     }
 
+    private val ModelSource.downloadId
+        get() = if (note.isFile) note.readText().toLongOrNull() else null
+
     private fun ModelSource.pause(time: Duration) {
         pause.createNewFile()
         pause.setLastModified(System.currentTimeMillis() + time.inWholeMilliseconds)
     }
 
     private val ModelSource.isPaused
-        get() = pause.lastModified() > System.currentTimeMillis()
+        get() = pause.lastModified() - System.currentTimeMillis() in 1..7.days.inWholeMilliseconds
 
     private fun download(source: ModelSource) {
         val folder = source.file.parentFile!!
         folder.mkdirs()
         val space = storage.getAllocatableBytes(storage.getUuidForPath(folder))
         if (space < source.bytes * 2) return // For the download, and for the model next to it.
+        removeForgotten()
         val id = manager.enqueue(
             DownloadManager.Request(source.url.toUri())
                 .setTitle(context.getString(source.title))
@@ -143,6 +147,18 @@ class ModelDownloads(
                 .setAllowedOverMetered(false),
         )
         if (id != -1L) source.note.writeText("$id")
+    }
+
+    /** Downloads from before the app's data was cleared. */
+    private fun removeForgotten() {
+        val known = sources.map { it.downloadId }
+        checkNotNull(manager.query(DownloadManager.Query())).use { cursor ->
+            val column = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(column)
+                if (id !in known) manager.remove(id)
+            }
+        }
     }
 
     private fun save(download: Download, source: ModelSource) {
@@ -175,9 +191,8 @@ class ModelDownloads(
                 storage.allocateBytes(output.fd, source.bytes) // Throws an IOException if there isn't enough space.
                 download.file.inputStream().buffered().use { input ->
                     val model = if (source.url.endsWith(".zip")) ZipInputStream(input).apply { nextEntry } else input
-                    val hashed = Channels.newChannel(DigestInputStream(model, hash))
                     // One byte too many is enough to get another hash. The rest could fill the phone.
-                    output.channel.transferFrom(hashed, 0, source.bytes + 1)
+                    model.copyTo(DigestOutputStream(output, hash), limit = source.bytes + 1)
                 }
                 output.fd.sync() // Or the file could be incomplete after the phone suddenly turns off.
             }
@@ -189,5 +204,16 @@ class ModelDownloads(
             return null // Up to Android 14, for a file name that isn't text.
         }
         return hash.digest().toHexString()
+    }
+}
+
+internal fun InputStream.copyTo(output: OutputStream, limit: Long) {
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var left = limit
+    while (left > 0) {
+        val count = read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
+        if (count == -1) return
+        output.write(buffer, 0, count)
+        left -= count
     }
 }
