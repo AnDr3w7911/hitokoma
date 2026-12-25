@@ -1,5 +1,8 @@
 package io.github.andr3w7911.hitokoma.detection
 
+/** Has to go up when the same models find something else than before, because what they found is saved. */
+const val DETECTION_VERSION = 1
+
 /** Finds the panels and speech balloons on a page. */
 interface PanelDetector {
     /** This can take a while, and longer for the first page. Pages are looked at one at a time. */

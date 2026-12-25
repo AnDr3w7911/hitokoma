@@ -18,6 +18,8 @@ import coil3.disk.DiskCache
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
+import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
+import io.github.andr3w7911.hitokoma.data.local.SavedDetection
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesScreen
@@ -74,12 +76,14 @@ class SignOutTest {
     private val server = KomgaServer("https://komga.example.com", "good-key", keyId = "0")
     private val komga = FakeKomga("good-key")
     private val api = KomgaApi(komgaHttpClient(komga.engine) { store.current }) { store.current }
-    private val signOut = SignOut(ApplicationProvider.getApplicationContext(), store, api)
+    private val database = HitokomaDatabase.open(ApplicationProvider.getApplicationContext())
+    private val signOut = SignOut(ApplicationProvider.getApplicationContext(), store, api, database.detections())
 
     @OptIn(DelicateCoilApi::class)
     @After
     fun tearDown() {
         scope.cancel()
+        database.close()
         stopKoin()
         SingletonImageLoader.reset()
     }
@@ -133,6 +137,14 @@ class SignOutTest {
         komga.removeKeys()
         assertTrue(signOut())
         assertEquals(emptyPreferences(), storage.data.value)
+    }
+
+    @Test
+    fun `forgets what was found on the pages`() = runBlocking {
+        store.save(server)
+        database.detections().save(SavedDetection("page", "model", emptyList(), emptyList()))
+        assertTrue(signOut())
+        assertEquals(null, database.detections().find("page", "model"))
     }
 
     @OptIn(DelicateCoilApi::class)
