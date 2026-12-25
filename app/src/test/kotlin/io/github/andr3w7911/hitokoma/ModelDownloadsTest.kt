@@ -20,12 +20,12 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -40,7 +40,9 @@ import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 
 @RunWith(RobolectricTestRunner::class)
 class ModelDownloadsTest {
@@ -84,6 +86,7 @@ class ModelDownloadsTest {
         scope.cancel()
         scope = newScope()
         models = ModelDownloads(context, sources, scope)
+        GlobalContext.get().declare(models) // For the DownloadReceiver.
         models.onAppOpened()
     }
 
@@ -111,8 +114,8 @@ class ModelDownloadsTest {
         request.status = STATUS_SUCCESSFUL
     }
 
-    private fun wait(time: Duration) = listOf(panels, balloons).forEach {
-        if (it.note.exists()) it.note.setLastModified(it.note.lastModified() - time.inWholeMilliseconds)
+    private fun wait(time: Duration) = listOf(panels, balloons).flatMap { listOf(it.note, it.pause) }.forEach {
+        if (it.exists()) it.setLastModified(it.lastModified() - time.inWholeMilliseconds)
     }
 
     private fun savedFiles() = File(folder.root, "models").list().orEmpty().toSet()
@@ -189,19 +192,21 @@ class ModelDownloadsTest {
         startApp()
         arrive(source, damaged)
         tellApp()
+        val other = if (source == panels) balloons else panels
+        assertEquals(setOf(source.pause.name, other.note.name), savedFiles())
         models.onAppOpened()
+        wait(6.days)
         startApp()
         assertFalse(source.url in downloads())
-        assertEquals(setOf(panels.note.name, balloons.note.name), savedFiles())
 
-        wait(25.hours)
+        wait(2.days)
         models.onAppOpened()
         arrive(source, good)
         tellApp()
-        assertTrue(source.file.exists())
+        assertEquals(setOf(source.file.name, other.note.name), savedFiles())
     }
 
-    @Test fun `refuses a file with the wrong hash, and downloads it again a day later`() =
+    @Test fun `refuses a file with the wrong hash, and downloads it again a week later`() =
         assertRefused(balloons, "ballooms".toByteArray(), balloonModel)
 
     @Test fun `refuses a zip file with the wrong model in it`() =
@@ -216,30 +221,48 @@ class ModelDownloadsTest {
     @Test fun `refuses a web page instead of a zip file`() =
         assertRefused(panels, "<html>Not here</html>".toByteArray(), zip(panelModel))
 
-    @Test fun `starts a failed download again, but only when the app is opened`() {
-        startApp()
-        val before = downloads()
-        shadowOf(request(balloons)).status = STATUS_FAILED
+    @Test fun `unpacks no more than the size of the model`() {
+        val start = source(panels.url, panelModel.copyOf(1001), bytes = 1000)
+        startApp(listOf(start))
+        arrive(start, zip(panelModel))
         tellApp()
-        tellApp()
-        assertEquals(before, downloads())
-        models.onAppOpened()
-        assertEquals(before.keys, downloads().keys)
-        assertNotEquals(before[balloons.url], downloads()[balloons.url])
+        assertEquals(1001, start.file.length())
     }
 
-    @Test fun `waits a day after the user cancelled a download`() {
+    @Test fun `starts a failed download again after an hour, but only when the app is opened`() {
         startApp()
-        wait(48.hours) // The day starts when the app last saw the download, not when that was started.
-        models.onAppOpened()
-        manager.remove(downloads().getValue(panels.url))
+        shadowOf(request(balloons)).status = STATUS_FAILED
         tellApp()
+        wait(50.minutes)
         models.onAppOpened()
-        startApp()
-        assertEquals(setOf(balloons.url), downloads().keys)
-        wait(25.hours)
+        assertEquals(setOf(panels.url), downloads().keys)
+        wait(20.minutes)
+        tellApp()
+        assertEquals(setOf(panels.url), downloads().keys)
         models.onAppOpened()
         assertEquals(setOf(panels.url, balloons.url), downloads().keys)
+    }
+
+    private fun assertWaitsADay(cancel: () -> Unit) {
+        startApp()
+        wait(48.hours) // The day starts with the cancelling, not with the download.
+        cancel()
+        startApp()
+        wait(23.hours)
+        models.onAppOpened()
+        assertEquals(setOf(balloons.url), downloads().keys)
+        wait(2.hours)
+        models.onAppOpened()
+        assertEquals(setOf(panels.url, balloons.url), downloads().keys)
+    }
+
+    @Test fun `waits a day after the user cancelled a download`() = assertWaitsADay {
+        manager.remove(downloads().getValue(panels.url))
+        tellApp()
+    }
+
+    @Test fun `waits a day after the user cancelled a download without the app noticing`() = assertWaitsADay {
+        manager.remove(downloads().getValue(panels.url))
     }
 
     @Test fun `downloads nothing that wouldn't fit`() {

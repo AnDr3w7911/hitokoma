@@ -1,26 +1,26 @@
 package io.github.andr3w7911.hitokoma
 
 import android.app.DownloadManager
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import androidx.annotation.StringRes
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import io.github.andr3w7911.hitokoma.detection.ModelFiles
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.EOFException
 import java.io.File
 import java.io.IOException
-import java.security.DigestOutputStream
+import java.nio.channels.Channels
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 
 /**
  * Where a model comes from, and the [file] it's saved in. Its [url] can also be a zip file with nothing else in it, but
@@ -35,6 +35,9 @@ class ModelSource(
 ) {
     /** Holds the number of the download. Its address is no use to find it again, because Android follows redirects. */
     val note = File("$file.download")
+
+    /** Its time is when the model may be downloaded again. */
+    val pause = File("$file.pause")
 }
 
 fun modelSources(files: ModelFiles) = listOf(
@@ -58,8 +61,6 @@ fun modelSources(files: ModelFiles) = listOf(
 /**
  * Downloads the models that aren't saved yet. Android's download manager waits for Wi-Fi and carries on after a lost
  * connection, even while the app is closed. A download is only saved as a model if its hash is right.
- *
- * If a download is gone, the user cancelled it or its hash was wrong. It then isn't started again for a day.
  */
 class ModelDownloads(
     private val context: Context,
@@ -71,22 +72,13 @@ class ModelDownloads(
     private val manager = context.getSystemService(DownloadManager::class.java)
     private val lock = Mutex()
 
-    init {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) = checkAll(mayDownload = false)
-        }
-        val finished = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-        // Exported, because the download manager is another app.
-        ContextCompat.registerReceiver(context, receiver, finished, ContextCompat.RECEIVER_EXPORTED)
-    }
-
     fun onAppOpened() = checkAll(mayDownload = true)
 
-    /** Only opening the app starts downloads. Otherwise one that fails right away would be started again and again. */
-    private fun checkAll(mayDownload: Boolean) {
-        scope.launch {
-            lock.withLock { sources.forEach { check(it, mayDownload) } }
-        }
+    /** Also for a download that failed or was cancelled. */
+    fun onDownloadDone() = checkAll(mayDownload = false)
+
+    private fun checkAll(mayDownload: Boolean): Job = scope.launch {
+        lock.withLock { sources.forEach { check(it, mayDownload) } }
     }
 
     private fun check(source: ModelSource, mayDownload: Boolean) {
@@ -97,11 +89,11 @@ class ModelDownloads(
                 return
             }
             when (download?.status) {
-                null -> if (mayDownload && !source.seenLately) download(source)
+                null -> if (mayDownload && !source.isPaused) download(source)
                 DownloadManager.STATUS_SUCCESSFUL -> save(download, source)
-                DownloadManager.STATUS_FAILED -> if (mayDownload) {
+                DownloadManager.STATUS_FAILED -> {
                     finish(source, download)
-                    download(source)
+                    source.pause(1.hours)
                 }
             }
         } catch (_: IOException) {
@@ -114,9 +106,12 @@ class ModelDownloads(
     private fun find(source: ModelSource): Download? {
         val id = if (source.note.isFile) source.note.readText().toLongOrNull() else null
         if (id == null) return null
-        return manager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
-            if (!cursor.moveToFirst()) return null
-            source.note.setLastModified(System.currentTimeMillis())
+        return checkNotNull(manager.query(DownloadManager.Query().setFilterById(id))).use { cursor ->
+            if (!cursor.moveToFirst()) { // The user cancelled it.
+                source.note.delete()
+                source.pause(1.days)
+                return null
+            }
             Download(
                 id,
                 status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
@@ -126,8 +121,13 @@ class ModelDownloads(
         }
     }
 
-    private val ModelSource.seenLately
-        get() = System.currentTimeMillis() - note.lastModified() in 0..1.days.inWholeMilliseconds
+    private fun ModelSource.pause(time: Duration) {
+        pause.createNewFile()
+        pause.setLastModified(System.currentTimeMillis() + time.inWholeMilliseconds)
+    }
+
+    private val ModelSource.isPaused
+        get() = pause.lastModified() > System.currentTimeMillis()
 
     private fun download(source: ModelSource) {
         val folder = source.file.parentFile!!
@@ -146,8 +146,9 @@ class ModelDownloads(
         if (source.file.parentFile!!.usableSpace < source.bytes) return
         val part = File("${source.file}.part")
         try {
-            if (unpack(download, part, isZip = source.url.endsWith(".zip")) != source.sha256) {
-                manager.remove(download.id)
+            if (unpack(download, source, part) != source.sha256) {
+                finish(source, download)
+                source.pause(7.days) // Longer, because the file at this address was probably replaced.
             } else if (part.renameTo(source.file)) {
                 finish(source, download)
             }
@@ -160,17 +161,20 @@ class ModelDownloads(
     private fun finish(source: ModelSource, download: Download) {
         manager.remove(download.id)
         source.note.delete()
+        source.pause.delete()
     }
 
     /** Returns the hash of what's now in [target]. Null if the download is damaged. */
-    private fun unpack(download: Download, target: File, isZip: Boolean): String? {
+    private fun unpack(download: Download, source: ModelSource, target: File): String? {
         if (download.file?.isFile != true) return null
         val hash = MessageDigest.getInstance("SHA-256")
         try {
             target.outputStream().use { output ->
                 download.file.inputStream().buffered().use { input ->
-                    val model = if (isZip) ZipInputStream(input).apply { nextEntry } else input
-                    model.copyTo(DigestOutputStream(output, hash))
+                    val model = if (source.url.endsWith(".zip")) ZipInputStream(input).apply { nextEntry } else input
+                    val hashed = Channels.newChannel(DigestInputStream(model, hash))
+                    // One byte too many is enough to get another hash. The rest could fill the phone.
+                    output.channel.transferFrom(hashed, 0, source.bytes + 1)
                 }
                 output.fd.sync() // Or the file could be incomplete after the phone suddenly turns off.
             }

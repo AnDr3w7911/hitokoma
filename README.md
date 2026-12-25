@@ -60,8 +60,8 @@ detection isn't sure.
 
 The models aren't in the APK. Once you've signed in, the app downloads them from GitHub and Hugging Face: 111 MB, only
 over Wi-Fi or another connection without a data limit, and 127 MB once they're saved. Android's download manager does
-that, so it carries on after a lost connection and while the app is closed. A file with the wrong hash is refused. The
-app downloads it again a day later at the earliest, and also waits a day if you cancel the download.
+that, so it carries on after a lost connection and while the app is closed. If a download fails, the app waits an hour
+before it tries again, or a day if you cancelled it. A file with the wrong hash is refused, and the app waits a week.
 
 Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). Detection will happen in the background, once per
 page, and the results will be saved so turning a page never waits for a model.
