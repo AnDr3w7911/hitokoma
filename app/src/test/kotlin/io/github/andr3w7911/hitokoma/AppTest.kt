@@ -2,6 +2,7 @@ package io.github.andr3w7911.hitokoma
 
 import android.app.Activity
 import android.app.Application
+import android.app.DownloadManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -102,6 +104,28 @@ class AppTest : WholeAppTest() {
     }
 
     private val appKey = "Hitokoma on ${Build.MODEL}"
+
+    @Test
+    @Config(shadows = [FreeSpace::class])
+    fun `downloads the detection models once signed in`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val downloads = shadowOf(app.getSystemService(DownloadManager::class.java))
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            waitFor("Connect to Komga")
+            compose.onNodeWithText("downloads 111 MB", substring = true).performScrollTo().assertIsDisplayed()
+            waitABit()
+            assertEquals(0, downloads.requestCount)
+            signIn()
+            waitUntil { downloads.requestCount == 2 }
+            screen.recreate()
+            waitFor("Comics")
+            waitABit()
+            screen.moveToState(Lifecycle.State.CREATED)
+            screen.moveToState(Lifecycle.State.RESUMED)
+            waitABit()
+            assertEquals(2, downloads.requestCount)
+        }
+    }
 
     @Test
     fun `signs in when more lines were pasted along with the address and key`() {

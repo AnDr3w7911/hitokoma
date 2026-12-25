@@ -6,6 +6,7 @@ import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
 import io.github.andr3w7911.hitokoma.data.local.KeystoreCipher
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
+import io.github.andr3w7911.hitokoma.detection.ModelFiles
 import io.github.andr3w7911.hitokoma.ui.browse.BooksViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
@@ -20,6 +21,7 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
+import java.io.File
 
 val appModule = module {
     single<SecretCipher> { KeystoreCipher(alias = "komga-api-key") }
@@ -50,6 +52,11 @@ val appModule = module {
         val store = get<ServerStore>()
         ProgressSaver(get(), { store.current }, CoroutineScope(SupervisorJob() + Dispatchers.IO))
     }
+    single {
+        val folder = File(androidContext().filesDir, "models")
+        ModelFiles(panels = File(folder, "rf-detr-nano.onnx"), balloons = File(folder, "detector-v4-s_int8.onnx"))
+    }
+    single { ModelDownloads(androidContext(), modelSources(get()), CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
 
     viewModelOf(::ConnectViewModel)
     viewModelOf(::LibrariesViewModel)

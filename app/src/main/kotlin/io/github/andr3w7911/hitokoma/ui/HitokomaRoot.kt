@@ -11,6 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
@@ -18,6 +20,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import io.github.andr3w7911.hitokoma.ModelDownloads
 import io.github.andr3w7911.hitokoma.ProgressSaver
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.local.SavedServer
@@ -70,7 +73,8 @@ fun HitokomaRoot(store: ServerStore = koinInject()) {
 private const val FADE_MILLIS = 300
 
 @Composable
-private fun Comics(progress: ProgressSaver = koinInject()) {
+private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownloads = koinInject()) {
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { models.onAppOpened() }
     val nav = rememberNavController()
     val markFailure by progress.markFailure.collectAsStateWithLifecycle()
     markFailure?.let { error ->

@@ -20,6 +20,8 @@
     <string name="connect_key">API key</string>
     <string name="connect_key_help">In Komga’s web page, open your account settings, then API Keys, and create one for this phone.</string>
     <string name="connect_button">Connect</string>
+    <!-- The files are in ModelDownloads.kt. -->
+    <string name="connect_download">The first time you connect, Hitokoma downloads 111 MB over Wi-Fi from GitHub and Hugging Face, to find panels and speech balloons.</string>
 
     <string name="libraries">Libraries</string>
     <string name="libraries_empty">This user can’t see any libraries.</string>
@@ -50,6 +52,10 @@
     <string name="newer_page_help">You got further in this book on another device.</string>
     <string name="newer_page_go">Go</string>
     <string name="newer_page_stay">Stay here</string>
+
+    <!-- Titles of downloads. Android replaces a colon in them. -->
+    <string name="download_panels">Panel detection for Hitokoma</string>
+    <string name="download_balloons">Speech balloon detection for Hitokoma</string>
 
     <string name="error_no_address">Enter your server’s address.</string>
     <string name="error_address">That doesn’t look like a server address. It should look like https://komga.example.com or https://example.com:25600.</string>
