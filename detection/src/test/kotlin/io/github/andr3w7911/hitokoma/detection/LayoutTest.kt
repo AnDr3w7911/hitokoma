@@ -33,6 +33,30 @@ class LayoutTest {
     @Test fun `panels in a row can overlap a little`() =
         assertOrder(topLeft.copy(right = 0.53f), topRight, bottom.copy(top = 0.44f))
 
+    @Test fun `reads two stacked panels before the tall one beside them, even if the gap slants`() {
+        val upper = box(0.05f, 0.05f, 0.52f, 0.5f)
+        val lower = box(0.05f, 0.51f, 0.52f, 0.95f)
+        val tall = box(0.47f, 0.05f, 0.95f, 0.95f)
+        assertOrder(upper, lower, tall)
+        assertOrder(tall, upper, lower, rightToLeft = true)
+    }
+
+    @Test fun `reads a thin panel together with the one under it`() {
+        val thin = box(0.5f, 0.05f, 0.95f, 0.07f)
+        val under = box(0.5f, 0.075f, 0.95f, 0.95f)
+        val tall = box(0.05f, 0.051f, 0.45f, 0.95f)
+        assertOrder(tall, thin, under)
+        assertOrder(thin, under, tall, rightToLeft = true)
+    }
+
+    @Test fun `panels that overlap a lot are still in one row if their tops are almost level`() {
+        val left = box(0.05f, 0.651f, 0.6f, 0.95f)
+        val right = box(0.45f, 0.649f, 0.95f, 0.95f)
+        assertOrder(left, right)
+        assertOrder(right, left.copy(top = 0.649f), rightToLeft = true)
+        assertOrder(right.copy(top = 0.651f), left.copy(top = 0.649f), rightToLeft = true)
+    }
+
     @Test fun `goes by the top and the side where panels overlap too much to cut the page`() {
         // Each reaches into the next one, around a small panel in the middle.
         val above = box(0f, 0f, 0.7f, 0.4f)
