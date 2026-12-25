@@ -5,9 +5,14 @@ import android.app.DownloadManager
 import android.app.DownloadManager.STATUS_FAILED
 import android.app.DownloadManager.STATUS_RUNNING
 import android.app.DownloadManager.STATUS_SUCCESSFUL
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.net.Uri
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import io.github.andr3w7911.hitokoma.detection.ModelFiles
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -15,8 +20,8 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -24,11 +29,18 @@ import org.junit.runner.RunWith
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowDownloadManager
+import org.robolectric.util.ReflectionHelpers
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 
 @RunWith(RobolectricTestRunner::class)
 class ModelDownloadsTest {
@@ -39,25 +51,25 @@ class ModelDownloadsTest {
     private val manager = app.getSystemService(DownloadManager::class.java)
     private val panelModel = ByteArray(200_000) { (it * 31 / 7).toByte() }
     private val balloonModel = "balloons".toByteArray()
-    private lateinit var panels: ModelSource
-    private lateinit var balloons: ModelSource
-    private var scope = CoroutineScope(Dispatchers.Unconfined)
-
-    @Before
-    fun setUp() {
-        panels = source("https://example.com/panels.onnx.zip", panelModel)
-        balloons = source("https://example.com/balloons.onnx", balloonModel)
-    }
+    private val panels by lazy { source("https://example.com/panels.onnx.zip", panelModel) }
+    private val balloons by lazy { source("https://example.com/balloons.onnx", balloonModel) }
+    private val crashes = mutableListOf<Throwable>()
+    private var scope = newScope()
+    private lateinit var models: ModelDownloads
 
     @After
     fun tearDown() {
         scope.cancel()
         stopKoin()
+        assertEquals(emptyList<Throwable>(), crashes)
     }
 
-    private fun source(url: String, model: ByteArray): ModelSource {
+    private fun newScope() = CoroutineScope(Dispatchers.Unconfined + CoroutineExceptionHandler { _, e -> crashes += e })
+
+    private fun source(url: String, model: ByteArray, bytes: Long = model.size.toLong()): ModelSource {
         val hash = MessageDigest.getInstance("SHA-256").digest(model).toHexString()
-        return ModelSource(url, hash, File(folder.root, "models/${url.substringAfterLast('/').removeSuffix(".zip")}"))
+        val file = File(folder.root, "models/${url.substringAfterLast('/').removeSuffix(".zip")}")
+        return ModelSource(R.string.download_panels, url, hash, bytes, file)
     }
 
     private fun zip(content: ByteArray) = ByteArrayOutputStream().also { bytes ->
@@ -67,14 +79,15 @@ class ModelDownloadsTest {
         }
     }.toByteArray()
 
-    /** Like closing the app and opening it again. */
-    private fun startApp() {
+    /** Like Android closing the app, and the user opening it again. */
+    private fun startApp(sources: List<ModelSource> = listOf(panels, balloons), context: Context = app) {
         scope.cancel()
-        scope = CoroutineScope(Dispatchers.Unconfined)
-        ModelDownloads(app, listOf(panels, balloons), scope).start()
+        scope = newScope()
+        models = ModelDownloads(context, sources, scope)
+        models.onAppOpened()
     }
 
-    /** The addresses that Android is downloading or has downloaded, with their numbers. */
+    /** The addresses of what Android is downloading or has downloaded, with its number. */
     private fun downloads() = buildMap {
         manager.query(DownloadManager.Query()).use {
             while (it.moveToNext()) {
@@ -84,17 +97,22 @@ class ModelDownloadsTest {
         }
     }
 
-    private fun request(source: ModelSource) = shadowOf(shadowOf(manager).getRequest(downloads().getValue(source.url)))
+    private fun request(source: ModelSource) = shadowOf(manager).getRequest(downloads().getValue(source.url))
 
-    /** Null if it failed. */
-    private fun finish(source: ModelSource, content: ByteArray?, tellApp: Boolean = true) {
-        val request = request(source)
-        content?.let { File(request.destination.path!!).writeBytes(it) }
-        request.status = if (content != null) STATUS_SUCCESSFUL else STATUS_FAILED
-        if (tellApp) {
-            app.sendBroadcast(Intent(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
-            shadowOf(Looper.getMainLooper()).idle()
-        }
+    /** Android sends this when a download is done, and also when it failed or was cancelled. */
+    private fun tellApp() {
+        app.sendBroadcast(Intent(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun arrive(source: ModelSource, content: ByteArray) {
+        val request = shadowOf(request(source))
+        File(request.destination.path!!).writeBytes(content)
+        request.status = STATUS_SUCCESSFUL
+    }
+
+    private fun wait(time: Duration) = listOf(panels, balloons).forEach {
+        if (it.note.exists()) it.note.setLastModified(it.note.lastModified() - time.inWholeMilliseconds)
     }
 
     private fun savedFiles() = File(folder.root, "models").list().orEmpty().toSet()
@@ -102,25 +120,26 @@ class ModelDownloadsTest {
     @Test fun `downloads both models, but not over mobile data`() {
         startApp()
         assertEquals(setOf(panels.url, balloons.url), downloads().keys)
-        assertFalse(request(panels).allowedOverMetered)
-        assertFalse(request(balloons).allowedOverMetered)
+        assertFalse(shadowOf(request(panels)).allowedOverMetered)
+        assertFalse(shadowOf(request(balloons)).allowedOverMetered)
     }
 
     @Test fun `saves what was downloaded, and unpacks a zip file`() {
         startApp()
-        finish(panels, zip(panelModel))
+        arrive(panels, zip(panelModel))
+        tellApp()
         assertArrayEquals(panelModel, panels.file.readBytes())
         assertEquals(setOf(balloons.url), downloads().keys)
-        finish(balloons, balloonModel)
+        arrive(balloons, balloonModel)
+        tellApp()
         assertArrayEquals(balloonModel, balloons.file.readBytes())
         assertEquals(emptySet<String>(), downloads().keys)
         assertEquals(setOf("panels.onnx", "balloons.onnx"), savedFiles())
     }
 
-    @Test fun `saves what finished while the app was closed`() {
+    @Test fun `saves what arrived while the app was closed`() {
         startApp()
-        scope.cancel()
-        finish(balloons, balloonModel, tellApp = false)
+        arrive(balloons, balloonModel)
         assertFalse(balloons.file.exists())
         startApp()
         assertArrayEquals(balloonModel, balloons.file.readBytes())
@@ -129,10 +148,23 @@ class ModelDownloadsTest {
     @Test fun `opening the app again doesn't start a second download`() {
         startApp()
         val before = downloads()
-        request(panels).status = STATUS_RUNNING
+        shadowOf(request(panels)).status = STATUS_RUNNING
+        models.onAppOpened()
+        startApp()
+        wait(48.hours) // Without Wi-Fi, for example.
         startApp()
         assertEquals(before, downloads())
         assertEquals(2, shadowOf(manager).requestCount)
+    }
+
+    @Test fun `recognizes its download after Android followed it to another address`() {
+        startApp()
+        arrive(balloons, balloonModel)
+        ReflectionHelpers.setField(request(balloons), "mUri", Uri.parse("https://example.org/moved.onnx"))
+        tellApp()
+        assertArrayEquals(balloonModel, balloons.file.readBytes())
+        startApp()
+        assertEquals(setOf(panels.url), downloads().keys)
     }
 
     @Test fun `a saved model isn't downloaded again`() {
@@ -144,64 +176,133 @@ class ModelDownloadsTest {
         assertEquals(emptySet<String>(), downloads().keys)
     }
 
-    @Test fun `a download left behind by a model that's already saved is removed`() {
+    @Test fun `removes the download of a model that's already saved`() {
         startApp()
-        scope.cancel()
-        finish(balloons, balloonModel, tellApp = false)
-        balloons.file.parentFile!!.mkdirs()
+        arrive(balloons, balloonModel)
         balloons.file.writeBytes(balloonModel)
         startApp()
         assertEquals(setOf(panels.url), downloads().keys)
+        assertFalse(balloons.note.exists())
     }
 
-    private fun assertFetchedAgain(source: ModelSource, damaged: ByteArray?) {
+    private fun assertRefused(source: ModelSource, damaged: ByteArray, good: ByteArray) {
         startApp()
-        val first = downloads().getValue(source.url)
-        finish(source, damaged)
-        assertFalse(source.file.exists())
-        assertTrue(downloads().getValue(source.url) != first)
-    }
-
-    @Test fun `a file with the wrong hash is refused and fetched again`() {
-        assertFetchedAgain(balloons, "ballooms".toByteArray())
-        finish(balloons, balloonModel)
-        assertArrayEquals(balloonModel, balloons.file.readBytes())
-        assertEquals(setOf("balloons.onnx"), savedFiles())
-    }
-
-    @Test fun `a zip file with the wrong model in it is fetched again`() = assertFetchedAgain(panels, zip(balloonModel))
-
-    @Test fun `half a zip file is fetched again`() =
-        assertFetchedAgain(panels, zip(panelModel).let { it.copyOf(it.size / 2) })
-
-    @Test fun `a damaged zip file is fetched again`() =
-        assertFetchedAgain(panels, zip(panelModel).also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() })
-
-    @Test fun `a web page instead of a zip file is fetched again`() =
-        assertFetchedAgain(panels, "<html>Not here</html>".toByteArray())
-
-    @Test fun `a failed download is started again`() = assertFetchedAgain(balloons, null)
-
-    @Test fun `after a second failure it waits a day`() {
-        assertFetchedAgain(balloons, "wrong".toByteArray())
-        finish(balloons, "wrong again".toByteArray())
-        assertEquals(setOf(panels.url), downloads().keys)
+        arrive(source, damaged)
+        tellApp()
+        models.onAppOpened()
         startApp()
-        assertEquals(setOf(panels.url), downloads().keys)
+        assertFalse(source.url in downloads())
+        assertEquals(setOf(panels.note.name, balloons.note.name), savedFiles())
 
-        val failure = File("${balloons.file}.failed")
-        failure.setLastModified(failure.lastModified() - 25 * 60 * 60 * 1000)
+        wait(25.hours)
+        models.onAppOpened()
+        arrive(source, good)
+        tellApp()
+        assertTrue(source.file.exists())
+    }
+
+    @Test fun `refuses a file with the wrong hash, and downloads it again a day later`() =
+        assertRefused(balloons, "ballooms".toByteArray(), balloonModel)
+
+    @Test fun `refuses a zip file with the wrong model in it`() =
+        assertRefused(panels, zip(balloonModel), zip(panelModel))
+
+    @Test fun `refuses half a zip file`() =
+        assertRefused(panels, zip(panelModel).let { it.copyOf(it.size / 2) }, zip(panelModel))
+
+    @Test fun `refuses a damaged zip file`() =
+        assertRefused(panels, zip(panelModel).also { it[it.size / 2]++ }, zip(panelModel))
+
+    @Test fun `refuses a web page instead of a zip file`() =
+        assertRefused(panels, "<html>Not here</html>".toByteArray(), zip(panelModel))
+
+    @Test fun `starts a failed download again, but only when the app is opened`() {
+        startApp()
+        val before = downloads()
+        shadowOf(request(balloons)).status = STATUS_FAILED
+        tellApp()
+        tellApp()
+        assertEquals(before, downloads())
+        models.onAppOpened()
+        assertEquals(before.keys, downloads().keys)
+        assertNotEquals(before[balloons.url], downloads()[balloons.url])
+    }
+
+    @Test fun `waits a day after the user cancelled a download`() {
+        startApp()
+        wait(48.hours) // The day starts when the app last saw the download, not when that was started.
+        models.onAppOpened()
+        manager.remove(downloads().getValue(panels.url))
+        tellApp()
+        models.onAppOpened()
+        startApp()
+        assertEquals(setOf(balloons.url), downloads().keys)
+        wait(25.hours)
+        models.onAppOpened()
+        assertEquals(setOf(panels.url, balloons.url), downloads().keys)
+    }
+
+    @Test fun `downloads nothing that wouldn't fit`() {
+        val huge = source(panels.url, panelModel, bytes = Long.MAX_VALUE / 4)
+        startApp(listOf(huge, balloons))
+        assertEquals(setOf(balloons.url), downloads().keys)
+        startApp() // As if there's enough space now.
+        assertEquals(setOf(panels.url, balloons.url), downloads().keys)
+    }
+
+    @Test fun `keeps the download when there's no space left to unpack it`() {
+        startApp()
+        arrive(panels, zip(panelModel))
+        arrive(balloons, balloonModel)
+        val huge = source(panels.url, panelModel, bytes = Long.MAX_VALUE / 4)
+        startApp(listOf(huge, balloons))
+        assertFalse(panels.file.exists())
+        assertTrue(balloons.file.exists())
+        startApp()
+        assertTrue(panels.file.exists())
+    }
+
+    @Test fun `one model that can't be saved doesn't hold up the other`() {
+        startApp()
+        arrive(panels, zip(panelModel))
+        arrive(balloons, balloonModel)
+        val inTheWay = File("${panels.file}.part/file").apply { parentFile!!.mkdirs() }
+        inTheWay.createNewFile()
+        tellApp()
+        assertFalse(panels.file.exists())
+        assertTrue(balloons.file.exists())
+        inTheWay.parentFile!!.deleteRecursively()
+        models.onAppOpened()
+        assertTrue(panels.file.exists())
+    }
+
+    @Test fun `does nothing without storage for downloads`() {
+        startApp(context = object : ContextWrapper(app) {
+            override fun getExternalFilesDir(type: String?): File? = null
+        })
+        assertEquals(emptySet<String>(), downloads().keys)
         startApp()
         assertEquals(setOf(panels.url, balloons.url), downloads().keys)
     }
 
-    @Test fun `keeps the download if it can't be saved`() {
+    /** What Android does up to version 14 when the phone is full. */
+    @Implements(DownloadManager::class)
+    class FullPhone : ShadowDownloadManager() {
+        @Implementation
+        override fun enqueue(request: DownloadManager.Request): Long = throw NullPointerException()
+    }
+
+    @Config(shadows = [FullPhone::class])
+    @Test
+    fun `doesn't crash when the phone is full`() {
         startApp()
-        folder.newFile("models") // So there can't be a folder with that name.
-        finish(balloons, balloonModel)
-        assertTrue(balloons.url in downloads())
-        folder.root.resolve("models").delete()
-        startApp()
-        assertArrayEquals(balloonModel, balloons.file.readBytes())
+        assertEquals(emptySet<String>(), savedFiles())
+    }
+
+    @Test fun `each address leads to the model it's saved as`() {
+        val files = ModelFiles(panels = File("rf-detr-nano.onnx"), balloons = File("detector-v4-s_int8.onnx"))
+        val sources = modelSources(files)
+        assertEquals(listOf(files.panels, files.balloons), sources.map { it.file })
+        for (source in sources) assertTrue(source.url, source.url.removeSuffix(".zip").endsWith("/${source.file.name}"))
     }
 }

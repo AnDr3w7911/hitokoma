@@ -7,11 +7,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
@@ -73,7 +74,7 @@ private const val FADE_MILLIS = 300
 
 @Composable
 private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownloads = koinInject()) {
-    LaunchedEffect(models) { models.start() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { models.onAppOpened() }
     val nav = rememberNavController()
     val markFailure by progress.markFailure.collectAsStateWithLifecycle()
     markFailure?.let { error ->

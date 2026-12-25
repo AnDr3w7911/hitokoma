@@ -117,6 +117,9 @@ class AppTest : WholeAppTest() {
             screen.recreate()
             waitFor("Comics")
             waitABit()
+            screen.moveToState(Lifecycle.State.CREATED)
+            screen.moveToState(Lifecycle.State.RESUMED)
+            waitABit()
             assertEquals(2, downloads.requestCount)
         }
     }

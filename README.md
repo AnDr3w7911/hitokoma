@@ -11,7 +11,8 @@ Detection will run on the phone, so no page is sent to a cloud service.
 book. Pinch or double tap to zoom in. While there's a connection, it saves the page you're on in Komga, and it opens the
 book there next time. If you left a book open and got further on another device, it offers to go to that page. Press and
 hold a book to mark it as read or unread, or use the menu while it's open. You can also read a book incognito, which
-doesn't save your progress. There's no webtoon mode or panel view yet.
+doesn't save your progress. There's no webtoon mode or panel view yet. The app does already download the models for
+finding panels.
 
 ## What it will do
 
@@ -59,8 +60,8 @@ detection isn't sure.
 
 The models aren't in the APK. Once you've signed in, the app downloads them from GitHub and Hugging Face: 111 MB, only
 over Wi-Fi or another connection without a data limit, and 127 MB once they're saved. Android's download manager does
-that, so it carries on after a lost connection and while the app is closed. A file with the wrong hash is refused and
-downloaded again.
+that, so it carries on after a lost connection and while the app is closed. A file with the wrong hash is refused. The
+app downloads it again a day later at the earliest, and also waits a day if you cancel the download.
 
 Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). Detection will happen in the background, once per
 page, and the results will be saved so turning a page never waits for a model.

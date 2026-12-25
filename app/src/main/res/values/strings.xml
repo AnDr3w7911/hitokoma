@@ -51,7 +51,9 @@
     <string name="newer_page_go">Go</string>
     <string name="newer_page_stay">Stay here</string>
 
-    <string name="model_download">Hitokoma: finding panels and balloons</string>
+    <!-- Titles of downloads. Android replaces a colon in them. -->
+    <string name="download_panels">Panel detection for Hitokoma</string>
+    <string name="download_balloons">Speech balloon detection for Hitokoma</string>
 
     <string name="error_no_address">Enter your server’s address.</string>
     <string name="error_address">That doesn’t look like a server address. It should look like https://komga.example.com or https://example.com:25600.</string>
