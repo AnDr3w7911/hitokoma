@@ -28,13 +28,20 @@ class PageDetections(
 ) {
     private val lock = Mutex()
 
+    /** How often everything was cleared. */
+    @Volatile
+    private var clears = 0
+
     /** [image] is the page as Komga sent it. [decode] gets its content, but only if the page wasn't seen before. */
     suspend fun detect(image: File, decode: suspend (ByteArray) -> PagePixels): Detection = try {
-        val content = withContext(Dispatchers.IO) { image.readBytes() }
-        val page = withContext(Dispatchers.Default) { hash(content) }
-        find(page) ?: lock.withLock {
-            // Again, because someone else may have waited for the same page.
-            find(page) ?: detector.detect(decode(content)).also { if (it is Detection.Found) save(page, it) }
+        val clearsBefore = clears
+        find(hash(read(image))) ?: lock.withLock {
+            // Read again, because pages that wait shouldn't take up memory. By now, this one may have been saved.
+            val content = read(image)
+            val page = hash(content)
+            find(page) ?: detector.detect(decode(content)).also {
+                if (it is Detection.Found && clears == clearsBefore) save(page, it)
+            }
         }
     } catch (e: CancellationException) {
         throw e
@@ -42,12 +49,19 @@ class PageDetections(
         Detection.Failed(e)
     }
 
-    /** Waits for the page that's being looked at, because it would be saved after this. */
+    /** Forgets every page. Those that someone asked for before this aren't saved any more. */
     suspend fun clear() {
-        lock.withLock { ifPossible { saved.clear() } }
+        lock.withLock {
+            clears++
+            ifPossible { saved.clear() }
+        }
     }
 
-    private fun hash(content: ByteArray) = MessageDigest.getInstance("SHA-256").digest(content).toHexString()
+    private suspend fun read(image: File) = withContext(Dispatchers.IO) { image.readBytes() }
+
+    private suspend fun hash(content: ByteArray) = withContext(Dispatchers.Default) {
+        MessageDigest.getInstance("SHA-256").digest(content).toHexString()
+    }
 
     private suspend fun find(page: String) = ifPossible {
         saved.find(page, version)?.run {

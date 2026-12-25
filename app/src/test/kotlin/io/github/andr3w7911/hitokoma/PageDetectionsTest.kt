@@ -125,7 +125,7 @@ class PageDetectionsTest {
     }
 
     @Test
-    fun `decodes the page it was asked for, although the file changed while it waited`() = runBlocking {
+    fun `saves a page under its own hash, although the file changed while it waited`() = runBlocking {
         val asked = mutableSetOf<String>()
         val saved = object : DetectionDao by database.detections() {
             override suspend fun find(page: String, model: String) = null.also { asked += page }
@@ -135,19 +135,39 @@ class PageDetectionsTest {
         detector.ready = CompletableDeferred()
         val other = async { detections.detect(image("other", "other")) }
         withTimeout(10_000) { while (detector.pages < 1) delay(10) }
-        var content = ""
-        val waiting = async {
-            detections.detect(image) {
-                content = it.decodeToString()
-                PagePixels(IntArray(1), 1, 1)
-            }
-        }
+        val waiting = async { detections.detect(image) { PagePixels(IntArray(it.size), it.size, 1) } }
         withTimeout(10_000) { while (asked.size < 2) delay(10) } // By then, it has read the file.
         image.writeText("after")
         detector.ready.complete(Unit)
         other.await()
-        waiting.await()
-        assertEquals("before", content)
+        val after = waiting.await()
+        assertEquals(listOf(panel("after".length)), (after as Detection.Found).panels)
+        assertEquals(after, detections().detect(image))
+        assertEquals("Only the other page and this one", 2, detector.pages)
+        detections().detect(image("page", "before"))
+        assertEquals(3, detector.pages)
+    }
+
+    @Test
+    fun `saves nothing if everything was cleared before it got to the page`() = runBlocking {
+        val asked = CompletableDeferred<Unit>()
+        val cleared = CompletableDeferred<Unit>()
+        val saved = object : DetectionDao by database.detections() {
+            override suspend fun find(page: String, model: String): SavedDetection? {
+                asked.complete(Unit)
+                cleared.await()
+                return null
+            }
+        }
+        val detections = detections(saved = saved)
+        val image = image("page", "page")
+        val running = async { detections.detect(image) }
+        asked.await()
+        detections.clear()
+        cleared.complete(Unit)
+        assertTrue(running.await() is Detection.Found)
+        detections().detect(image)
+        assertEquals("The page had to be looked at again", 2, detector.pages)
     }
 
     @Test
