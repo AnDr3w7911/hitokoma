@@ -111,6 +111,10 @@ private fun Book(
     LaunchedEffect(pager) {
         snapshotFlow { pager.currentPage.takeIf { pager.isAtRest } }.filterNotNull().collect { model.onPageShown(it) }
     }
+    // If Android stopped the app while a page was moving, the pager comes back between two pages and stays there.
+    LaunchedEffect(pager) {
+        if (pager.currentPageOffsetFraction != 0f) pager.scrollToPage(pager.currentPage)
+    }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     val activity = LocalActivity.current
     // When going back, the reader stops before the list is shown, as `onLeave` needs.

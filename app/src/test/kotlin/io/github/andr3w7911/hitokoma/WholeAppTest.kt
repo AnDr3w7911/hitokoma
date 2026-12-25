@@ -1,0 +1,134 @@
+package io.github.andr3w7911.hitokoma
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import io.github.andr3w7911.hitokoma.data.local.SecretCipher
+import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
+import io.ktor.client.engine.HttpClientEngine
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
+import org.koin.core.context.loadKoinModules
+import org.koin.core.context.stopKoin
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.nio.ByteBuffer
+
+/** For tests that use the real app, with only the server and the Android Keystore replaced. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE) // Needed to decode images.
+@Config(qualifiers = "w360dp-h740dp") // Robolectric's own screen is smaller than any phone's.
+abstract class WholeAppTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    protected val komga = FakeKomga(apiKey = "good-key")
+    protected var librariesClosed = false
+    protected var keyLost = false
+    protected val images get() = SingletonImageLoader.get(ApplicationProvider.getApplicationContext())
+
+    /**
+     * Robolectric's graphics library finishes setting itself up when it's first given a file or a buffer. If a second
+     * thread does the same meanwhile, it can stop the whole test run with "Class not found: java/nio/LongBuffer". The app
+     * loads several images at once, so give it a buffer before that. On Windows it reads images another way.
+     */
+    @Before
+    fun finishSettingUpGraphics() {
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocateDirect(4))
+    }
+
+    @Before
+    fun replaceOutsideWorld() {
+        loadKoinModules(
+            module {
+                single<HttpClientEngine> { komga.engine }
+                viewModel { LibrariesViewModel(get(), get()).apply { addCloseable { librariesClosed = true } } }
+                single<SecretCipher> {
+                    object : SecretCipher {
+                        override fun encrypt(plain: String) = plain.reversed()
+                        override fun decrypt(encrypted: String) = if (keyLost) null else encrypted.reversed()
+                    }
+                }
+            },
+        )
+        // In tests, Coil's cache is in the computer's temp folder, where it outlives them.
+        images.diskCache?.clear()
+    }
+
+    @OptIn(DelicateCoilApi::class)
+    @After
+    fun tearDown() {
+        stopKoin()
+        SingletonImageLoader.reset()
+    }
+
+    protected fun waitUntil(condition: () -> Boolean) = compose.waitUntil(timeoutMillis = 10_000) {
+        compose.waitForIdle() // Lets the app do its work, which a condition outside the screen wouldn't.
+        condition()
+    }
+
+    /** For something that shouldn't happen, or that can't be seen. */
+    protected fun waitABit() = repeat(20) {
+        Thread.sleep(10)
+        compose.waitForIdle()
+    }
+
+    protected fun waitFor(what: SemanticsMatcher) = waitUntil { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
+
+    protected fun waitFor(text: String) = waitFor(hasText(text))
+
+    protected fun tap(text: String) {
+        waitFor(text)
+        compose.onNodeWithText(text).performClick()
+    }
+
+    protected fun type(label: String, text: String) {
+        compose.onNodeWithText(label).performTextClearance()
+        compose.onNodeWithText(label).performTextInput(text)
+    }
+
+    protected fun signIn() {
+        waitFor("Connect to Komga")
+        type("Server address", "komga.example.com")
+        type("Email", FakeKomga.EMAIL)
+        type("Password", FakeKomga.PASSWORD)
+        tap("Connect")
+        waitFor("Comics")
+    }
+
+    protected fun openIssue1() {
+        signIn()
+        tap("Comics")
+        tap("Space / Patrol?")
+        tap("Issue 1")
+    }
+
+    protected fun openManga(volume: String) {
+        signIn()
+        tap("Comics")
+        tap("Manga")
+        tap(volume)
+    }
+
+    /** What the app told Komga so far, including what it's about to. */
+    protected fun sentProgress(bookId: String): List<Pair<String, Int?>> {
+        compose.waitForIdle()
+        runBlocking { GlobalContext.get().get<ProgressSaver>().awaitSent(bookId) }
+        return komga.sentProgress
+    }
+}

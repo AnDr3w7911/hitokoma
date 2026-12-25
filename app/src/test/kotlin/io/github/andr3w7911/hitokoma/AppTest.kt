@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
@@ -23,24 +22,23 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
@@ -49,17 +47,12 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
-import coil3.SingletonImageLoader
-import coil3.annotation.DelicateCoilApi
 import io.github.andr3w7911.hitokoma.data.komga.LocalNetworkException
-import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.ui.Load
-import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
 import io.github.andr3w7911.hitokoma.ui.connect.ConnectViewModel
 import io.github.andr3w7911.hitokoma.ui.connect.LoginEmail
 import io.github.andr3w7911.hitokoma.ui.read.ReaderViewModel
-import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -69,81 +62,20 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
-import org.koin.core.context.loadKoinModules
-import org.koin.core.context.stopKoin
-import org.koin.core.module.dsl.viewModel
-import org.koin.dsl.module
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 import java.net.SocketTimeoutException
-import java.nio.ByteBuffer
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import kotlin.math.abs
 
-/** Walks through the real app, with only the server and the Android Keystore replaced. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE) // Needed to decode images.
-@Config(qualifiers = "w360dp-h740dp") // Robolectric's own screen is smaller than any phone's.
-class AppTest {
-    @get:Rule
-    val compose = createEmptyComposeRule()
-
-    private val komga = FakeKomga(apiKey = "good-key")
-    private var librariesClosed = false
-    private var keyLost = false
-    private val images get() = SingletonImageLoader.get(ApplicationProvider.getApplicationContext())
-
-    /**
-     * Robolectric's graphics library finishes setting itself up when it's first given a file or a buffer. If a second
-     * thread does the same meanwhile, it can stop the whole test run with "Class not found: java/nio/LongBuffer". The app
-     * loads several images at once, so give it a buffer before that. On Windows it reads images another way.
-     */
-    @Before
-    fun finishSettingUpGraphics() {
-        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocateDirect(4))
-    }
-
-    @Before
-    fun replaceOutsideWorld() {
-        loadKoinModules(
-            module {
-                single<HttpClientEngine> { komga.engine }
-                viewModel { LibrariesViewModel(get(), get()).apply { addCloseable { librariesClosed = true } } }
-                single<SecretCipher> {
-                    object : SecretCipher {
-                        override fun encrypt(plain: String) = plain.reversed()
-                        override fun decrypt(encrypted: String) = if (keyLost) null else encrypted.reversed()
-                    }
-                }
-            },
-        )
-        // In tests, Coil's cache is in the computer's temp folder, where it outlives them.
-        images.diskCache?.clear()
-    }
-
-    @OptIn(DelicateCoilApi::class)
-    @After
-    fun tearDown() {
-        stopKoin()
-        SingletonImageLoader.reset()
-    }
-
-    private fun waitUntil(condition: () -> Boolean) = compose.waitUntil(timeoutMillis = 10_000) {
-        compose.waitForIdle() // Lets the app do its work, which a condition outside the screen wouldn't.
-        condition()
-    }
-
+/** Walks through the real app. */
+class AppTest : WholeAppTest() {
     /** For tests that open no screen. Compose would spend seconds looking for one. */
     private fun waitWithoutScreen(condition: () -> Boolean) {
         repeat(1_000) {
@@ -152,35 +84,6 @@ class AppTest {
             Thread.sleep(10)
         }
         fail("Nothing happened")
-    }
-
-    /** For something that shouldn't happen, or that can't be seen. */
-    private fun waitABit() = repeat(20) {
-        Thread.sleep(10)
-        compose.waitForIdle()
-    }
-
-    private fun waitFor(what: SemanticsMatcher) = waitUntil { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
-
-    private fun waitFor(text: String) = waitFor(hasText(text))
-
-    private fun tap(text: String) {
-        waitFor(text)
-        compose.onNodeWithText(text).performClick()
-    }
-
-    private fun type(label: String, text: String) {
-        compose.onNodeWithText(label).performTextClearance()
-        compose.onNodeWithText(label).performTextInput(text)
-    }
-
-    private fun signIn() {
-        waitFor("Connect to Komga")
-        type("Server address", "komga.example.com")
-        type("Email", FakeKomga.EMAIL)
-        type("Password", FakeKomga.PASSWORD)
-        tap("Connect")
-        waitFor("Comics")
     }
 
     private fun signInWithOwnKey() {
@@ -199,13 +102,6 @@ class AppTest {
     }
 
     private val appKey = "Hitokoma on ${Build.MODEL}"
-
-    private fun openIssue1() {
-        signIn()
-        tap("Comics")
-        tap("Space / Patrol?")
-        tap("Issue 1")
-    }
 
     @Test
     fun `signs in when more lines were pasted along with the address and key`() {
@@ -775,20 +671,6 @@ class AppTest {
         waitFor(hasContentDescription("Page $from"))
         compose.onNodeWithContentDescription("Page $from").performTouchInput { swipeRight() }
         waitFor(hasText("${from - 1} of ", substring = true))
-    }
-
-    private fun openManga(volume: String) {
-        signIn()
-        tap("Comics")
-        tap("Manga")
-        tap(volume)
-    }
-
-    /** What the app told Komga so far, including what it's about to. */
-    private fun sentProgress(bookId: String): List<Pair<String, Int?>> {
-        compose.waitForIdle()
-        runBlocking { GlobalContext.get().get<ProgressSaver>().awaitSent(bookId) }
-        return komga.sentProgress
     }
 
     @Test
@@ -2051,7 +1933,8 @@ class AppTest {
             }
             waitFor("2 of 190") // Closer to the next page, but not turned.
             compose.onNodeWithContentDescription("Page 1").performTouchInput {
-                repeat(2) { moveBy(Offset(-width / 10f, 0f)) } // Still closer to the next page when the finger is lifted.
+                // Still closer to the next page when the finger is lifted. Fast enough to count, also after a pause.
+                repeat(4) { moveBy(Offset(-10f, 0f)) }
                 up()
             }
             waitFor("1 of 190")
@@ -2154,6 +2037,41 @@ class AppTest {
         restoreApp(state) {
             waitFor("2 of 3")
             assertEquals("The other device got further", listOf("one" to 2), sentProgress("one"))
+        }
+    }
+
+    /** Pulls a page to where the next one starts to show, without letting go. */
+    private fun holdPagePartway() {
+        waitFor(hasContentDescription("Page 1"))
+        compose.onNodeWithContentDescription("Page 1").performTouchInput {
+            down(centerRight)
+            repeat(4) { moveBy(Offset(-width / 10f, 0f)) }
+        }
+        compose.onNodeWithContentDescription("Page 2").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a page that's being dragged when the phone is turned moves into place`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            holdPagePartway()
+            scenario.recreate()
+            waitFor(hasContentDescription("Page 1"))
+            compose.onNodeWithContentDescription("Page 1").assertLeftPositionInRootIsEqualTo(0.dp)
+            assertEquals(emptyList<Any>(), sentProgress("one"))
+        }
+    }
+
+    @Test
+    fun `saves the first page turned to after Android closed the app in the middle of a swipe`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            holdPagePartway()
+            scenario.savedState()
+        }
+        restoreApp(state) {
+            swipeToNextPage(from = 1)
+            assertEquals(listOf("one" to 2), sentProgress("one"))
         }
     }
 

@@ -87,6 +87,10 @@ class FakeKomga(apiKey: String) {
     /** How often the image at a path has changed. */
     val imageVersions = ConcurrentHashMap<String, Int>()
 
+    /** What every page looks like, for tests where that matters. Otherwise pages are tiny and blank. */
+    @Volatile
+    var pageImage: ByteArray? = null
+
     /** The `If-Modified-Since` header of each request for a page the app had saved. */
     val pagesSavedSince = CopyOnWriteArrayList<String>()
 
@@ -168,6 +172,10 @@ class FakeKomga(apiKey: String) {
     var imageFailure: IOException? = null
 
     val engine = MockEngine { request ->
+        // For an image that may only come from the phone. OkHttp gives this answer itself, without asking the server.
+        if ("only-if-cached" in request.headers[HttpHeaders.CacheControl].orEmpty()) {
+            return@MockEngine respondError(HttpStatusCode.GatewayTimeout)
+        }
         failure?.let { throw it }
         val path = request.url.encodedPath
         val isPage = path.substringBeforeLast('/').endsWith("/pages")
@@ -202,7 +210,7 @@ class FakeKomga(apiKey: String) {
                     else -> {
                         sentImages += path
                         respond(
-                            png(width = 20 + (imageVersions[path] ?: 0)),
+                            pageImage?.takeIf { isPage } ?: png(width = 20 + (imageVersions[path] ?: 0)),
                             headers = headers {
                                 append(HttpHeaders.ContentType, "image/png")
                                 append(HttpHeaders.ETag, etag)
