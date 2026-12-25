@@ -26,7 +26,11 @@ class PageDetections(
     private val saved: DetectionDao,
     private val version: String,
 ) {
-    private val lock = Mutex()
+    /** Held while a page is looked at, because that's done one at a time. */
+    private val looking = Mutex()
+
+    /** Held while the database is changed, so that nothing old is saved after it was cleared. */
+    private val changing = Mutex()
 
     /** How often everything was cleared. */
     @Volatile
@@ -35,12 +39,12 @@ class PageDetections(
     /** [image] is the page as Komga sent it. [decode] gets its content, but only if the page wasn't seen before. */
     suspend fun detect(image: File, decode: suspend (ByteArray) -> PagePixels): Detection = try {
         val clearsBefore = clears
-        find(hash(read(image))) ?: lock.withLock {
+        find(hash(read(image))) ?: looking.withLock {
             // Read again, because pages that wait shouldn't take up memory. By now, this one may have been saved.
             val content = read(image)
             val page = hash(content)
             find(page) ?: detector.detect(decode(content)).also {
-                if (it is Detection.Found && clears == clearsBefore) save(page, it)
+                if (it is Detection.Found) save(page, it, clearsBefore)
             }
         }
     } catch (e: CancellationException) {
@@ -51,7 +55,7 @@ class PageDetections(
 
     /** Forgets every page. Those that someone asked for before this aren't saved any more. */
     suspend fun clear() {
-        lock.withLock {
+        changing.withLock {
             clears++
             ifPossible { saved.clear() }
         }
@@ -69,10 +73,12 @@ class PageDetections(
         }
     }
 
-    private suspend fun save(page: String, found: Detection.Found) {
+    private suspend fun save(page: String, found: Detection.Found, clearsBefore: Int) {
         val panels = found.panels.map { it.toSaved() }
         val balloons = found.balloons.map { it.toSaved() }
-        ifPossible { saved.save(SavedDetection(page, version, panels, balloons)) }
+        changing.withLock {
+            if (clears == clearsBefore) ifPossible { saved.save(SavedDetection(page, version, panels, balloons)) }
+        }
     }
 
     /** Nothing depends on the database. Without it, for example when the phone is full, pages are looked at again. */
@@ -80,7 +86,7 @@ class PageDetections(
         use()
     } catch (e: CancellationException) {
         throw e
-    } catch (_: Exception) { // Room has its own kinds, for example when it can't open the file.
+    } catch (_: Throwable) { // Room doesn't only throw SQLExceptions, for example when it can't open the file.
         null
     }
 }

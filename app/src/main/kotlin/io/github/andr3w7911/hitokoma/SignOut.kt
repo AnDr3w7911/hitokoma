@@ -38,6 +38,7 @@ class SignOut(
                 // It stays in Komga's list, but this phone can't use it any more.
             }
         }
+        detections.clear()
         val images = SingletonImageLoader.get(context)
         images.memoryCache?.clear()
         try {
@@ -45,7 +46,6 @@ class SignOut(
         } catch (_: IOException) {
             // What's left can't be opened from the app, and makes way for new images.
         }
-        detections.clear()
         true
     }
 }

@@ -177,9 +177,31 @@ class PageDetectionsTest {
         detector.ready = CompletableDeferred()
         val running = async { detections.detect(image) }
         withTimeout(10_000) { while (detector.pages < 1) delay(10) }
+        withTimeout(10_000) { detections.clear() } // Doesn't wait for the page.
+        detector.ready.complete(Unit)
+        running.await()
+        detections.detect(image)
+        assertEquals("The page had to be looked at again", 2, detector.pages)
+    }
+
+    @Test
+    fun `also clears a page that's just being saved`() = runBlocking {
+        val saving = CompletableDeferred<Unit>()
+        val ready = CompletableDeferred<Unit>()
+        val saved = object : DetectionDao by database.detections() {
+            override suspend fun save(detection: SavedDetection) {
+                saving.complete(Unit)
+                ready.await()
+                database.detections().save(detection)
+            }
+        }
+        val detections = detections(saved = saved)
+        val image = image("page", "page")
+        val running = async { detections.detect(image) }
+        saving.await()
         val clearing = async { detections.clear() }
         delay(200) // Long enough to clear it too early.
-        detector.ready.complete(Unit)
+        ready.complete(Unit)
         running.await()
         clearing.await()
         detections.detect(image)
@@ -198,7 +220,7 @@ class PageDetectionsTest {
 
     @Test
     fun `works without the database`() = runTest {
-        for (problem in listOf(SQLException(), IllegalStateException())) {
+        for (problem in listOf(SQLException(), IllegalStateException(), OutOfMemoryError())) {
             val broken = object : DetectionDao {
                 override suspend fun find(page: String, model: String) = throw problem
                 override suspend fun save(detection: SavedDetection) = throw problem
