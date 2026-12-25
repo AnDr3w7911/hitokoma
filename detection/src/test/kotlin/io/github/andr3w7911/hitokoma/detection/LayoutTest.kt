@@ -62,6 +62,8 @@ class LayoutTest {
         assertTrue(isPanelMissing(listOf(topLeft), balloonAt(topLeft.right + 0.015f)))
     }
 
-    @Test fun `ignores a copyright line at the bottom`() =
+    @Test fun `ignores a copyright line at the bottom, but not a balloon that reaches down there`() {
         assertFalse(isPanelMissing(listOf(topLeft), listOf(box(0.4f, 0.97f, 0.6f, 0.99f))))
+        assertTrue(isPanelMissing(listOf(topLeft), listOf(box(0.4f, 0.8f, 0.6f, 0.99f))))
+    }
 }

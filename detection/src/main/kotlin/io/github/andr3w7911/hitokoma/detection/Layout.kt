@@ -18,7 +18,7 @@ private const val OVERLAP = 0.025f
 /** How far outside of a panel a balloon's center can be. */
 private const val EDGE = 0.01f
 
-/** Below this are copyright lines, which aren't in a panel. */
+/** What has its center below this is a copyright line, which isn't in a panel. */
 private const val FOOTER = 0.975f
 
 /** Sorts panels by cutting the page into rows, then each row into columns, and so on. */
@@ -49,7 +49,7 @@ private fun cut(
 
 /** True if a balloon is outside of every panel, because the panel around it was probably missed. */
 fun isPanelMissing(panels: List<PageBox>, balloons: List<PageBox>): Boolean = balloons.any { balloon ->
-    balloon.bottom < FOOTER && panels.none { panel ->
+    balloon.centerY < FOOTER && panels.none { panel ->
         balloon.centerX in panel.left - EDGE..panel.right + EDGE &&
             balloon.centerY in panel.top - EDGE..panel.bottom + EDGE
     }
