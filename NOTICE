@@ -1,10 +1,10 @@
 Hitokoma
 Copyright 2026 Andrew (AnDr3w7911)
 
-Panel detection isn't in the app yet. It will be based on the approach used in Komelia
-(https://github.com/Snd-R/Komelia), by Snd-R, licensed under the Apache License 2.0.
+Panel detection is based on the approach used in Komelia (https://github.com/Snd-R/Komelia), by Snd-R, licensed under
+the Apache License 2.0.
 
-The app will use these models. They are not part of this repository.
+Panel detection needs these models. They are not part of this repository.
 
 - rf-detr-nano, the panel model, by Snd-R
   https://github.com/Snd-R/komelia-onnxruntime, Apache License 2.0

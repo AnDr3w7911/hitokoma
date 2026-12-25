@@ -46,7 +46,9 @@ Debug builds also accept `http://localhost`, to reach a test server on your comp
 
 ## How detection works
 
-This is the design, tested in a separate prototype. The code isn't in this repo yet.
+The code for this is in `:detection`, moved here from a separate prototype. The app doesn't use it yet: what's still
+planned is downloading the models, detecting in the background, saving the results and showing the whole page when
+detection isn't sure.
 
 1. **Find the panels.** The page is turned to grayscale, shrunk to 384×384 and run through rf-detr-nano, a small object
    detection model trained to find comic panels.
@@ -55,8 +57,10 @@ This is the design, tested in a separate prototype. The code isn't in this repo 
 4. **Check the result.** If a balloon lies outside every panel, a panel was probably missed, so the reader shows the whole
    page. It does the same when a model fails or isn't confident.
 
-Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). Detection happens in the background, once per page,
-and the results are saved so turning a page never waits for a model.
+Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). Detection will happen in the background, once per
+page, and the results will be saved so turning a page never waits for a model.
+
+By default, ONNX Runtime tells Microsoft how it's used. That's turned off here, in the app and in the tests.
 
 In the prototype, tested on 50 pages from 23 books:
 
@@ -85,7 +89,7 @@ CI runs the same command on every push.
 | `:data:komga` | Komga API client |
 | `:data:local` | The saved server and its encrypted API key. Later also the database, downloads and saved detection results |
 | `:reader` | Page renderer. Later also guided view and bubble zoom |
-| `:detection` | Empty for now. Later it will run the models and turn their output into panels and balloons |
+| `:detection` | Runs the models to find panels and balloons, and puts panels in reading order. The app doesn't use it yet |
 
 ## Credits
 

@@ -38,6 +38,16 @@ After changing `:data:local`, run it with a phone or emulator connected:
 ./gradlew :data:local:connectedDebugAndroidTest
 ```
 
+CI also skips the test that compares panel detection with the prototype, because it needs the models and real comic
+pages. After changing how `:detection` finds panels or balloons, run it with folders from outside this repo:
+
+```
+./gradlew :detection:testDebugUnitTest -Pmodels=<folder> -Ppages=<folder>
+```
+
+The first has `rf-detr-nano.onnx` and `detector-v4-s_int8.onnx`. The second has `expected.tsv` and a `pages` folder,
+like the prototype's `app/src/main/assets`.
+
 On a phone, update with `adb install -r`. Uninstalling the app also removes the saved server and API key from the phone,
 but leaves the key in Komga.
 
@@ -51,6 +61,8 @@ but leaves the key in Komga.
   `http://localhost`, for a test server reached through `adb reverse`.
 - **Keys in Komga:** only remove a key the app made itself. One the user pasted in may be in use elsewhere.
 - **Detection never gets in the way of reading.** If it fails or isn't sure, show the whole page.
+- **ONNX Runtime's telemetry stays off.** It's on by default and starts with the app. `:detection` turns it off in its
+  manifest, in `Models.kt` and for its tests. Check all three when updating it.
 - **Some versions are held back on purpose.** Compose and Coil stay where they are until the project moves to SDK 37.1.
   The comments in [libs.versions.toml](gradle/libs.versions.toml) say why, and lint's "newer version" warnings for them
   are expected. For anything else lint says is out of date, mention it and ask before updating.

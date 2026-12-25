@@ -1,0 +1,64 @@
+package io.github.andr3w7911.hitokoma.detection
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LayoutTest {
+    private fun box(left: Float, top: Float, right: Float, bottom: Float) =
+        PageBox(left, top, right, bottom, score = 1f)
+
+    private val topLeft = box(0.05f, 0.05f, 0.48f, 0.45f)
+    private val topRight = box(0.52f, 0.05f, 0.95f, 0.45f)
+    private val bottom = box(0.05f, 0.5f, 0.95f, 0.95f)
+
+    private fun assertOrder(vararg expected: PageBox, rightToLeft: Boolean = false) {
+        assertEquals(expected.toList(), readingOrder(expected.reversed(), rightToLeft))
+        assertEquals(expected.toList(), readingOrder(expected.sortedBy { it.right }, rightToLeft))
+    }
+
+    @Test fun `reads rows from left to right`() = assertOrder(topLeft, topRight, bottom)
+
+    @Test fun `reads manga from right to left`() = assertOrder(topRight, topLeft, bottom, rightToLeft = true)
+
+    @Test fun `reads a tall panel before the ones beside it`() {
+        val tall = box(0.05f, 0.05f, 0.45f, 0.95f)
+        val upper = box(0.5f, 0.05f, 0.95f, 0.5f)
+        val lower = box(0.5f, 0.52f, 0.95f, 0.95f)
+        assertOrder(tall, upper, lower)
+        assertOrder(upper, lower, tall, rightToLeft = true)
+    }
+
+    @Test fun `panels in a row can overlap a little`() =
+        assertOrder(topLeft.copy(right = 0.53f), topRight, bottom.copy(top = 0.44f))
+
+    @Test fun `goes by the top and the side where panels overlap too much to cut the page`() {
+        // Each reaches into the next one, around a small panel in the middle.
+        val above = box(0f, 0f, 0.7f, 0.4f)
+        val right = box(0.6f, 0f, 1f, 0.7f)
+        val left = box(0f, 0.3f, 0.4f, 1f)
+        val below = box(0.3f, 0.6f, 1f, 1f)
+        assertOrder(above, right, left, below)
+        assertOrder(right, above, left, below, rightToLeft = true)
+    }
+
+    @Test fun `a page can have one panel or none`() {
+        assertOrder(bottom)
+        assertEquals(emptyList<PageBox>(), readingOrder(emptyList(), rightToLeft = true))
+    }
+
+    @Test fun `a balloon outside of every panel means that one is missing`() {
+        val balloon = box(0.3f, 0.7f, 0.5f, 0.8f)
+        assertTrue(isPanelMissing(listOf(topLeft, topRight), listOf(balloon)))
+        assertFalse(isPanelMissing(listOf(topLeft, topRight, bottom), listOf(balloon)))
+        assertTrue(isPanelMissing(emptyList(), listOf(balloon)))
+        assertFalse(isPanelMissing(listOf(topLeft), emptyList()))
+    }
+
+    @Test fun `a balloon can reach out of its panel`() =
+        assertFalse(isPanelMissing(listOf(topLeft), listOf(box(0.4f, 0.3f, 0.55f, 0.4f))))
+
+    @Test fun `ignores a copyright line at the bottom`() =
+        assertFalse(isPanelMissing(listOf(topLeft), listOf(box(0.4f, 0.97f, 0.6f, 0.99f))))
+}
