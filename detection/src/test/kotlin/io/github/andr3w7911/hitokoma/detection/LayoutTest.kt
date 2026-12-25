@@ -67,6 +67,24 @@ class LayoutTest {
         assertOrder(right, above, left, below, rightToLeft = true)
     }
 
+    @Test fun `a panel that overlaps too much doesn't change the order of the ones after it`() {
+        val behind = box(0f, 0f, 1f, 1f)
+        val upper = box(0.05f, 0.1f, 0.48f, 0.5f)
+        val lower = box(0.05f, 0.52f, 0.48f, 0.95f)
+        val tall = box(0.52f, 0.1f, 0.95f, 0.95f)
+        assertOrder(behind, upper, lower, tall)
+        assertOrder(behind, tall, upper, lower, rightToLeft = true)
+    }
+
+    @Test fun `a thin strip can overlap the row under it a little`() {
+        val strip = box(0.06f, 0.05f, 0.95f, 0.09f)
+        assertOrder(strip, topLeft.copy(top = 0.083f), topRight.copy(top = 0.083f))
+        assertOrder(strip, topRight.copy(top = 0.083f), topLeft.copy(top = 0.083f), rightToLeft = true)
+    }
+
+    @Test fun `a broken box doesn't break the page`() =
+        assertEquals(2, readingOrder(listOf(topLeft, topLeft.copy(top = Float.NaN)), rightToLeft = false).size)
+
     @Test fun `a page can have one panel or none`() {
         assertOrder(bottom)
         assertEquals(emptyList<PageBox>(), readingOrder(emptyList(), rightToLeft = true))

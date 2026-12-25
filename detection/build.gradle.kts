@@ -13,6 +13,7 @@ android {
             test.environment("ORT_DISABLE_TELEMETRY", "1")
             test.jvmArgs("--enable-native-access=ALL-UNNAMED") // ONNX Runtime is native code.
             test.systemProperty("java.io.tmpdir", test.temporaryDir) // On Windows, it leaves a copy of itself there.
+            test.doFirst { temporaryDir.listFiles()?.forEach { it.deleteRecursively() } }
             for (name in listOf("models", "pages")) {
                 val folder = providers.gradleProperty(name).orNull?.let(rootDir::resolve)
                 test.systemProperty(name, folder ?: "")
