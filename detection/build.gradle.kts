@@ -12,10 +12,11 @@ android {
         unitTests.all { test ->
             test.environment("ORT_DISABLE_TELEMETRY", "1")
             test.jvmArgs("--enable-native-access=ALL-UNNAMED") // ONNX Runtime is native code.
+            test.systemProperty("java.io.tmpdir", test.temporaryDir) // On Windows, it leaves a copy of itself there.
             for (name in listOf("models", "pages")) {
-                val folder = providers.gradleProperty(name)
-                test.systemProperty(name, folder.getOrElse(""))
-                test.inputs.files(folder.map { listOf(it) }.orElse(emptyList())) // Runs again if a file in it changes.
+                val folder = providers.gradleProperty(name).orNull?.let(rootDir::resolve)
+                test.systemProperty(name, folder ?: "")
+                test.inputs.files(listOfNotNull(folder)) // Runs again if a file in it changes.
             }
         }
     }
