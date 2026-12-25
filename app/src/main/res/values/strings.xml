@@ -20,6 +20,8 @@
     <string name="connect_key">API key</string>
     <string name="connect_key_help">In Komga’s web page, open your account settings, then API Keys, and create one for this phone.</string>
     <string name="connect_button">Connect</string>
+    <!-- The files are in ModelDownloads.kt. -->
+    <string name="connect_download">The first time you connect, Hitokoma downloads 111 MB over Wi-Fi from GitHub and Hugging Face, to find panels and speech balloons.</string>
 
     <string name="libraries">Libraries</string>
     <string name="libraries_empty">This user can’t see any libraries.</string>

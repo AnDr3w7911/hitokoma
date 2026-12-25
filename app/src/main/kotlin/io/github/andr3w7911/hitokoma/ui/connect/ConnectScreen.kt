@@ -113,6 +113,11 @@ fun ConnectScreen(model: ConnectViewModel = koinViewModel()) {
             TextButton(model::switchMethod, enabled = !model.connecting) {
                 Text(stringResource(if (model.usesOwnKey) R.string.connect_use_password else R.string.connect_use_key))
             }
+            Text(
+                stringResource(R.string.connect_download),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

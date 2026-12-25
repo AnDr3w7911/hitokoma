@@ -36,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -111,6 +112,7 @@ class AppTest : WholeAppTest() {
         val downloads = shadowOf(app.getSystemService(DownloadManager::class.java))
         ActivityScenario.launch(MainActivity::class.java).use { screen ->
             waitFor("Connect to Komga")
+            compose.onNodeWithText("downloads 111 MB", substring = true).performScrollTo().assertIsDisplayed()
             waitABit()
             assertEquals(0, downloads.requestCount)
             signIn()
