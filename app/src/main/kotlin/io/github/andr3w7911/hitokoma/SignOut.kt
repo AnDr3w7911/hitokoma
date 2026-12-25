@@ -1,11 +1,9 @@
 package io.github.andr3w7911.hitokoma
 
 import android.content.Context
-import android.database.SQLException
 import coil3.SingletonImageLoader
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
-import io.github.andr3w7911.hitokoma.data.local.DetectionDao
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -21,7 +19,7 @@ class SignOut(
     private val context: Context,
     private val store: ServerStore,
     private val api: KomgaApi,
-    private val detections: DetectionDao,
+    private val detections: PageDetections,
 ) {
     /** Once started, this finishes even if the screen it was started from closes. False if the key is still saved. */
     suspend operator fun invoke(): Boolean = withContext(NonCancellable + Dispatchers.IO) {
@@ -40,11 +38,6 @@ class SignOut(
                 // It stays in Komga's list, but this phone can't use it any more.
             }
         }
-        try {
-            detections.clear()
-        } catch (_: SQLException) {
-            // What's left are numbers, without the names of books.
-        }
         val images = SingletonImageLoader.get(context)
         images.memoryCache?.clear()
         try {
@@ -52,6 +45,7 @@ class SignOut(
         } catch (_: IOException) {
             // What's left can't be opened from the app, and makes way for new images.
         }
+        detections.clear()
         true
     }
 }

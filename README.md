@@ -65,9 +65,9 @@ before it tries again, or a day if you cancelled it. A file with the wrong hash 
 Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). Detection will happen in the background, so
 turning a page never waits for a model.
 
-Each page is only looked at once. What was found is saved under a hash of the page's image, together with the version of
-the models. So it's still there after a book was moved or renamed in Komga, and a page is looked at again when its image
-or the models change. Signing out deletes it.
+Each page will only be looked at once. The code for that is ready, but nothing uses it yet. It saves what was found
+under a hash of the page's image, together with the version of the models. So it's still there after a book was moved or
+renamed in Komga, and a page is looked at again when its image or the models change. Signing out deletes it.
 
 By default, ONNX Runtime tells Microsoft how it's used. That's turned off here, in the app and in the tests. Only on
 Windows, the tests can't keep it from reporting to Windows that it started.
@@ -95,7 +95,7 @@ CI runs the same command on every push.
 
 | Module | Holds |
 | --- | --- |
-| `:app` | Screens and navigation. Also saving progress, signing out, downloading the models, looking at each page only once, and the rules for saved images and the home network |
+| `:app` | Screens and navigation. Also saving progress, signing out, downloading the models, saving what they found, and the rules for saved images and the home network |
 | `:data:komga` | Komga API client |
 | `:data:local` | The saved server and its encrypted API key, and the database with what was found on each page. Later also downloads |
 | `:reader` | Page renderer. Later also guided view and bubble zoom |

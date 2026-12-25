@@ -7,7 +7,6 @@ import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
 import io.github.andr3w7911.hitokoma.data.local.KeystoreCipher
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
-import io.github.andr3w7911.hitokoma.detection.DETECTION_VERSION
 import io.github.andr3w7911.hitokoma.detection.ModelFiles
 import io.github.andr3w7911.hitokoma.detection.OnnxPanelDetector
 import io.github.andr3w7911.hitokoma.detection.PanelDetector
@@ -64,10 +63,7 @@ val appModule = module {
     }
     single { ModelDownloads(androidContext(), modelSources(get()), CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
     single<PanelDetector> { OnnxPanelDetector(get(), CoroutineScope(SupervisorJob() + Dispatchers.Default)) }
-    single {
-        val models = modelSources(get()).joinToString("-") { it.sha256.take(8) }
-        PageDetections(get(), get(), model = "$DETECTION_VERSION-$models")
-    }
+    single { PageDetections(get(), get(), detectionVersion(modelSources(get()))) }
 
     viewModelOf(::ConnectViewModel)
     viewModelOf(::LibrariesViewModel)

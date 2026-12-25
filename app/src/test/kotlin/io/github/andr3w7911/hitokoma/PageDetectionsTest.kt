@@ -58,8 +58,8 @@ class PageDetectionsTest {
 
     private fun image(name: String, content: String): File = File(folder.root, name).apply { writeText(content) }
 
-    private fun detections(model: String = "model", saved: DetectionDao = database.detections()) =
-        PageDetections(detector, saved, model)
+    private fun detections(version: String = "version", saved: DetectionDao = database.detections()) =
+        PageDetections(detector, saved, version)
 
     private suspend fun PageDetections.detect(image: File, width: Int = 1) = detect(image) {
         decoded++
@@ -119,8 +119,51 @@ class PageDetectionsTest {
     @Test
     fun `says so when the image can't be read`() = runTest {
         assertTrue(detections().detect(File(folder.root, "gone")) is Detection.Failed)
-        val broken = detections().detect(image("page", "page")) { throw IOException() }
-        assertTrue(broken is Detection.Failed)
+        for (problem in listOf(IOException(), IllegalArgumentException(), OutOfMemoryError())) {
+            assertEquals(Detection.Failed(problem), detections().detect(image("page", "page")) { throw problem })
+        }
+    }
+
+    @Test
+    fun `decodes the page it was asked for, although the file changed while it waited`() = runBlocking {
+        val asked = mutableSetOf<String>()
+        val saved = object : DetectionDao by database.detections() {
+            override suspend fun find(page: String, model: String) = null.also { asked += page }
+        }
+        val detections = detections(saved = saved)
+        val image = image("page", "before")
+        detector.ready = CompletableDeferred()
+        val other = async { detections.detect(image("other", "other")) }
+        withTimeout(10_000) { while (detector.pages < 1) delay(10) }
+        var content = ""
+        val waiting = async {
+            detections.detect(image) {
+                content = it.decodeToString()
+                PagePixels(IntArray(1), 1, 1)
+            }
+        }
+        withTimeout(10_000) { while (asked.size < 2) delay(10) } // By then, it has read the file.
+        image.writeText("after")
+        detector.ready.complete(Unit)
+        other.await()
+        waiting.await()
+        assertEquals("before", content)
+    }
+
+    @Test
+    fun `saves nothing after everything was cleared`() = runBlocking {
+        val detections = detections()
+        val image = image("page", "page")
+        detector.ready = CompletableDeferred()
+        val running = async { detections.detect(image) }
+        withTimeout(10_000) { while (detector.pages < 1) delay(10) }
+        val clearing = async { detections.clear() }
+        delay(200) // Long enough to clear it too early.
+        detector.ready.complete(Unit)
+        running.await()
+        clearing.await()
+        detections.detect(image)
+        assertEquals("The page had to be looked at again", 2, detector.pages)
     }
 
     @Test
@@ -135,13 +178,24 @@ class PageDetectionsTest {
 
     @Test
     fun `works without the database`() = runTest {
-        val broken = object : DetectionDao {
-            override suspend fun find(page: String, model: String) = throw SQLException()
-            override suspend fun save(detection: SavedDetection) = throw SQLException()
-            override suspend fun clear() = throw SQLException()
+        for (problem in listOf(SQLException(), IllegalStateException())) {
+            val broken = object : DetectionDao {
+                override suspend fun find(page: String, model: String) = throw problem
+                override suspend fun save(detection: SavedDetection) = throw problem
+                override suspend fun clear() = throw problem
+            }
+            val detections = detections(saved = broken)
+            assertEquals(listOf(panel(1)), (detections.detect(image("page", "page")) as Detection.Found).panels)
+            detections.clear()
         }
-        val found = detections(saved = broken).detect(image("page", "page")) as Detection.Found
-        assertEquals(listOf(panel(1)), found.panels)
+    }
+
+    @Test
+    fun `has another version when either model changes`() {
+        fun version(panels: String, balloons: String) =
+            detectionVersion(listOf(panels, balloons).map { ModelSource(0, "", sha256 = it, bytes = 1, File("model")) })
+        assertEquals(version("a", "b"), version("a", "b"))
+        assertEquals(3, setOf(version("a", "b"), version("c", "b"), version("a", "c")).size)
     }
 }
 
