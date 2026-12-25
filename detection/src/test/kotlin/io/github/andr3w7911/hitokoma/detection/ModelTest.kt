@@ -76,6 +76,7 @@ class ModelTest {
         val detector = OnnxPanelDetector(files, CoroutineScope(Dispatchers.Default))
         val found = runBlocking {
             pages.map { page -> detector.detect(decode(page.image)).let { it as? Detection.Found ?: error("$it") } }
+                .also { detector.close() }
         }
         assertSame("panels", pages.map { it.panels }, found.map { it.panels })
         assertSame("balloons", pages.map { it.balloons }, found.map { it.balloons })

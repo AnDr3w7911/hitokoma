@@ -4,6 +4,9 @@ Copyright 2026 Andrew (AnDr3w7911)
 Panel detection is based on the approach used in Komelia (https://github.com/Snd-R/Komelia), by Snd-R, licensed under
 the Apache License 2.0.
 
+The app includes ONNX Runtime (https://github.com/microsoft/onnxruntime), which runs the models.
+Copyright Microsoft Corporation, licensed under the MIT License.
+
 Panel detection needs these models. They are not part of this repository.
 
 - rf-detr-nano, the panel model, by Snd-R

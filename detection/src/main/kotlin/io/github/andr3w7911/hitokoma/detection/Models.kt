@@ -28,10 +28,7 @@ internal class PanelModel(file: File) : Model {
     private val session = Onnx.open(file)
 
     override fun detect(page: PagePixels): List<PageBox> {
-        val gray = page.shrink(SIZE, gray = true)
-        input.clear()
-        for (channel in 0..2) for (value in gray) input.put((value / 255 - MEAN[channel]) / DEVIATION[channel])
-        input.flip()
+        input.putGray(page, SIZE)
         return imageTensor(input, SIZE).use { image ->
             session.run(mapOf("input" to image)).use {
                 panelBoxes(boxes = it.tensor("dets").floatBuffer, labels = it.tensor("labels").floatBuffer)
@@ -43,10 +40,6 @@ internal class PanelModel(file: File) : Model {
 
     private companion object {
         const val SIZE = 384
-
-        // What the model was trained with: the average of each color in its pictures, and how much it varies.
-        val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
-        val DEVIATION = floatArrayOf(0.229f, 0.224f, 0.225f)
     }
 }
 
@@ -56,10 +49,7 @@ internal class BalloonModel(file: File) : Model {
     private val session = Onnx.open(file)
 
     override fun detect(page: PagePixels): List<PageBox> {
-        val colors = page.shrink(SIZE, gray = false)
-        input.clear()
-        for (channel in 0..2) for (pixel in 0 until SIZE * SIZE) input.put(colors[pixel * 3 + channel] / 255)
-        input.flip()
+        input.putColors(page, SIZE)
         val pageSize = LongBuffer.wrap(longArrayOf(page.width.toLong(), page.height.toLong()))
         return imageTensor(input, SIZE).use { image ->
             OnnxTensor.createTensor(Onnx.environment, pageSize, longArrayOf(1, 2)).use { size ->
@@ -81,6 +71,26 @@ internal class BalloonModel(file: File) : Model {
     private companion object {
         const val SIZE = 640
     }
+}
+
+/** What the panel model was trained with: the average red, green and blue of its pictures, and how much they vary. */
+private val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
+private val DEVIATION = floatArrayOf(0.229f, 0.224f, 0.225f)
+
+/** Puts in the page in gray, once for each color the panel model expects. */
+internal fun FloatBuffer.putGray(page: PagePixels, size: Int) {
+    val gray = page.shrink(size, gray = true)
+    clear()
+    for (channel in 0..2) for (value in gray) put((value / 255 - MEAN[channel]) / DEVIATION[channel])
+    flip()
+}
+
+/** Puts in all of the page's red first, then its green and its blue. */
+internal fun FloatBuffer.putColors(page: PagePixels, size: Int) {
+    val colors = page.shrink(size, gray = false)
+    clear()
+    for (channel in 0..2) for (pixel in 0 until size * size) put(colors[pixel * 3 + channel] / 255)
+    flip()
 }
 
 /**
@@ -126,7 +136,8 @@ private object Onnx {
         Os.setenv("ORT_DISABLE_TELEMETRY", "1", true)
     }
 
-    val environment: OrtEnvironment = OrtEnvironment.getEnvironment()
+    // For tests on Windows, where the library doesn't know the variable. It may already have reported that it started.
+    val environment: OrtEnvironment = OrtEnvironment.getEnvironment().apply { setTelemetry(false) }
 
     fun open(model: File): OrtSession = OrtSession.SessionOptions().use { options ->
         options.setIntraOpNumThreads(THREADS)

@@ -9,17 +9,20 @@ android {
     defaultConfig { minSdk = libs.versions.minSdk.get().toInt() }
     testOptions {
         unitTests.isReturnDefaultValues = true // `Os.setenv` only works on Android, so the tests get this from here.
-        unitTests.all {
-            it.environment("ORT_DISABLE_TELEMETRY", "1")
-            it.systemProperty("models", providers.gradleProperty("models").getOrElse(""))
-            it.systemProperty("pages", providers.gradleProperty("pages").getOrElse(""))
-            it.jvmArgs("--enable-native-access=ALL-UNNAMED") // ONNX Runtime is native code.
+        unitTests.all { test ->
+            test.environment("ORT_DISABLE_TELEMETRY", "1")
+            test.jvmArgs("--enable-native-access=ALL-UNNAMED") // ONNX Runtime is native code.
+            for (name in listOf("models", "pages")) {
+                val folder = providers.gradleProperty(name)
+                test.systemProperty(name, folder.getOrElse(""))
+                test.inputs.files(folder.map { listOf(it) }.orElse(emptyList())) // Runs again if a file in it changes.
+            }
         }
     }
 }
 
 dependencies {
-    implementation(libs.coroutines.core)
+    api(libs.coroutines.core)
     implementation(libs.onnxruntime.android)
 
     testImplementation(libs.coroutines.test)

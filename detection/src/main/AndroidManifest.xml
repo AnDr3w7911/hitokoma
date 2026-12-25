@@ -2,15 +2,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- ONNX Runtime uses these only to tell Microsoft how it's used. Models.kt turns that off too. -->
+    <!--
+      ONNX Runtime uses these only to tell Microsoft how it's used. Models.kt turns that off too.
+      They're only there to remove when the app is built, and TelemetryTest checks that. This module alone would warn.
+    -->
     <uses-permission
         android:name="android.permission.ACCESS_NETWORK_STATE"
+        tools:ignore_warning="true"
         tools:node="remove" />
 
     <application>
         <provider
             android:name="ai.onnxruntime.TelemetryInitializer"
             android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:ignore_warning="true"
             tools:node="remove" />
     </application>
 

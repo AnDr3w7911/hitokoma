@@ -1,10 +1,12 @@
 package io.github.andr3w7911.hitokoma.detection
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,10 +60,16 @@ class OnnxPanelDetector internal constructor(
         }
     }
 
-    private fun find(page: PagePixels): Detection {
+    /** A model can't be stopped, but if nobody waits for this page any more, the next one isn't started. */
+    private fun CoroutineScope.find(page: PagePixels): Detection {
         try {
             val loaded = models ?: load()?.also { models = it } ?: return Detection.ModelsMissing
-            return Detection.Found(loaded.panels.detect(page), loaded.balloons.detect(page))
+            ensureActive()
+            val panels = loaded.panels.detect(page)
+            ensureActive()
+            return Detection.Found(panels, loaded.balloons.detect(page))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) { // Not only exceptions: the native code can be missing, and memory can run out.
             return Detection.Failed(e)
         }

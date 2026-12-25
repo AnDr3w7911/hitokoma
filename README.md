@@ -60,7 +60,8 @@ detection isn't sure.
 Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). Detection will happen in the background, once per
 page, and the results will be saved so turning a page never waits for a model.
 
-By default, ONNX Runtime tells Microsoft how it's used. That's turned off here, in the app and in the tests.
+By default, ONNX Runtime tells Microsoft how it's used. That's turned off here, in the app and in the tests. Only on
+Windows, the tests can't keep it from reporting to Windows that it started.
 
 In the prototype, tested on 50 pages from 23 books:
 
@@ -96,6 +97,7 @@ CI runs the same command on every push.
 - [Komelia](https://github.com/Snd-R/Komelia) by Snd-R: the panel model and the approach to panel detection
 - [ogkalu](https://huggingface.co/ogkalu/comic-text-and-bubble-detector): the speech balloon model
 - [RF-DETR](https://github.com/roboflow/rf-detr) by Roboflow: the architecture behind the panel model
+- [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft: runs both models
 - [Komga](https://github.com/gotson/komga) by gotson: the server. Hitokoma is a separate project, not affiliated with it
 
 ## License

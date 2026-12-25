@@ -20,6 +20,6 @@ sealed interface Detection {
     /** At least one of the model files isn't there. */
     data object ModelsMissing : Detection
 
-    /** A model couldn't be loaded, or not used on this page. */
+    /** A model couldn't be loaded, or failed on this page. */
     data class Failed(val cause: Throwable) : Detection
 }

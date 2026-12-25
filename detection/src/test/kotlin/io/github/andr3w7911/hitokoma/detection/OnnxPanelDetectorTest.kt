@@ -172,12 +172,19 @@ class OnnxPanelDetectorTest {
         assertEquals(2, opened.size)
     }
 
-    @Test fun `giving up on a page doesn't leave the models open`() = runTest {
+    @Test fun `giving up on a page skips the second model, and doesn't leave them open`() = runTest {
         lateinit var detecting: Job
-        val detector = detector(onDetect = { detecting.cancel() })
+        var used = 0
+        val detector = detector(
+            onDetect = {
+                used++
+                detecting.cancel()
+            },
+        )
         detecting = launch { detector.detect(page) }
         detecting.join()
         assertTrue(detecting.isCancelled)
+        assertEquals(1, used)
         assertEquals(2, open.size)
         advanceTimeBy(IDLE_LIMIT + 1.seconds)
         assertEquals(0, open.size)
