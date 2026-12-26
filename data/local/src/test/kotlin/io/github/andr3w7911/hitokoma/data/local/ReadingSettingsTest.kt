@@ -56,15 +56,17 @@ class ReadingSettingsTest {
         }
     }
 
-    @Test fun `stays as it was if it can't be saved`() {
+    @Test fun `can still be turned on and off if it can't be read or saved`() {
         file.mkdirs()
         File(file, "in the way").createNewFile()
-        appStart { settings ->
+        appStart {
             val before = coroutineContext.job.children.toSet()
-            settings.setGuided(true)
+            it.setGuided(true)
+            it.waitUntilGuided(true)
+            it.setGuided(false)
+            it.waitUntilGuided(false)
             (coroutineContext.job.children.toSet() - before).toList().joinAll()
-            assertFalse(settings.isGuided.value)
-            assertTrue(coroutineContext.job.isActive)
+            assertTrue("The app crashed", coroutineContext.job.isActive)
         }
     }
 }

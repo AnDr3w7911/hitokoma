@@ -8,9 +8,11 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -19,18 +21,22 @@ import java.io.IOException
 
 /** How the user likes to read, for all books. */
 class ReadingSettings(private val preferences: DataStore<Preferences>, private val scope: CoroutineScope) {
+    private val chosen = MutableStateFlow<Boolean?>(null)
+
     /** True if pages are shown panel by panel. */
     val isGuided: StateFlow<Boolean> = preferences.data
         .map { it[GUIDED] ?: false }
         .catch { if (it is IOException) emit(false) else throw it }
+        .combine(chosen) { saved, chosen -> chosen ?: saved }
         .stateIn(scope, SharingStarted.Eagerly, false)
 
     fun setGuided(on: Boolean) {
+        chosen.value = on
         scope.launch {
             try {
                 preferences.edit { it[GUIDED] = on }
             } catch (_: IOException) {
-                // The phone may be full. Then it stays as it was.
+                // The phone may be full. Then it only lasts until the app closes.
             }
         }
     }
