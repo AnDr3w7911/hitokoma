@@ -1,7 +1,7 @@
 package io.github.andr3w7911.hitokoma.detection
 
 /** Has to go up when the same models find something else than before, because what they found is saved. */
-const val DETECTION_VERSION = 1
+const val DETECTION_VERSION = 2
 
 /** Finds the panels and speech balloons on a page. */
 interface PanelDetector {
@@ -17,7 +17,7 @@ class PagePixels(val argb: IntArray, val width: Int, val height: Int) {
 }
 
 sealed interface Detection {
-    /** The panels aren't in reading order yet. */
+    /** The panels aren't in reading order yet, and some are only half seen. [panelsToShow] sorts that out. */
     data class Found(val panels: List<PageBox>, val balloons: List<PageBox>) : Detection
 
     /** At least one of the model files isn't there. */

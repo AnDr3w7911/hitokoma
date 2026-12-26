@@ -11,8 +11,11 @@ import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import kotlin.math.exp
 
-/** Boxes the models are less sure of are left out. */
-private const val MIN_SCORE = 0.5f
+/** Less sure ones are left out. This is lower than [SEEN], to also get the panels the model only half sees. */
+private const val MIN_PANEL_SCORE = 0.3f
+
+/** Less sure ones are left out. */
+private const val MIN_BALLOON_SCORE = 0.5f
 
 /** The fastest in the prototype's speed test, also compared to the phone's GPU and AI chip. */
 private const val THREADS = 4
@@ -101,7 +104,8 @@ internal fun panelBoxes(boxes: FloatBuffer, labels: FloatBuffer): List<PageBox> 
     (0 until boxes.remaining() / 4).mapNotNull { i ->
         val score = 1 / (1 + exp(-labels[i * 2 + 1]))
         val (x, y, width, height) = boxes.four(i)
-        PageBox(x - width / 2, y - height / 2, x + width / 2, y + height / 2, score).takeIf { score >= MIN_SCORE }
+        PageBox(x - width / 2, y - height / 2, x + width / 2, y + height / 2, score)
+            .takeIf { score >= MIN_PANEL_SCORE }
     }
 
 /** [boxes] has the four sides of each box, in pixels of the page. */
@@ -114,7 +118,7 @@ internal fun balloonBoxes(
 ): List<PageBox> = (0 until scores.remaining()).mapNotNull { i ->
     val (left, top, right, bottom) = boxes.four(i)
     PageBox(left / width, top / height, right / width, bottom / height, scores[i])
-        .takeIf { labels[i] == BALLOON && scores[i] >= MIN_SCORE }
+        .takeIf { labels[i] == BALLOON && scores[i] >= MIN_BALLOON_SCORE }
 }
 
 /** The model's other labels are for lettering, inside and outside of balloons. */

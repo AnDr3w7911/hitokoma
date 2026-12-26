@@ -55,7 +55,8 @@ while you read. Showing them is still planned, so the last two steps below aren'
 2. **Find the balloons.** A second model, ogkalu's detector-v4-s_int8, looks for speech balloons and lettering at 640 px.
 3. **Put them in order.** Panels are sorted into rows, then left to right, or right to left for manga.
 4. **Check the result.** If a balloon lies outside every panel, a panel was probably missed, so the reader shows the whole
-   page. It does the same when a model fails, or is less than 65% sure of a panel.
+   page. It does the same if there's something outside every panel that the model is only 30% to 50% sure is a panel, if
+   it's less than 65% sure of any other panel, or if a model fails.
 
 The models aren't in the APK. Once you've signed in, the app downloads them from GitHub and Hugging Face: 111 MB, only
 over Wi-Fi or another connection without a data limit, and 127 MB once they're saved. Android's download manager does
@@ -89,8 +90,8 @@ Manga, borderless or overlapping panels, and dark pages with black gutters are t
 
 Step 4 was tried on those pages and on 218 others, and judged by eye. Of the 161 pages with panels in ordinary comics, 27
 had something wrong, such as a missed panel. The reader would show 26 of them whole, and also 3 of the 134 that were
-right. An old Japanese book with captions beside its pictures does worse: 29 of its 54 pages with panels are wrong, and 8
-of those aren't noticed. 13 of the 25 that are right would be shown whole.
+right. An old Japanese book with captions beside its pictures does worse: 29 of its 54 pages with panels are wrong. The
+reader would show 28 of them whole, but also 13 of the 25 that are right.
 
 ## Building
 

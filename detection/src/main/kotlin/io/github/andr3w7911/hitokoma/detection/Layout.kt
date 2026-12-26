@@ -21,7 +21,7 @@ private const val MIN_OVERLAP = 0.01f
 /** Panels are in the same row if their tops are this close. */
 private const val LEVEL = 0.05f
 
-/** How far outside of a panel a balloon's center can be. */
+/** How far outside of a panel the center of a balloon or a half-seen panel can be. */
 private const val EDGE = 0.01f
 
 /** What has its center below this is a copyright line, which isn't in a panel. */
@@ -33,11 +33,15 @@ private const val FOOTER = 0.975f
  */
 private const val SURE = 0.65f
 
+/** Below this, the model only half sees a panel. It isn't shown, but can be a sign that one was missed. */
+internal const val SEEN = 0.5f
+
 /** The panels to show one after the other, or none if the page should be shown whole. */
 fun Detection.panelsToShow(rightToLeft: Boolean): List<PageBox> {
     if (this !is Detection.Found) return emptyList()
-    if (panels.any { it.score < SURE } || isPanelMissing(panels, balloons)) return emptyList()
-    return readingOrder(panels, rightToLeft)
+    val (seen, halfSeen) = panels.partition { it.score >= SEEN }
+    if (seen.any { it.score < SURE } || isPanelMissing(seen, balloons + halfSeen)) return emptyList()
+    return readingOrder(seen, rightToLeft)
 }
 
 /**
@@ -71,10 +75,9 @@ private fun cut(
         .firstOrNull { (first, rest) -> first.all { a -> rest.all { b -> isBefore(a, b) } } }
 }
 
-/** True if a balloon's center is outside of every panel, because the panel around it was probably missed. */
-internal fun isPanelMissing(panels: List<PageBox>, balloons: List<PageBox>): Boolean = balloons.any { balloon ->
-    balloon.centerY < FOOTER && panels.none { panel ->
-        balloon.centerX in panel.left - EDGE..panel.right + EDGE &&
-            balloon.centerY in panel.top - EDGE..panel.bottom + EDGE
+/** True if the center of a balloon or a half-seen panel is outside of every panel. Then one was probably missed. */
+internal fun isPanelMissing(panels: List<PageBox>, signs: List<PageBox>): Boolean = signs.any { sign ->
+    sign.centerY < FOOTER && panels.none { panel ->
+        sign.centerX in panel.left - EDGE..panel.right + EDGE && sign.centerY in panel.top - EDGE..panel.bottom + EDGE
     }
 }
