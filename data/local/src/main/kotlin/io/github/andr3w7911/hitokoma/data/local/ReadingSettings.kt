@@ -12,7 +12,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -25,9 +24,8 @@ class ReadingSettings(private val preferences: DataStore<Preferences>, private v
     private val chosen = MutableStateFlow<Boolean?>(null)
 
     /** True if pages are shown panel by panel. */
-    val isGuided: StateFlow<Boolean> = preferences.data
+    val isGuided: StateFlow<Boolean> = preferences.dataWhenReadable()
         .map { it[GUIDED] ?: false }
-        .catch { if (it is IOException) emit(false) else throw it }
         .combine(chosen) { saved, chosen -> chosen ?: saved }
         .stateIn(scope, SharingStarted.Eagerly, false)
 
@@ -36,7 +34,8 @@ class ReadingSettings(private val preferences: DataStore<Preferences>, private v
         chosen.value = on
         return scope.launch {
             try {
-                preferences.edit { it[GUIDED] = on }
+                // Not just `on`, because this may run after a newer choice was saved.
+                preferences.edit { it[GUIDED] = chosen.value ?: on }
             } catch (_: IOException) {
                 // The phone may be full. Then it only lasts until the app closes.
             }

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
@@ -33,13 +34,16 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toSize
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.andr3w7911.hitokoma.detection.Detection
 import io.github.andr3w7911.hitokoma.detection.PageBox
-import java.io.ByteArrayOutputStream
-import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -49,6 +53,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 
 /** Reads books panel by panel, in the real app. Every page has two panels at the top, and a wide one below. */
 class GuidedViewTest : WholeAppTest() {
@@ -83,19 +89,24 @@ class GuidedViewTest : WholeAppTest() {
 
     private fun page(number: Int) = compose.onNodeWithContentDescription("Page $number")
 
-    /** True if [panel] is in the middle of the screen, and as large as fits. */
-    private fun shows(number: Int, panel: PageBox): Boolean {
-        val screen = compose.onRoot().fetchSemanticsNode().size
+    /** Where a panel is on the screen. */
+    private fun areaOf(number: Int, panel: PageBox): Rect {
         val box = boundsOf(number)
         val scale = min(box.width / 720, box.height / 1080) // The page has this much of the box, in the middle.
         val left = box.center.x - 360 * scale
         val top = box.center.y - 540 * scale
-        val shown = Rect(
+        return Rect(
             left + panel.left * 720 * scale,
             top + panel.top * 1080 * scale,
             left + panel.right * 720 * scale,
             top + panel.bottom * 1080 * scale,
         )
+    }
+
+    /** True if [panel] is in the middle of the screen, and as large as fits. */
+    private fun shows(number: Int, panel: PageBox): Boolean {
+        val screen = compose.onRoot().fetchSemanticsNode().size
+        val shown = areaOf(number, panel)
         val filled = max(shown.width / screen.width, shown.height / screen.height)
         return filled in 0.95f..1.001f && (shown.center - screen.toSize().center).getDistance() < 1f
     }
@@ -414,6 +425,94 @@ class GuidedViewTest : WholeAppTest() {
             assertEquals("Turned the page", emptyList<Pair<String, Int?>>(), sentProgress("one"))
             tapRight()
             waitForPanel(1, topLeft)
+        }
+    }
+
+    @Test
+    fun `a tap in the center counts if the panels are found right after it`() {
+        ready = CompletableDeferred()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, wholePage)
+            compose.mainClock.autoAdvance = false
+            compose.onRoot().performTouchInput { click(center) }
+            ready.complete(Unit)
+            repeat(10) { // It waits 300 ms for a second tap.
+                Thread.sleep(20)
+                compose.mainClock.advanceTimeBy(20)
+            }
+            compose.mainClock.autoAdvance = true
+            waitFor(hasTitle)
+        }
+    }
+
+    /** The page then stays whole for now. */
+    private fun zoomInAndOutBeforePanelsAreFound() {
+        ready = CompletableDeferred()
+        openIssue1()
+        turnOn()
+        waitForPanel(1, wholePage)
+        repeat(2) { touch { doubleClick(center) } }
+        ready.complete(Unit)
+        waitABit()
+        assertTrue("Didn't wait", shows(1, wholePage))
+    }
+
+    @Test
+    fun `a page that was zoomed before its panels were found goes to them after showing the title`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            zoomInAndOutBeforePanelsAreFound()
+            tapCenter()
+            waitFor(hasTitle)
+            tapCenter()
+            waitForPanel(1, topLeft)
+        }
+    }
+
+    @Test
+    fun `a page that was zoomed before its panels were found starts at the first one when the user comes back to it`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            zoomInAndOutBeforePanelsAreFound()
+            touch { swipeLeft() }
+            waitForPanel(2, topLeft)
+            touch { swipeRight() }
+            waitForPanel(1, topLeft)
+        }
+    }
+
+    @Test
+    fun `panels stay clear of the camera and of what Android shows`() {
+        RuntimeEnvironment.setQualifiers("w740dp-h360dp-land")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.onActivity {
+                val insets = WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 28, 0, 0))
+                    .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 24))
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(40, 0, 0, 0))
+                    .build()
+                ViewCompat.dispatchApplyWindowInsets(it.window.decorView, insets)
+            }
+            waitUntil { areaOf(1, topLeft).run { top >= 28 && bottom <= 360 - 24 && left >= 40 } }
+            assertEquals("Isn't in the middle of what's left", IntOffset(390, 182), areaOf(1, topLeft).center.round())
+        }
+    }
+
+    @Test
+    fun `the button of a page that couldn't be loaded isn't at the sides, also with large text`() {
+        komga.missingOnce += "/api/v1/books/one/pages/2"
+        RuntimeEnvironment.setFontScale(2f)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            touch { swipeLeft() }
+            waitFor("Try again")
+            val button = compose.onNodeWithText("Try again").fetchSemanticsNode().boundsInRoot
+            assertTrue("$button", button.left >= 0.3f * 360 && button.right <= 0.7f * 360)
         }
     }
 

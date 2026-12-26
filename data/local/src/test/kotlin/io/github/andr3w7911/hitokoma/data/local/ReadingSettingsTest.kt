@@ -7,8 +7,10 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -56,6 +58,31 @@ class ReadingSettingsTest {
             it.setGuided(true).join()
         }
         appStart { it.waitUntilGuided(true) }
+    }
+
+    @Test fun `saves the last of several quick changes`() {
+        appStart { it.setGuided(false).join() }
+        val off = file.readBytes()
+        appStart { settings ->
+            repeat(200) {
+                listOf(true, false).map { settings.setGuided(it) }.joinAll()
+                assertArrayEquals(off, file.readBytes())
+            }
+        }
+    }
+
+    @Test fun `tries again when the file can't be read at first`() {
+        appStart { it.setGuided(true).join() }
+        val saved = file.readBytes()
+        file.delete()
+        file.mkdirs()
+        appStart {
+            delay(100)
+            assertFalse(it.isGuided.value)
+            file.delete()
+            file.writeBytes(saved)
+            it.waitUntilGuided(true)
+        }
     }
 
     @Test fun `can still be turned on and off if it can't be read or saved`() {

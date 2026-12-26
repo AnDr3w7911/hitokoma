@@ -11,8 +11,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.Button
@@ -50,6 +54,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -151,7 +156,9 @@ fun PagedReader(
                 },
         ) { index ->
             // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
-            val zoom = rememberZoom(isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f })
+            val isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f }
+            val zoom = rememberZoom(isOffScreen)
+            LaunchedEffect(steps) { snapshotFlow(isOffScreen).filter { it }.collect { steps?.goToPanel(index) } }
             Page(
                 pages[index],
                 visit,
@@ -255,7 +262,11 @@ private fun Page(
                 ) {
                     Text(stringResource(R.string.reader_page_failed, page.number), color = Color.White)
                     explain(failure.result.throwable)?.let { Text(it, color = Color.White, textAlign = TextAlign.Center) }
-                    Button({ attempt++ }) { Text(stringResource(R.string.reader_retry)) }
+                    Box(Modifier.fillMaxWidth(1 - 2 * SIDE), contentAlignment = Alignment.Center) {
+                        Button({ attempt++ }) {
+                            Text(stringResource(R.string.reader_retry), textAlign = TextAlign.Center)
+                        }
+                    }
                 }
             },
             success = {
@@ -266,15 +277,17 @@ private fun Page(
                 val size = painter.intrinsicSize
                 zoom.setContentLocation(ZoomableContentLocation.scaledInsideAndCenterAligned(size))
                 val showsPanel = panel != null
+                val latestShowsPanel by rememberUpdatedState(showsPanel)
                 LaunchedEffect(steps, showsPanel) {
                     // Not only once, because `rememberZoom` may still zoom in after the phone was turned.
                     snapshotFlow { zoom.isChanged }.filter { it }.collectLatest {
                         if (showsPanel) zoom.resetZoom(ZoomOut) else steps?.stayWhole(index)
                     }
                 }
-                val taps = Modifier.pointerInput(zoom, showsPanel) {
-                    if (showsPanel) detectSingleTaps { latestOnTap() } else coroutineScope {
+                val taps = Modifier.pointerInput(zoom) {
+                    coroutineScope {
                         detectTaps(
+                            onlySingle = { latestShowsPanel },
                             onTap = {
                                 latestOnTap()
                                 // A touch stops a page that was pinched too small from getting its size back.
@@ -321,21 +334,35 @@ private fun Page(
     }
 }
 
-/** Moves and enlarges a page until [panel] fills the screen, or shows all of it if that's null. [image] is its size. */
+/**
+ * Moves and enlarges a page until [panel] fills the screen, or shows all of it if that's null. [image] is its size.
+ * Unlike a whole page, a panel can't be moved out from under the camera or what Android shows, so it doesn't go there.
+ */
 @Composable
 private fun Modifier.fillWith(panel: Rect?, image: Size, isAnimated: Boolean): Modifier {
-    val shown by animateRectAsState(
-        panel?.inflate(PANEL_MARGIN) ?: WholePage,
-        animationSpec = if (isAnimated) tween(durationMillis = 300) else snap(),
-    )
+    val animation = if (isAnimated) tween<Rect>(durationMillis = 300) else snap()
+    val shown by animateRectAsState(panel?.inflate(PANEL_MARGIN) ?: WholePage, animation)
+    val covered = with(WindowInsets.safeDrawing.asPaddingValues()) {
+        with(LocalDensity.current) {
+            Rect(
+                calculateLeftPadding(LayoutDirection.Ltr).toPx(),
+                calculateTopPadding().toPx(),
+                calculateRightPadding(LayoutDirection.Ltr).toPx(),
+                calculateBottomPadding().toPx(),
+            )
+        }
+    }
+    val margins by animateRectAsState(if (panel == null) Rect.Zero else covered, animation)
     return graphicsLayer {
         val fit = min(size.width / image.width, size.height / image.height)
-        val scale = min(size.width / (shown.width * image.width), size.height / (shown.height * image.height)) / fit
+        val width = size.width - margins.left - margins.right
+        val height = size.height - margins.top - margins.bottom
+        val scale = min(width / (shown.width * image.width), height / (shown.height * image.height)) / fit
         scaleX = min(scale, MAX_ZOOM)
         scaleY = scaleX
         val drawn = image * min(fit, 1f) // A small page isn't enlarged in here.
-        translationX = (0.5f - shown.center.x) * drawn.width * scaleX
-        translationY = (0.5f - shown.center.y) * drawn.height * scaleY
+        translationX = (0.5f - shown.center.x) * drawn.width * scaleX + (margins.left - margins.right) / 2
+        translationY = (0.5f - shown.center.y) * drawn.height * scaleY + (margins.top - margins.bottom) / 2
     }
 }
 
@@ -376,16 +403,6 @@ private suspend fun PointerInputScope.detectSideTaps(onTap: (isRight: Boolean) -
 }
 
 /**
- * Keeps all touches from the page's `clickable`, which would take any swipe for a tap, and two fingers from the pager,
- * which would take a pinch for a swipe.
- */
-private suspend fun PointerInputScope.detectSingleTaps(onTap: () -> Unit) = awaitEachGesture {
-    val down = awaitFirstDown(pass = PointerEventPass.Initial)
-    down.consume()
-    if (waitForSingleTap(down, keepsPinches = true) != null) onTap()
-}
-
-/**
  * Null if it wasn't a tap. With [waitForTap], one would be lost while a page is still moving, because the pager then takes
  * every touch.
  */
@@ -404,9 +421,24 @@ private suspend fun AwaitPointerEventScope.waitForSingleTap(
     }
 }
 
-/** Telephoto has this too, but it loses a tap if a swipe quickly follows. This looks at each touch before Telephoto does. */
-private suspend fun PointerInputScope.detectTaps(onTap: () -> Unit, onDoubleTap: (Offset) -> Unit) = awaitEachGesture {
-    val firstUp = waitForTap(awaitFirstDown(pass = PointerEventPass.Initial)) ?: return@awaitEachGesture
+/**
+ * Telephoto has this too, but it loses a tap if a swipe quickly follows. This looks at each touch before Telephoto.
+ *
+ * While [onlySingle], Telephoto's gestures are off. Then this keeps all touches from the page's `clickable`, which
+ * would take any swipe for a tap, and two fingers from the pager, which would take a pinch for a swipe.
+ */
+private suspend fun PointerInputScope.detectTaps(
+    onlySingle: () -> Boolean,
+    onTap: () -> Unit,
+    onDoubleTap: (Offset) -> Unit,
+) = awaitEachGesture {
+    val first = awaitFirstDown(pass = PointerEventPass.Initial)
+    if (onlySingle()) {
+        first.consume()
+        if (waitForSingleTap(first, keepsPinches = true) != null) onTap()
+        return@awaitEachGesture
+    }
+    val firstUp = waitForTap(first) ?: return@awaitEachGesture
     val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) {
         var down: PointerInputChange
         do {

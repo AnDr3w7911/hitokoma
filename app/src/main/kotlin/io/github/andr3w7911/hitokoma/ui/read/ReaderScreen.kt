@@ -179,7 +179,10 @@ private fun Book(
                     else -> R.string.reader_show_bar
                 },
             ),
-            onTap = { showBar = !showBar },
+            onTap = {
+                showBar = !showBar
+                if (!showBar) steps.goToPanel(pager.currentPage)
+            },
             onLoaded = { index, isLoaded -> if (isLoaded) loaded += index else loaded -= index },
             steps = steps.takeIf { isGuided && !showBar },
         )

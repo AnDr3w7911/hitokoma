@@ -45,9 +45,13 @@ class PanelSteps internal constructor(
 
     private fun stepOn(page: Int) = (steps[page] ?: 0).coerceAtMost(maxOf(panelsOn(page).lastIndex, 0))
 
-    /** Panels that are found while the user looks around on the page then wait for the next step. */
+    /** Panels that are found while the user looks around on the page wait for the next step, or for [goToPanel]. */
     internal fun stayWhole(page: Int) {
         steps += page to WHOLE_PAGE
+    }
+
+    fun goToPanel(page: Int) {
+        if (steps[page] == WHOLE_PAGE) steps -= page
     }
 
     internal fun step(forward: Boolean) {
