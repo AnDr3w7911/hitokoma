@@ -70,6 +70,7 @@ class OnnxPanelDetector internal constructor(
     /** A model can't be stopped, but if nobody waits for this page any more, the next one isn't started. */
     private fun find(page: PagePixels, caller: CoroutineContext): Detection {
         try {
+            caller.ensureActive()
             val loaded = models ?: load()?.also { models = it } ?: return Detection.ModelsMissing
             caller.ensureActive()
             val panels = loaded.panels.detect(page)

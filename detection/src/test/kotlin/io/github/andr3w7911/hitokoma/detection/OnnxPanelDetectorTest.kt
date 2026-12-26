@@ -9,6 +9,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -188,6 +189,15 @@ class OnnxPanelDetectorTest {
         assertEquals(2, open.size)
         advanceTimeBy(IDLE_LIMIT + 1.seconds)
         assertEquals(0, open.size)
+    }
+
+    @Test fun `loads no models if the caller gave up before that`() = runTest {
+        val detector = detector()
+        launch {
+            cancel()
+            detector.detect(page)
+        }.join()
+        assertEquals(0, opened.size)
     }
 
     @Test fun `still returns the result if the caller gave up during the second model`() = runTest {
