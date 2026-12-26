@@ -28,7 +28,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -128,8 +127,6 @@ fun PagedReader(
     modifier: Modifier = Modifier,
     steps: PanelSteps? = null,
 ) {
-    val scope = rememberCoroutineScope()
-    val onStep: ((forward: Boolean) -> Unit)? = steps?.let { { forward -> scope.launch { it.step(forward) } } }
     // Images in memory are used without asking the server, so only for as long as the book is open. It may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     // The book decides the direction, not the phone's language.
@@ -143,13 +140,13 @@ fun PagedReader(
             modifier = modifier
                 .fillMaxSize()
                 .pointerInput(steps, rightToLeft) {
-                    if (onStep != null) detectSideTaps { isRight -> onStep(isRight != rightToLeft) }
+                    if (steps != null) detectSideTaps { isRight -> steps.step(forward = isRight != rightToLeft) }
                 }
                 .onPreviewKeyEvent { event ->
-                    if (onStep == null || event.key != Key.DirectionRight && event.key != Key.DirectionLeft) {
+                    if (steps == null || event.key != Key.DirectionRight && event.key != Key.DirectionLeft) {
                         return@onPreviewKeyEvent false
                     }
-                    if (event.type == KeyEventType.KeyDown) onStep((event.key == Key.DirectionRight) != rightToLeft)
+                    if (event.type == KeyEventType.KeyDown) steps.step((event.key == Key.DirectionRight) != rightToLeft)
                     true
                 },
         ) { index ->
@@ -159,8 +156,8 @@ fun PagedReader(
                 pages[index],
                 visit,
                 zoom,
-                onStep,
-                panel = steps?.panelOn(index),
+                steps,
+                index,
                 isCurrent = state.currentPage == index,
                 explain,
                 tapLabel,
@@ -222,16 +219,16 @@ private fun Page(
     page: ReaderPage,
     visit: String,
     zoom: ZoomableState,
-    onStep: ((forward: Boolean) -> Unit)?,
-    panel: Rect?,
+    steps: PanelSteps?,
+    index: Int,
     isCurrent: Boolean,
     explain: @Composable (Throwable) -> String?,
     tapLabel: String,
     onTap: () -> Unit,
     onLoaded: (Boolean) -> Unit,
 ) {
+    val panel = steps?.panelOn(index)
     val latestOnTap by rememberUpdatedState(onTap)
-    val singleTaps = Modifier.pointerInput(Unit) { detectSingleTaps { latestOnTap() } }
     val nextPanel = stringResource(R.string.reader_next_panel)
     val previousPanel = stringResource(R.string.reader_previous_panel)
     var attempt by remember { mutableIntStateOf(0) }
@@ -249,11 +246,7 @@ private fun Page(
             model = request,
             contentDescription = stringResource(R.string.reader_page_description, page.number),
             contentScale = ContentScale.Fit,
-            loading = {
-                Box(if (onStep != null) singleTaps else Modifier, contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            },
+            loading = { Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() } },
             error = { failure ->
                 Column(
                     modifier = Modifier.padding(24.dp),
@@ -273,13 +266,14 @@ private fun Page(
                 val size = painter.intrinsicSize
                 zoom.setContentLocation(ZoomableContentLocation.scaledInsideAndCenterAligned(size))
                 val showsPanel = panel != null
-                LaunchedEffect(showsPanel) {
+                LaunchedEffect(steps, showsPanel) {
                     // Not only once, because `rememberZoom` may still zoom in after the phone was turned.
-                    if (!showsPanel) return@LaunchedEffect
-                    snapshotFlow { zoom.isChanged }.filter { it }.collectLatest { zoom.resetZoom(ZoomOut) }
+                    snapshotFlow { zoom.isChanged }.filter { it }.collectLatest {
+                        if (showsPanel) zoom.resetZoom(ZoomOut) else steps?.stayWhole(index)
+                    }
                 }
-                val taps = if (showsPanel) singleTaps else Modifier.pointerInput(zoom) {
-                    coroutineScope {
+                val taps = Modifier.pointerInput(zoom, showsPanel) {
+                    if (showsPanel) detectSingleTaps { latestOnTap() } else coroutineScope {
                         detectTaps(
                             onTap = {
                                 latestOnTap()
@@ -314,12 +308,13 @@ private fun Page(
                     remember { MutableInteractionSource() },
                     indication = null,
                     onClickLabel = tapLabel,
-                    onClick = onTap,
+                    // While a tap turns the page, the pager doesn't take swipes, and they'd count as a tap here.
+                    onClick = { if (steps?.isTurning != true) onTap() },
                 )
                 .semantics {
-                    if (onStep != null) customActions = listOf(
-                        CustomAccessibilityAction(nextPanel) { onStep(true); true },
-                        CustomAccessibilityAction(previousPanel) { onStep(false); true },
+                    if (steps != null) customActions = listOf(
+                        CustomAccessibilityAction(nextPanel) { steps.step(forward = true); true },
+                        CustomAccessibilityAction(previousPanel) { steps.step(forward = false); true },
                     )
                 },
         )

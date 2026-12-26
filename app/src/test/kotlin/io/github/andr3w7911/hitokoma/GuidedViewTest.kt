@@ -321,6 +321,103 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
+    fun `a tap right after a swipe to the last page doesn't undo it`() {
+        found = Detection.Found(emptyList(), emptyList())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, wholePage)
+            tapRight()
+            waitForPanel(2, wholePage)
+            compose.mainClock.autoAdvance = false
+            compose.onRoot().performTouchInput { swipeLeft(300f, 150f, durationMillis = 100) }
+            tapRightAfter(16)
+            compose.mainClock.autoAdvance = true
+            waitForPanel(3, wholePage)
+        }
+    }
+
+    @Test
+    fun `two taps count as two, also when the app is too slow to handle them one by one`() {
+        found = Detection.Found(emptyList(), emptyList())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, wholePage)
+            compose.mainClock.autoAdvance = false
+            compose.onRoot().performTouchInput {
+                repeat(2) { // Unlike `click`, this takes no time.
+                    down(Offset(right - 20f, centerY))
+                    up()
+                }
+            }
+            compose.mainClock.autoAdvance = true
+            waitForPanel(3, wholePage)
+        }
+    }
+
+    @Test
+    fun `a tap on a page that couldn't be loaded goes to the next page, not to a panel nobody can see`() {
+        komga.missingOnce += "/api/v1/books/one/pages/2"
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            waitABit() // The panels of page 2 are found in the meantime.
+            touch { swipeLeft() }
+            waitFor("Couldn’t load page 2")
+            tapRight()
+            waitForPanel(3, topLeft)
+        }
+    }
+
+    @Test
+    fun `a swipe on a page that couldn't be loaded doesn't show the title`() {
+        komga.missingOnce += "/api/v1/books/one/pages/2"
+        found = Detection.Found(emptyList(), emptyList())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, wholePage)
+            waitABit()
+            compose.mainClock.autoAdvance = false
+            tapRightAfter(0)
+            compose.mainClock.advanceTimeBy(150)
+            compose.onRoot().performTouchInput { swipeLeft(300f, 100f, durationMillis = 100) }
+            compose.mainClock.autoAdvance = true
+            waitFor("Couldn’t load page 2")
+            waitABit()
+            assertTitle(isShown = false)
+        }
+    }
+
+    @Test
+    fun `panels that are found while the user looks around on the page wait for the next tap`() {
+        ready = CompletableDeferred()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, wholePage)
+            touch { doubleClick(center) }
+            touch {
+                down(center)
+                repeat(6) { moveBy(Offset(-10f, 0f)) }
+            }
+            ready.complete(Unit)
+            waitABit()
+            touch {
+                repeat(6) { moveBy(Offset(-10f, 0f)) }
+                up()
+            }
+            waitABit()
+            assertTrue("Isn't zoomed in any more", boundsOf(1).width > 800)
+            assertEquals("Turned the page", emptyList<Pair<String, Int?>>(), sentProgress("one"))
+            tapRight()
+            waitForPanel(1, topLeft)
+        }
+    }
+
+    @Test
     fun `a swipe on a page that's still loading doesn't show the title`() {
         val page2 = CompletableDeferred<Unit>()
         komga.slowImages["/api/v1/books/one/pages/2"] = page2

@@ -36,12 +36,17 @@ private const val SURE = 0.65f
 /** Below this, the model only half sees a panel. It isn't shown, but can be a sign that one was missed. */
 internal const val SEEN = 0.5f
 
+/** One panel that takes up this much of the page's width and height would hardly be larger than the whole page. */
+private const val FULL_PAGE = 0.85f
+
 /** The panels to show one after the other, or none if the page should be shown whole. */
 fun Detection.panelsToShow(rightToLeft: Boolean): List<PageBox> {
     if (this !is Detection.Found) return emptyList()
     val (seen, halfSeen) = panels.partition { it.score >= SEEN }
     if (seen.any { it.score < SURE } || isPanelMissing(seen, balloons)) return emptyList()
     if (halfSeen.any { it.isMostlyOutside(seen) }) return emptyList()
+    if (seen.any { (it.left + it.top + it.right + it.bottom).isNaN() }) return emptyList()
+    if (seen.singleOrNull()?.run { right - left > FULL_PAGE && bottom - top > FULL_PAGE } == true) return emptyList()
     return readingOrder(seen, rightToLeft)
 }
 

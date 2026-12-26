@@ -162,7 +162,7 @@ private fun Book(
     }
     var showBar by rememberSaveable { mutableStateOf(true) }
     val isGuided by panels.isGuided.collectAsStateWithLifecycle()
-    val steps = rememberPanelSteps(pager) { index ->
+    val steps = rememberPanelSteps(pager, isLoaded = { it in loaded }) { index ->
         panels.panelsOn(pages[index], rightToLeft).map { Rect(it.left, it.top, it.right, it.bottom) }
     }
     if (!showBar) LightStatusIcons()

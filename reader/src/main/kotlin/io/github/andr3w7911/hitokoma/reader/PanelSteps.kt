@@ -8,64 +8,89 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Rect
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** For going back to a page. How many panels it has may not be known yet. */
 private const val LAST_PANEL = Int.MAX_VALUE
 
+/** The step before the first panel. */
+private const val WHOLE_PAGE = -1
+
 /** Goes from panel to panel, and from the last one on a page to the first one on the next. */
 @Stable
 class PanelSteps internal constructor(
+    private val scope: CoroutineScope,
     private val pager: PagerState,
+    private val isLoaded: (page: Int) -> Boolean,
     private val panelsOn: (page: Int) -> List<Rect>,
     steps: MutableState<Map<Int, Int>>,
 ) {
     /** The panel the user got to on each page. One that's not in here starts at the first. */
     private var steps by steps
-    private var turning by mutableIntStateOf(0)
+    private var turns by mutableIntStateOf(0)
+    private var turningTo = 0
 
     /** True while [step] turns the page. Without this, a touch would stop the page halfway. */
-    internal val isTurning get() = turning > 0
+    internal val isTurning get() = turns > 0
 
-    /** Null if the page has no panels, or none that are known yet. */
+    /** Null if the page is shown whole, because it has no panels, none are known yet, or the user zoomed in. */
     internal fun panelOn(page: Int): Rect? = panelsOn(page).getOrNull(stepOn(page))
 
-    private fun stepOn(page: Int) = (steps[page] ?: 0).coerceIn(0, maxOf(panelsOn(page).lastIndex, 0))
+    private fun stepOn(page: Int) = (steps[page] ?: 0).coerceAtMost(maxOf(panelsOn(page).lastIndex, 0))
 
-    internal suspend fun step(forward: Boolean) {
-        val page = pager.targetPage
-        val next = stepOn(page) + if (forward) 1 else -1
-        if (next in panelsOn(page).indices) {
-            steps += page to next
+    /** Panels that are found while the user looks around on the page then wait for the next step. */
+    internal fun stayWhole(page: Int) {
+        steps += page to WHOLE_PAGE
+    }
+
+    internal fun step(forward: Boolean) {
+        scope.launch {
+            val page = if (isTurning) turningTo else pager.targetPage
+            val next = stepOn(page) + if (forward) 1 else -1
+            val nextPage = if (forward) page + 1 else page - 1
+            if (isLoaded(page) && next in panelsOn(page).indices) {
+                steps += page to next
+            } else if (nextPage in 0 until pager.pageCount) {
+                steps += nextPage to if (forward) 0 else LAST_PANEL
+                return@launch turnTo(nextPage)
+            }
             // The tap may have stopped a swipe to this page. The pager could still go back to the one before.
             if (!isTurning && pager.currentPageOffsetFraction != 0f) turnTo(page)
-            return
         }
-        val nextPage = if (forward) page + 1 else page - 1
-        if (nextPage !in 0 until pager.pageCount) return
-        steps += nextPage to if (forward) 0 else LAST_PANEL
-        turnTo(nextPage)
     }
 
     private suspend fun turnTo(page: Int) {
-        turning++
+        turningTo = page
+        turns++
         try {
             withFrameNanos {} // If the tap stopped a swipe, the pager needs until then to let go of it.
             pager.animateScrollToPage(page)
         } finally {
-            turning--
+            turns--
         }
     }
 }
 
-/** [panelsOn] gives the panels of a page in reading order. Their sides are fractions of the page's width and height. */
+/**
+ * [panelsOn] gives the panels of a page in reading order. Their sides are fractions of the page's width and height.
+ * While a page isn't loaded, a step goes to the next page, because the panels can't be seen.
+ */
 @Composable
-fun rememberPanelSteps(pager: PagerState, panelsOn: (page: Int) -> List<Rect>): PanelSteps {
+fun rememberPanelSteps(
+    pager: PagerState,
+    isLoaded: (page: Int) -> Boolean,
+    panelsOn: (page: Int) -> List<Rect>,
+): PanelSteps {
+    val scope = rememberCoroutineScope()
+    val latestIsLoaded by rememberUpdatedState(isLoaded)
     val latestPanelsOn by rememberUpdatedState(panelsOn)
     val steps = rememberSaveable { mutableStateOf(emptyMap<Int, Int>()) }
-    return remember(pager) { PanelSteps(pager, { latestPanelsOn(it) }, steps) }
+    return remember(pager) { PanelSteps(scope, pager, { latestIsLoaded(it) }, { latestPanelsOn(it) }, steps) }
 }
