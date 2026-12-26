@@ -33,6 +33,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
@@ -123,9 +124,9 @@ class GuidedViewTest : WholeAppTest() {
 
     private fun waitForPanelsOnTwoPages() {
         waitForPanel(1, topLeft)
-        touch { swipeLeft() }
+        repeat(3) { tapRight() }
         waitForPanel(2, topLeft)
-        touch { swipeRight() }
+        repeat(3) { tapLeft() }
         waitForPanel(1, topLeft)
     }
 
@@ -220,16 +221,106 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
-    fun `a swipe goes to another page, and each page stays at its panel`() {
+    fun `a swipe goes from panel to panel, and from the last one to the next page`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            val panels = listOf(1 to topLeft, 1 to topRight, 1 to bottom, 2 to topLeft)
+            for ((page, panel) in panels) {
+                waitForPanel(page, panel)
+                touch { swipeLeft() }
+            }
+            waitForPanel(2, topRight)
+            for ((page, panel) in panels.reversed()) {
+                touch { swipeRight() }
+                waitForPanel(page, panel)
+            }
+            assertTitle(isShown = false)
+        }
+    }
+
+    @Test
+    fun `in manga, a swipe to the right goes to the next panel`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 1")
+            turnOn()
+            for ((page, panel) in listOf(1 to topRight, 1 to topLeft, 1 to bottom, 2 to topRight)) {
+                waitForPanel(page, panel)
+                touch { swipeRight() }
+            }
+            waitForPanel(2, topLeft)
+            repeat(2) { touch { swipeLeft() } }
+            waitForPanel(1, bottom)
+        }
+    }
+
+    @Test
+    fun `every quick swipe counts, also while the page is turning`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanelsOnTwoPages()
+            compose.mainClock.autoAdvance = false
+            repeat(5) {
+                compose.onRoot().performTouchInput { swipeLeft(300f, 200f, durationMillis = 60) }
+                compose.mainClock.advanceTimeBy(30)
+            }
+            compose.mainClock.autoAdvance = true
+            waitForPanel(2, bottom)
+        }
+    }
+
+    @Test
+    fun `Android's back swipe, two fingers and a finger that slips don't go to another panel`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
             turnOn()
             waitForPanel(1, topLeft)
             tapRight()
             waitForPanel(1, topRight)
+            touch {
+                down(centerLeft)
+                repeat(6) { moveBy(Offset(20f, 0f)) }
+                cancel() // Android does this once it's sure that the user wants to go back.
+            }
+            touch {
+                down(0, center)
+                down(1, center + Offset(0f, 50f))
+                repeat(6) {
+                    updatePointerBy(0, Offset(20f, 0f))
+                    updatePointerBy(1, Offset(20f, 0f))
+                    move()
+                }
+                up(0)
+                repeat(6) { moveBy(1, Offset(20f, 0f)) }
+                up(1)
+            }
+            touch { swipe(center, center + Offset(20f, 0f)) }
+            touch { swipe(center, center + Offset(60f, 100f)) }
+            waitABit()
+            assertTrue("Isn't at the panel any more", shows(1, topRight))
+            assertTitle(isShown = false)
+        }
+    }
+
+    @Test
+    fun `swiping the whole page goes to another page, and each page stays at its panel`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            tapRight()
+            waitForPanel(1, topRight)
+            tapCenter()
+            waitForPanel(1, wholePage)
             touch { swipeLeft() }
+            waitForPanel(2, wholePage)
+            tapCenter()
             waitForPanel(2, topLeft)
+            tapCenter()
             touch { swipeRight() }
+            waitForPanel(1, wholePage)
+            tapCenter()
             waitForPanel(1, topRight)
         }
     }
@@ -293,14 +384,26 @@ class GuidedViewTest : WholeAppTest() {
     @Test
     fun `a tap counts for the page that a swipe is going to`() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            openIssue1()
-            turnOn()
-            waitForPanelsOnTwoPages()
+            zoomInAndOutBeforePanelsAreFound()
             compose.mainClock.autoAdvance = false
             compose.onRoot().performTouchInput { swipeLeft(300f, 100f, durationMillis = 100) }
             tapRightAfter(50)
             compose.mainClock.autoAdvance = true
             waitForPanel(2, topRight)
+        }
+    }
+
+    @Test
+    fun `a finger that stops a page on its way to the next one doesn't leave it halfway`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            zoomInAndOutBeforePanelsAreFound()
+            compose.mainClock.autoAdvance = false
+            compose.onRoot().performTouchInput { swipeLeft(300f, 100f, durationMillis = 100) }
+            compose.mainClock.advanceTimeBy(50)
+            assertTrue("Isn't on its way", boundsOf(2).left in 1f..359f)
+            compose.onRoot().performTouchInput { swipe(center, center + Offset(0f, 200f)) }
+            compose.mainClock.autoAdvance = true
+            waitForPanel(2, topLeft)
         }
     }
 
@@ -325,9 +428,7 @@ class GuidedViewTest : WholeAppTest() {
     @Test
     fun `a tap right after a short flick doesn't skip a panel`() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            openIssue1()
-            turnOn()
-            waitForPanelsOnTwoPages()
+            zoomInAndOutBeforePanelsAreFound()
             compose.mainClock.autoAdvance = false
             compose.onRoot().performTouchInput { swipeLeft(300f, 230f, durationMillis = 40) }
             tapRightAfter(16)
@@ -380,7 +481,7 @@ class GuidedViewTest : WholeAppTest() {
             turnOn()
             waitForPanel(1, topLeft)
             waitABit() // The panels of page 2 are found in the meantime.
-            touch { swipeLeft() }
+            repeat(3) { tapRight() }
             waitFor("Couldn’t load page 2")
             tapRight()
             waitForPanel(3, topLeft)
@@ -388,7 +489,7 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
-    fun `a swipe on a page that couldn't be loaded doesn't show the title`() {
+    fun `a swipe while a tap turns to a page that can't be loaded goes to the one after it`() {
         komga.missingOnce += "/api/v1/books/one/pages/2"
         found = Detection.Found(emptyList(), emptyList())
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -401,8 +502,7 @@ class GuidedViewTest : WholeAppTest() {
             compose.mainClock.advanceTimeBy(150)
             compose.onRoot().performTouchInput { swipeLeft(300f, 100f, durationMillis = 100) }
             compose.mainClock.autoAdvance = true
-            waitFor("Couldn’t load page 2")
-            waitABit()
+            waitForPanel(3, wholePage)
             assertTitle(isShown = false)
         }
     }
@@ -477,10 +577,11 @@ class GuidedViewTest : WholeAppTest() {
 
     @Test
     fun `a page that was zoomed before its panels were found starts at the first one when the user comes back to it`() {
+        komga.missingOnce += "/api/v1/books/one/pages/2"
         ActivityScenario.launch(MainActivity::class.java).use {
             zoomInAndOutBeforePanelsAreFound()
             touch { swipeLeft() }
-            waitForPanel(2, topLeft)
+            waitFor("Couldn’t load page 2")
             touch { swipeRight() }
             waitForPanel(1, topLeft)
         }
@@ -514,7 +615,7 @@ class GuidedViewTest : WholeAppTest() {
             openIssue1()
             turnOn()
             waitForPanel(1, topLeft)
-            touch { swipeLeft() }
+            repeat(3) { tapRight() }
             waitFor("Try again")
             val button = compose.onNodeWithText("Try again").fetchSemanticsNode().boundsInRoot
             assertTrue("$button", button.left >= 0.3f * 360 && button.right <= 0.7f * 360)
@@ -522,7 +623,7 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
-    fun `a swipe on a page that's still loading doesn't show the title`() {
+    fun `a swipe while a tap turns to a page that's still loading goes to the one after it`() {
         val page2 = CompletableDeferred<Unit>()
         komga.slowImages["/api/v1/books/one/pages/2"] = page2
         found = Detection.Found(emptyList(), emptyList())
@@ -535,14 +636,14 @@ class GuidedViewTest : WholeAppTest() {
             compose.mainClock.advanceTimeBy(150)
             compose.onRoot().performTouchInput { swipeLeft(300f, 100f, durationMillis = 100) }
             compose.mainClock.autoAdvance = true
-            waitABit()
+            waitForPanel(3, wholePage)
             assertTitle(isShown = false)
             page2.complete(Unit)
         }
     }
 
     @Test
-    fun `a swipe while a tap turns to a page without panels doesn't show the title`() {
+    fun `a swipe while a tap turns to a page without panels goes to the one after it`() {
         found = Detection.Found(emptyList(), emptyList())
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
@@ -553,8 +654,7 @@ class GuidedViewTest : WholeAppTest() {
             compose.mainClock.advanceTimeBy(150)
             compose.onRoot().performTouchInput { swipeLeft(300f, 100f, durationMillis = 100) }
             compose.mainClock.autoAdvance = true
-            waitForPanel(2, wholePage)
-            waitABit()
+            waitForPanel(3, wholePage)
             assertTitle(isShown = false)
         }
     }
@@ -997,7 +1097,7 @@ class GuidedViewTest : WholeAppTest() {
             turnOn()
             waitForPanel(1, topLeft)
             scenario.turnScreen()
-            touch { swipeLeft() }
+            repeat(3) { tapRight() }
             waitForPanel(2, topLeft)
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             waitFor("Issue 1")

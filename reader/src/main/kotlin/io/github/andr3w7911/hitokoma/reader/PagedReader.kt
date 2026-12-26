@@ -116,6 +116,9 @@ private val Dimming = Color.Black.copy(alpha = 0.8f)
 /** How much of the screen's width counts as its side, for a tap there. */
 private const val SIDE = 0.3f
 
+/** How far a finger has to move to go to another panel. With less, it may have slipped during a tap. */
+private val MinSwipe = 24.dp
+
 /**
  * Shows a book one whole page at a time. Swiping goes to the next page, in the direction the book is read. Pinching or
  * tapping twice zooms in, and then dragging moves the page until its edge is reached.
@@ -123,9 +126,9 @@ private const val SIDE = 0.3f
  * [explain] says why a page couldn't be loaded, or returns null if there's nothing to add. [tapLabel] says what [onTap]
  * does, for screen readers. [onLoaded] tells when the image of a page is there, and when it's gone again.
  *
- * With [steps], a panel fills the screen instead of the page, and the rest is dimmed. Tapping the left or right side
- * goes to the next one, and [arrowKeys] does that for a keyboard. Only a tap in between counts as [onTap], and only a
- * page without panels can be zoomed by hand.
+ * With [steps], a panel fills the screen instead of the page, and the rest is dimmed. Swiping or tapping the left or
+ * right side goes to the next one, and [arrowKeys] does that for a keyboard. Only a tap in between counts as [onTap]. A
+ * page without panels is shown whole, and only that can be zoomed by hand or swiped to another page.
  */
 @Composable
 fun PagedReader(
@@ -153,6 +156,11 @@ fun PagedReader(
                 .fillMaxSize()
                 .pointerInput(steps, rightToLeft) {
                     if (steps != null) detectSideTaps { isRight -> steps.step(forward = isRight != rightToLeft) }
+                }
+                .pointerInput(steps, rightToLeft) {
+                    if (steps != null) detectSwipes({ steps.takesSwipes }) { toLeft ->
+                        steps.step(forward = toLeft != rightToLeft)
+                    }
                 },
         ) { index ->
             // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
@@ -332,8 +340,7 @@ private fun Page(
                     remember { MutableInteractionSource() },
                     indication = null,
                     onClickLabel = tapLabel,
-                    // While a tap turns the page, the pager doesn't take swipes, and they'd count as a tap here.
-                    onClick = { if (steps?.isTurning != true) onTap() },
+                    onClick = onTap,
                 )
                 .semantics {
                     if (steps != null) customActions = listOf(
@@ -433,17 +440,35 @@ private suspend fun PointerInputScope.detectSideTaps(onTap: (isRight: Boolean) -
 }
 
 /**
+ * Keeps touches that start while [isActive] from the pager and the page, unless they're taps. The pager would go to
+ * another page. [onSwipe] is only called once the finger is lifted, because it may be Android's back swipe until then.
+ */
+private suspend fun PointerInputScope.detectSwipes(
+    isActive: () -> Boolean,
+    onSwipe: (toLeft: Boolean) -> Unit,
+) = awaitEachGesture {
+    val down = awaitFirstDown(pass = PointerEventPass.Initial)
+    if (!isActive()) return@awaitEachGesture
+    var canBeSwipe = true
+    do {
+        val touches = awaitPointerEvent(PointerEventPass.Initial).changes
+        // Not with two fingers, or if Android took the touch over. Then it comes here consumed.
+        canBeSwipe = canBeSwipe && touches.size == 1 && !touches.first().isConsumed
+        val moved = touches.first().position - down.position
+        if (!canBeSwipe || moved.getDistance() > viewConfiguration.touchSlop) touches.forEach { it.consume() }
+        val isLifted = touches.none { it.pressed }
+        if (isLifted && canBeSwipe && abs(moved.x) > maxOf(MinSwipe.toPx(), abs(moved.y))) onSwipe(moved.x < 0)
+    } while (!isLifted)
+}
+
+/**
  * Null if it wasn't a tap. With [waitForTap], one would be lost while a page is still moving, because the pager then takes
  * every touch.
  */
-private suspend fun AwaitPointerEventScope.waitForSingleTap(
-    down: PointerInputChange,
-    keepsPinches: Boolean = false,
-): PointerInputChange? {
+private suspend fun AwaitPointerEventScope.waitForSingleTap(down: PointerInputChange): PointerInputChange? {
     var isTap = true
     while (true) {
         val touches = awaitPointerEvent(PointerEventPass.Initial).changes
-        if (keepsPinches && touches.size > 1) touches.forEach { it.consume() }
         isTap = isTap && touches.size == 1 && touches.none {
             it.isConsumed || (it.position - down.position).getDistance() > viewConfiguration.touchSlop
         }
@@ -455,7 +480,7 @@ private suspend fun AwaitPointerEventScope.waitForSingleTap(
  * Telephoto has this too, but it loses a tap if a swipe quickly follows. This looks at each touch before Telephoto.
  *
  * While [onlySingle], Telephoto's gestures are off. Then this keeps all touches from the page's `clickable`, which
- * would take any swipe for a tap, and two fingers from the pager, which would take a pinch for a swipe.
+ * would take any swipe for a tap.
  */
 private suspend fun PointerInputScope.detectTaps(
     onlySingle: () -> Boolean,
@@ -465,7 +490,7 @@ private suspend fun PointerInputScope.detectTaps(
     val first = awaitFirstDown(pass = PointerEventPass.Initial)
     if (onlySingle()) {
         first.consume()
-        if (waitForSingleTap(first, keepsPinches = true) != null) onTap()
+        if (waitForSingleTap(first) != null) onTap()
         return@awaitEachGesture
     }
     val firstUp = waitForTap(first) ?: return@awaitEachGesture
