@@ -13,12 +13,12 @@ book there next time. If you left a book open and got further on another device,
 hold a book to mark it as read or unread, or use the menu while it's open. You can also read a book incognito, which
 doesn't save your progress. There's no webtoon mode yet.
 
-**Guided view** shows one panel at a time and dims the rest of the page. The button for it is at the top of an open
-book, and it stays on for all books until you turn it off. Tap the right or left side of the screen for the next or
-previous panel, or the center to see the whole page, and tap again to go back to the panel. Swiping goes to another
-page. For manga, the sides are swapped. When the app hasn't found the panels on a page or isn't sure of them, it shows
-the whole page. You can zoom in by hand whenever the whole page is shown. On a phone, the button in the corner turns the
-screen, even if your phone is locked to portrait.
+**Guided view** shows one panel at a time, dims the rest of the page and hides the clock and Android's buttons. The
+button for it is at the top of an open book, and it stays on for all books until you turn it off. Tap the right or left
+side of the screen for the next or previous panel, or the center to see the whole page, and tap again to go back to the
+panel. Swiping goes to another page. For manga, the sides are swapped. When the app hasn't found the panels on a page or
+isn't sure of them, it shows the whole page. You can zoom in by hand whenever the whole page is shown. On a phone, the
+button in the corner turns the screen for the panels, even if your phone is locked to portrait.
 
 ## What it will do
 

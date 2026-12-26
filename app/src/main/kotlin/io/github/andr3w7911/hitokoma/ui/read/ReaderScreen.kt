@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -108,7 +112,7 @@ fun ReaderScreen(
 
 /**
  * The pages, with the title on top and a bar below for how much was read. A tap hides or shows both. In guided view,
- * the whole page is shown together with them, and hiding them goes back to the panel.
+ * the whole page is shown together with them, and hiding them goes back to the panel and also hides the system bars.
  */
 @Composable
 private fun Book(
@@ -170,6 +174,7 @@ private fun Book(
         panels.panelsOn(pages[index], rightToLeft).map { Rect(it.left, it.top, it.right, it.bottom) }
     }
     if (!showBar) LightStatusIcons()
+    if (isGuided && !showBar) HideSystemBars()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         PagedReader(
             pages = pages,
@@ -217,12 +222,16 @@ private fun Book(
 }
 
 /**
- * Turns the screen, also when the phone is locked to one direction. The phone decides again once this is gone, so it's
- * only hidden while the title is shown.
+ * Turns the screen, also when the phone is locked to one direction. While this isn't shown, the phone decides, and
+ * showing it again turns the screen back.
  */
 @Composable
 private fun TurnButton(isShown: Boolean, modifier: Modifier = Modifier) {
     val activity = LocalActivity.current ?: return
+    var direction by rememberSaveable { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
+    LaunchedEffect(activity, isShown, direction) {
+        activity.requestedOrientation = if (isShown) direction else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
     DisposableEffect(activity) {
         onDispose {
             if (activity.isChangingConfigurations) return@onDispose
@@ -235,7 +244,7 @@ private fun TurnButton(isShown: Boolean, modifier: Modifier = Modifier) {
     AnimatedVisibility(isShown, modifier, enter = fadeIn(), exit = fadeOut()) {
         IconButton(
             onClick = {
-                activity.requestedOrientation = when (screen.orientation) {
+                direction = when (screen.orientation) {
                     Configuration.ORIENTATION_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                     else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE // With either side up.
                 }
@@ -276,6 +285,18 @@ private val PagerState.isAtRest get() = !isScrollInProgress && abs(currentPageOf
 @Composable
 private fun explain(error: Throwable): String? =
     if ((error as? HttpException)?.response?.code == 403) stringResource(R.string.error_not_allowed) else null
+
+/** Leaves more room for a panel. A swipe from the screen's edge shows the clock and Android's buttons for a moment. */
+@Composable
+private fun HideSystemBars() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
 
 /** Without the title bar, the clock and status icons are on black. In the light theme they'd be black too. */
 @Composable

@@ -765,6 +765,37 @@ class GuidedViewTest : WholeAppTest() {
         }
     }
 
+    private fun ActivityScenario<MainActivity>.assertSystemBars(areShown: Boolean) = onActivity {
+        val insets = ViewCompat.getRootWindowInsets(it.window.decorView)!!
+        assertEquals("Clock", areShown, insets.isVisible(WindowInsetsCompat.Type.statusBars()))
+        assertEquals("Buttons or gesture bar", areShown, insets.isVisible(WindowInsetsCompat.Type.navigationBars()))
+    }
+
+    @Test
+    fun `the clock and gesture bar are only shown together with the title`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            scenario.assertSystemBars(areShown = true)
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.assertSystemBars(areShown = false)
+            scenario.recreate()
+            waitForPanel(1, topLeft)
+            scenario.assertSystemBars(areShown = false)
+            tapCenter()
+            waitFor(hasTitle)
+            scenario.assertSystemBars(areShown = true)
+            tapCenter()
+            waitForPanel(1, topLeft)
+            scenario.assertSystemBars(areShown = false)
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor("Issue 1")
+            waitUntil { compose.onAllNodes(hasContentDescription("Page 1")).fetchSemanticsNodes().isEmpty() }
+            scenario.assertSystemBars(areShown = true)
+        }
+    }
+
     private val turnButton = hasContentDescription("Turn the screen")
 
     private fun assertTurnButton(isShown: Boolean) =
@@ -774,8 +805,17 @@ class GuidedViewTest : WholeAppTest() {
         assertEquals(expected, it.requestedOrientation)
     }
 
+    private fun ActivityScenario<MainActivity>.turnScreen() {
+        compose.onNode(turnButton).performClick()
+        compose.waitForIdle()
+        assertOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        RuntimeEnvironment.setQualifiers("w740dp-h360dp-land")
+        recreate()
+        waitForPanel(1, topLeft)
+    }
+
     @Test
-    fun `a button turns the screen, and closing the book lets the phone decide again`() {
+    fun `a button turns the screen`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openIssue1()
             waitFor(hasContentDescription("Page 1"))
@@ -785,36 +825,63 @@ class GuidedViewTest : WholeAppTest() {
             tapCenter()
             turnOn()
             waitForPanel(1, topLeft)
-            compose.onNode(turnButton).performClick()
-            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
-            RuntimeEnvironment.setQualifiers("w740dp-h360dp-land")
-            scenario.recreate()
-            waitForPanel(1, topLeft)
-            compose.onNode(turnButton).performClick()
-            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
-            tapCenter()
-            waitFor(hasTitle)
-            assertTurnButton(isShown = false)
-            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
-            compose.onNodeWithContentDescription("Back").performClick()
-            waitFor("Issue 1")
-            waitUntil { compose.onAllNodes(hasContentDescription("Page 1")).fetchSemanticsNodes().isEmpty() }
             scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            scenario.turnScreen()
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+            compose.onNode(turnButton).performClick()
+            compose.waitForIdle()
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
         }
     }
 
     @Test
-    fun `turning guided view off also lets the phone decide again`() {
+    fun `the whole page is shown the way the phone is set, and going back to the panel turns the screen again`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openIssue1()
             turnOn()
             waitForPanel(1, topLeft)
-            compose.onNode(turnButton).performClick()
+            scenario.turnScreen()
             tapCenter()
             waitFor(hasTitle)
-            compose.onNodeWithContentDescription("Guided view").performClick()
-            compose.waitForIdle()
+            assertTurnButton(isShown = false)
             scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            RuntimeEnvironment.setQualifiers("w360dp-h740dp-port")
+            scenario.recreate()
+            waitForPanel(1, wholePage)
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            tapCenter()
+            waitForPanel(1, topLeft)
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        }
+    }
+
+    @Test
+    fun `closing the book or turning guided view off lets the phone decide again`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.turnScreen()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor("Issue 1")
+            waitUntil { compose.onAllNodes(hasContentDescription("Page 1")).fetchSemanticsNodes().isEmpty() }
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            RuntimeEnvironment.setQualifiers("w360dp-h740dp-port")
+            scenario.recreate()
+            tap("Issue 1")
+            waitForPanel(1, wholePage)
+            tapCenter()
+            waitForPanel(1, topLeft)
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            scenario.turnScreen()
+            tapCenter()
+            repeat(2) {
+                waitFor(hasTitle)
+                compose.onNodeWithContentDescription("Guided view").performClick()
+                compose.waitForIdle()
+                scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            }
+            waitForPanel(1, topLeft)
         }
     }
 
