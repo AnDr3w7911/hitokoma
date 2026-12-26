@@ -10,6 +10,8 @@ import kotlin.math.min
 data class PageBox(val left: Float, val top: Float, val right: Float, val bottom: Float, val score: Float) {
     val centerX get() = (left + right) / 2
     val centerY get() = (top + bottom) / 2
+    val width get() = right - left
+    val height get() = bottom - top
 }
 
 /** Panels next to each other can overlap by this much of the smaller one, because the gap between them can slant. */
@@ -39,10 +41,10 @@ private const val SURE = 0.65f
  */
 internal const val SEEN = 0.5f
 
-/** One panel that takes up this much of the page's width and height would hardly be larger than the whole page. */
+/** A panel that takes up this much of the page's width and height would hardly be larger than the whole page. */
 private const val FULL_PAGE = 0.85f
 
-/** A panel is part of a larger one, or in the same row, if at least this much of it is. */
+/** How much of a panel has to be in a larger one to be part of it. A row can be this much smaller than expected too. */
 private const val INSIDE = 0.8f
 
 /** Panels aren't joined if more than this of another one is in there too. */
@@ -76,26 +78,26 @@ private fun joinPanels(panels: List<PageBox>, halfSeen: PageBox): List<PageBox>?
         bottom = all.maxOf { it.bottom },
         score = halfSeen.score,
     )
-    val isWrong =
+    val stops = others + joined
+    val row = stops.filter { cutIntoRows(listOf(it, joined)) == null }
+    val isWrong = joined.isFullPage ||
         // The model found the same panel twice.
         inside.any { joined.shareIn(it) >= INSIDE } ||
-            others.any { it.shareIn(joined) > REACHES_IN } ||
-            // Panels of two rows aren't read together.
-            others.any { joined.isTallerThanRowOf(it) }
-    return if (isWrong) null else others + joined
+        others.any { it.shareIn(joined) > REACHES_IN } ||
+        // If one beside it is shorter, it has panels of two rows in it, which aren't read together.
+        row.any { min(it.bottom, joined.bottom) - max(it.top, joined.top) < INSIDE * joined.height } ||
+        // If the row is narrower than the page's panels, another one was missed in it.
+        row.map { it.width }.sum() < INSIDE * (stops.maxOf { it.right } - stops.minOf { it.left })
+    return if (isWrong) null else stops
 }
 
-/** True if [other] is beside only a part of this panel, which is then in more than one row. */
-private fun PageBox.isTallerThanRowOf(other: PageBox): Boolean {
-    val isBeside = cutIntoRows(listOf(this, other)) == null
-    return isBeside && min(bottom, other.bottom) - max(top, other.top) < INSIDE * (bottom - top)
-}
+private val PageBox.isFullPage get() = width > FULL_PAGE && height > FULL_PAGE
 
 /** How much of this box is in the [other] one, from 0 to 1. */
 private fun PageBox.shareIn(other: PageBox): Float {
     val width = min(right, other.right) - max(left, other.left)
     val height = min(bottom, other.bottom) - max(top, other.top)
-    return if (width <= 0 || height <= 0) 0f else width * height / ((right - left) * (bottom - top))
+    return if (width <= 0 || height <= 0) 0f else width * height / (this.width * this.height)
 }
 
 /** False if one of [panels] is probably wrong or missing, or if it's a single picture. */
@@ -105,7 +107,7 @@ private fun Detection.Found.looksRight(panels: List<PageBox>, halfSeen: List<Pag
     isPanelMissing(panels, balloons) -> false
     halfSeen.any { it.isMostlyOutside(panels) } -> false
     panels.any { (it.left + it.top + it.right + it.bottom).isNaN() } -> false
-    else -> panels.singleOrNull()?.run { right - left > FULL_PAGE && bottom - top > FULL_PAGE } != true
+    else -> panels.singleOrNull()?.isFullPage != true
 }
 
 /**

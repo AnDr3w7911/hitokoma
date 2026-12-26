@@ -129,6 +129,26 @@ class LayoutTest {
         }
     }
 
+    @Test fun `joins nothing if another panel in that row was missed`() {
+        fun upTo(right: Float) = box(0.05f, 0.05f, right, 0.45f).copy(score = 0.4f)
+        val unsure = box(0.05f, 0.05f, 0.35f, 0.45f).copy(score = 0.6f)
+        assertEquals(listOf(upTo(0.8f), bottom), panelsToShow(listOf(unsure, upTo(0.8f), bottom)))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(unsure, upTo(0.74f), bottom)))
+        // Two rows, with nothing found on the right.
+        val low = bottom.copy(top = 0.7f)
+        val leftSide = box(0.05f, 0.05f, 0.48f, 0.65f).copy(score = 0.4f)
+        val lowerLeft = box(0.05f, 0.4f, 0.48f, 0.65f)
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(unsure.copy(bottom = 0.35f), lowerLeft, leftSide, low)))
+    }
+
+    @Test fun `joins nothing if that's nearly the whole page`() {
+        val title = box(0.3f, 0.02f, 0.7f, 0.06f)
+        fun bothFrom(top: Float) = box(0.03f, top, 0.97f, 0.97f).copy(score = 0.4f)
+        val unsure = box(0.03f, 0.2f, 0.48f, 0.97f).copy(score = 0.6f)
+        assertEquals(listOf(title, bothFrom(0.15f)), panelsToShow(listOf(title, unsure, bothFrom(0.15f))))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(title, unsure, bothFrom(0.1f))))
+    }
+
     @Test fun `joins panels beside one that's a little shorter`() {
         fun shorter(top: Float) = box(0.02f, top, 0.3f, 0.45f)
         val unsure = box(0.65f, 0.05f, 0.98f, 0.45f).copy(score = 0.6f)
