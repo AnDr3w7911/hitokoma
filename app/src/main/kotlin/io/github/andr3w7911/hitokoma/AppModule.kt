@@ -5,6 +5,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
 import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
 import io.github.andr3w7911.hitokoma.data.local.KeystoreCipher
+import io.github.andr3w7911.hitokoma.data.local.ReadingSettings
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.detection.ModelFiles
@@ -33,6 +34,12 @@ val appModule = module {
         val context = androidContext()
         ServerStore.open(cipher = get(), scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
             context.preferencesDataStoreFile("server")
+        }
+    }
+    single {
+        val context = androidContext()
+        ReadingSettings.open(CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
+            context.preferencesDataStoreFile("reading")
         }
     }
     single<HttpClientEngine> {

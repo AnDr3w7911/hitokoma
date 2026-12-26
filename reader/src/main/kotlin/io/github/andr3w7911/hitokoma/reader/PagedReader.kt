@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma.reader
 
+import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -34,7 +36,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -52,13 +57,13 @@ import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
-import coil3.size.Size
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.saket.telephoto.ExperimentalTelephotoApi
+import me.saket.telephoto.zoomable.EnabledZoomGestures
 import me.saket.telephoto.zoomable.HardwareShortcutsSpec
 import me.saket.telephoto.zoomable.Viewport
 import me.saket.telephoto.zoomable.ZoomFocalPoint
@@ -71,6 +76,8 @@ import me.saket.telephoto.zoomable.spatial.SpatialOffset
 import me.saket.telephoto.zoomable.zoomable
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.min
+import coil3.size.Size as ImageSize
 
 /** One page to show. [number] starts at 1. */
 data class ReaderPage(val number: Int, val imageUrl: String)
@@ -83,12 +90,23 @@ private const val DOUBLE_TAP_ZOOM = 2.5f
 /** Telephoto's own takes longer to end than it seems to. Until then, a swipe would move the page instead of turning it. */
 private val ZoomOut = tween<Float>(durationMillis = 200)
 
+private val WholePage = Rect(0f, 0f, 1f, 1f)
+
+/** How much of the page is shown around a panel, on each side. */
+private const val PANEL_MARGIN = 0.008f
+
+/** How much of the screen's width counts as its side, for a tap there. */
+private const val SIDE = 0.3f
+
 /**
  * Shows a book one whole page at a time. Swiping goes to the next page, in the direction the book is read. Pinching or
  * tapping twice zooms in, and then dragging moves the page until its edge is reached.
  *
  * [explain] says why a page couldn't be loaded, or returns null if there's nothing to add. [tapLabel] says what [onTap]
  * does, for screen readers. [onLoaded] tells when the image of a page is there, and when it's gone again.
+ *
+ * With [steps], a panel fills the screen instead of the page. Tapping the left or right side goes to the next one. Only
+ * a tap in between counts as [onTap], and zooming by hand is off.
  */
 @Composable
 fun PagedReader(
@@ -100,7 +118,9 @@ fun PagedReader(
     onTap: () -> Unit,
     onLoaded: (index: Int, isLoaded: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    steps: PanelSteps? = null,
 ) {
+    val scope = rememberCoroutineScope()
     // Images in memory are used without asking the server, so only for as long as the book is open. It may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     // The book decides the direction, not the phone's language.
@@ -110,11 +130,26 @@ fun PagedReader(
             reverseLayout = rightToLeft,
             beyondViewportPageCount = 1,
             key = { pages[it].number },
-            modifier = modifier.fillMaxSize(),
+            userScrollEnabled = steps?.isTurning != true,
+            modifier = modifier.fillMaxSize().pointerInput(steps, rightToLeft) {
+                if (steps == null) return@pointerInput
+                detectSideTaps { isRight -> scope.launch { steps.step(forward = isRight != rightToLeft) } }
+            },
         ) { index ->
             // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
             val zoom = rememberZoom(isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f })
-            Page(pages[index], visit, zoom, explain, tapLabel, onTap, onLoaded = { onLoaded(index, it) })
+            Page(
+                pages[index],
+                visit,
+                zoom,
+                isGuided = steps != null,
+                panel = steps?.panelOn(index),
+                isCurrent = state.currentPage == index,
+                explain,
+                tapLabel,
+                onTap,
+                onLoaded = { onLoaded(index, it) },
+            )
         }
     }
 }
@@ -170,6 +205,9 @@ private fun Page(
     page: ReaderPage,
     visit: String,
     zoom: ZoomableState,
+    isGuided: Boolean,
+    panel: Rect?,
+    isCurrent: Boolean,
     explain: @Composable (Throwable) -> String?,
     tapLabel: String,
     onTap: () -> Unit,
@@ -208,8 +246,11 @@ private fun Page(
                     onLoaded(true)
                     onDispose { onLoaded(false) }
                 }
-                zoom.setContentLocation(ZoomableContentLocation.scaledInsideAndCenterAligned(painter.intrinsicSize))
-                val taps = Modifier.pointerInput(zoom) {
+                val size = painter.intrinsicSize
+                zoom.setContentLocation(ZoomableContentLocation.scaledInsideAndCenterAligned(size))
+                LaunchedEffect(isGuided) { if (isGuided) zoom.resetZoom(ZoomOut) }
+                val taps = Modifier.pointerInput(zoom, isGuided) {
+                    if (isGuided) return@pointerInput detectSingleTaps { latestOnTap() }
                     coroutineScope {
                         detectTaps(
                             onTap = {
@@ -225,14 +266,17 @@ private fun Page(
                         )
                     }
                 }
-                Box(taps.zoomable(zoom, onDoubleClick = null)) {
-                    // The zoom makes a small page as large as the screen, so it's only made smaller here.
-                    this@SubcomposeAsyncImage.SubcomposeAsyncImageContent(
-                        Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Inside,
-                    )
-                    val zoomedIn by remember(zoom) { derivedStateOf { zoom.isZoomedIn } }
-                    if (zoomedIn) SharpPage(request)
+                val gestures = if (isGuided) EnabledZoomGestures.None else EnabledZoomGestures.ZoomAndPan
+                Box(taps.zoomable(zoom, gestures, onDoubleClick = null)) {
+                    Box(Modifier.fillMaxSize().fillWith(panel, size, isAnimated = isCurrent)) {
+                        // The zoom makes a small page as large as the screen, so it's only made smaller here.
+                        this@SubcomposeAsyncImage.SubcomposeAsyncImageContent(
+                            Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Inside,
+                        )
+                        val zoomedIn by remember(zoom) { derivedStateOf { zoom.isZoomedIn } }
+                        if (zoomedIn || panel != null && isCurrent) SharpPage(request)
+                    }
                 }
             },
             // `detectTaps` is for a loaded page. This is for one that isn't, and for screen readers.
@@ -248,6 +292,24 @@ private fun Page(
     }
 }
 
+/** Moves and enlarges a page until [panel] fills the screen, or shows all of it if that's null. [image] is its size. */
+@Composable
+private fun Modifier.fillWith(panel: Rect?, image: Size, isAnimated: Boolean): Modifier {
+    val shown by animateRectAsState(
+        panel?.inflate(PANEL_MARGIN) ?: WholePage,
+        animationSpec = if (isAnimated) tween(durationMillis = 300) else snap(),
+    )
+    return graphicsLayer {
+        val fit = min(size.width / image.width, size.height / image.height)
+        val scale = min(size.width / (shown.width * image.width), size.height / (shown.height * image.height)) / fit
+        scaleX = min(scale, MAX_ZOOM)
+        scaleY = scaleX
+        val drawn = image * min(fit, 1f) // A small page isn't enlarged in here.
+        translationX = (0.5f - shown.center.x) * drawn.width * scaleX
+        translationY = (0.5f - shown.center.y) * drawn.height * scaleY
+    }
+}
+
 /**
  * The page in full size, up to Coil's limit of 4096 pixels a side. It goes over the one that was made to fit the screen,
  * which can be seen until this is loaded, and also if that fails.
@@ -260,7 +322,7 @@ private fun SharpPage(request: ImageRequest) {
         AsyncImage(
             model = remember {
                 request.newBuilder()
-                    .size(Size.ORIGINAL)
+                    .size(ImageSize.ORIGINAL)
                     .memoryCachePolicy(CachePolicy.READ_ONLY) // It would push the other pages out.
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .networkCachePolicy(if (savedOnly) CachePolicy.DISABLED else CachePolicy.ENABLED)
@@ -271,6 +333,39 @@ private fun SharpPage(request: ImageRequest) {
             contentScale = ContentScale.Inside,
             modifier = Modifier.fillMaxSize(),
         )
+    }
+}
+
+/** Looks at each touch before the pages do, and keeps these taps from them. */
+private suspend fun PointerInputScope.detectSideTaps(onTap: (isRight: Boolean) -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown(pass = PointerEventPass.Initial)
+    val isRight = down.position.x > size.width * (1 - SIDE)
+    if (!isRight && down.position.x > size.width * SIDE) return@awaitEachGesture
+    val up = waitForSingleTap(down) ?: return@awaitEachGesture
+    up.consume()
+    onTap(isRight)
+}
+
+/** Keeps all touches from the page's `clickable`, which would take any swipe for a tap. */
+private suspend fun PointerInputScope.detectSingleTaps(onTap: () -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown(pass = PointerEventPass.Initial)
+    down.consume()
+    if (waitForSingleTap(down) != null) onTap()
+}
+
+/**
+ * Null if it wasn't a tap. With [waitForTap], one would be lost while a page is still moving, because the pager then takes
+ * every touch. This also keeps two fingers from the pager, which would take a pinch for a swipe.
+ */
+private suspend fun AwaitPointerEventScope.waitForSingleTap(down: PointerInputChange): PointerInputChange? {
+    var isTap = true
+    while (true) {
+        val touches = awaitPointerEvent(PointerEventPass.Initial).changes
+        if (touches.size > 1) touches.forEach { it.consume() }
+        isTap = isTap && touches.none {
+            it.isConsumed || (it.position - down.position).getDistance() > viewConfiguration.touchSlop
+        }
+        if (touches.none { it.pressed }) return touches.first().takeIf { isTap }
     }
 }
 

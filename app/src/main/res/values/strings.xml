@@ -46,6 +46,7 @@
     <string name="mark_failed">Couldn’t change this in Komga</string>
     <string name="reader_show_bar">Show the title and progress</string>
     <string name="reader_hide_bar">Hide the title and progress</string>
+    <string name="guided_view">Guided view</string>
     <string name="reader_position">%1$d of %2$d</string>
     <string name="incognito">Incognito</string>
     <string name="newer_page">Go to page %1$d?</string>

@@ -16,6 +16,10 @@ import coil3.disk.DiskCache
 import coil3.disk.directory
 import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
+import io.github.andr3w7911.hitokoma.detection.Detection
+import io.github.andr3w7911.hitokoma.detection.ModelFiles
+import io.github.andr3w7911.hitokoma.detection.PagePixels
+import io.github.andr3w7911.hitokoma.detection.PanelDetector
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.runBlocking
@@ -85,6 +89,20 @@ abstract class WholeAppTest {
         images.diskCache?.shutdown() // Windows can't delete the test's folder while the cache has a file open.
         SingletonImageLoader.reset()
     }
+
+    /** Stands in for the models, which aren't there in the tests. */
+    protected fun replaceDetector(detect: suspend (PagePixels) -> Detection) {
+        val detector = object : PanelDetector {
+            override suspend fun detect(page: PagePixels) = detect(page)
+        }
+        loadKoinModules(module { single<PanelDetector> { detector } })
+        models.forEach {
+            it.parentFile!!.mkdirs()
+            it.createNewFile()
+        }
+    }
+
+    protected val models get() = GlobalContext.get().get<ModelFiles>().run { listOf(panels, balloons) }
 
     protected fun waitUntil(condition: () -> Boolean) = compose.waitUntil(timeoutMillis = 10_000) {
         compose.waitForIdle() // Lets the app do its work, which a condition outside the screen wouldn't.

@@ -1,0 +1,391 @@
+package io.github.andr3w7911.hitokoma
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.center
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.toSize
+import androidx.test.core.app.ActivityScenario
+import io.github.andr3w7911.hitokoma.detection.Detection
+import io.github.andr3w7911.hitokoma.detection.PageBox
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.robolectric.RuntimeEnvironment
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/** Reads books panel by panel, in the real app. Every page has two panels at the top, and a wide one below. */
+class GuidedViewTest : WholeAppTest() {
+    private val topLeft = PageBox(0.05f, 0.05f, 0.48f, 0.45f, score = 1f)
+    private val topRight = PageBox(0.52f, 0.05f, 0.95f, 0.45f, score = 1f)
+    private val bottom = PageBox(0.05f, 0.5f, 0.95f, 0.95f, score = 1f)
+    private val wholePage = PageBox(0f, 0f, 1f, 1f, score = 1f)
+
+    @Volatile
+    private var found: Detection = Detection.Found(listOf(bottom, topRight, topLeft), emptyList())
+
+    /** The detector finishes a page only once this completes. */
+    @Volatile
+    private var ready = CompletableDeferred(Unit)
+
+    @Before
+    fun drawPagesAndFindPanels() {
+        // Lines of one pixel blend into gray unless the page is shown in full size.
+        drawPages(720, 1080) { x, _ -> if (x % 2 == 0) Color.BLACK else Color.WHITE }
+        replaceDetector {
+            ready.await()
+            found
+        }
+    }
+
+    private fun drawPages(width: Int, height: Int, color: (x: Int, y: Int) -> Int) {
+        val page = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        page.setPixels(IntArray(width * height) { color(it % width, it / width) }, 0, width, 0, 0, width, height)
+        val png = ByteArrayOutputStream().also { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        komga.pageImage = png.toByteArray()
+    }
+
+    private fun page(number: Int) = compose.onNodeWithContentDescription("Page $number")
+
+    /** True if [panel] is in the middle of the screen, and as large as fits. */
+    private fun shows(number: Int, panel: PageBox): Boolean {
+        val screen = compose.onRoot().fetchSemanticsNode().size
+        val picture = compose.onNodeWithContentDescription("Page $number", useUnmergedTree = true)
+            .fetchSemanticsNode().layoutInfo.coordinates
+        val box = picture.findRootCoordinates().localBoundingBoxOf(picture, clipBounds = false)
+        val scale = min(box.width / 720, box.height / 1080) // The page has this much of the box, in the middle.
+        val left = box.center.x - 360 * scale
+        val top = box.center.y - 540 * scale
+        val shown = Rect(
+            left + panel.left * 720 * scale,
+            top + panel.top * 1080 * scale,
+            left + panel.right * 720 * scale,
+            top + panel.bottom * 1080 * scale,
+        )
+        val filled = max(shown.width / screen.width, shown.height / screen.height)
+        return filled in 0.95f..1.001f && (shown.center - screen.toSize().center).getDistance() < 1f
+    }
+
+    private fun waitForPanel(number: Int, panel: PageBox) {
+        waitFor(hasContentDescription("Page $number"))
+        waitUntil { shows(number, panel) }
+    }
+
+    private fun waitForPanelsOnTwoPages() {
+        waitForPanel(1, topLeft)
+        touch { swipeLeft() }
+        waitForPanel(2, topLeft)
+        touch { swipeRight() }
+        waitForPanel(1, topLeft)
+    }
+
+    private val hasTitle = hasContentDescription("Back")
+
+    private fun assertTitle(isShown: Boolean) =
+        assertEquals(if (isShown) 1 else 0, compose.onAllNodes(hasTitle).fetchSemanticsNodes().size)
+
+    private fun touch(gesture: TouchInjectionScope.() -> Unit) {
+        compose.onRoot().performTouchInput(gesture)
+        compose.waitForIdle()
+    }
+
+    private fun tapLeft() = touch { click(Offset(20f, centerY)) }
+    private fun tapCenter() = touch { click(center) }
+    private fun tapRight() = touch { click(Offset(right - 20f, centerY)) }
+
+    /** Taps the right side while something is still moving. A real finger also moves a little, unlike in [click]. */
+    private fun tapRightAfter(millis: Long) {
+        compose.mainClock.advanceTimeBy(millis)
+        compose.onRoot().performTouchInput { down(Offset(right - 20f, centerY)) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onRoot().performTouchInput { moveBy(Offset(2f, 2f)) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onRoot().performTouchInput { up() }
+    }
+
+    private fun turnOn() {
+        waitFor(hasContentDescription("Guided view"))
+        compose.onNodeWithContentDescription("Guided view").performClick()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `reads a book from panel to panel, from the first page to the last and back`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            assertTrue("The page isn't whole before it's turned on", shows(1, wholePage))
+            turnOn()
+            val panels = (1..3).flatMap { page -> listOf(topLeft, topRight, bottom).map { page to it } }
+            for ((page, panel) in panels) {
+                waitForPanel(page, panel)
+                assertTitle(isShown = false)
+                tapRight()
+            }
+            waitForPanel(3, bottom)
+            assertEquals("one" to 3, sentProgress("one").last())
+            for ((page, panel) in panels.reversed()) {
+                waitForPanel(page, panel)
+                tapLeft()
+            }
+            waitForPanel(1, topLeft)
+        }
+    }
+
+    @Test
+    fun `reads manga from right to left`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 1")
+            turnOn()
+            for ((page, panel) in listOf(1 to topRight, 1 to topLeft, 1 to bottom, 2 to topRight)) {
+                waitForPanel(page, panel)
+                tapLeft()
+            }
+            waitForPanel(2, topLeft)
+            repeat(2) { tapRight() }
+            waitForPanel(1, bottom)
+        }
+    }
+
+    @Test
+    fun `a tap in the center shows the whole page with the title, and any other goes back to the same panel`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            tapRight()
+            for (goBack in listOf(::tapCenter, ::tapLeft, ::tapRight)) {
+                waitForPanel(1, topRight)
+                assertTitle(isShown = false)
+                tapCenter()
+                waitForPanel(1, wholePage)
+                assertTitle(isShown = true)
+                goBack()
+            }
+            waitForPanel(1, topRight)
+        }
+    }
+
+    @Test
+    fun `a swipe goes to another page, and each page stays at its panel`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            tapRight()
+            waitForPanel(1, topRight)
+            touch { swipeLeft() }
+            waitForPanel(2, topLeft)
+            touch { swipeRight() }
+            waitForPanel(1, topRight)
+        }
+    }
+
+    @Test
+    fun `shows a page whole if the panels aren't sure, and the next tap goes to the next page`() {
+        found = Detection.Found(listOf(topLeft, bottom.copy(score = 0.6f)), emptyList())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            for (page in 1..3) {
+                waitForPanel(page, wholePage)
+                assertTitle(isShown = false)
+                tapRight()
+            }
+            tapLeft()
+            waitForPanel(2, wholePage)
+        }
+    }
+
+    @Test
+    fun `doesn't wait for the panels, and goes to the first one once they're there`() {
+        ready = CompletableDeferred()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, wholePage)
+            tapRight()
+            waitForPanel(2, wholePage)
+            ready.complete(Unit)
+            waitForPanel(2, topLeft)
+        }
+    }
+
+    @Test
+    fun `goes to the last panel of the page before, also if that wasn't looked at yet`() {
+        komga.progress["one"] = FakeKomga.Progress(3)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            waitFor("3 of 3")
+            turnOn()
+            waitForPanel(3, topLeft)
+            tapLeft()
+            waitForPanel(2, bottom)
+        }
+    }
+
+    @Test
+    fun `every quick tap counts, also while the page is turning`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanelsOnTwoPages()
+            compose.mainClock.autoAdvance = false
+            repeat(5) { tapRightAfter(30) }
+            compose.mainClock.autoAdvance = true
+            waitForPanel(2, bottom)
+        }
+    }
+
+    @Test
+    fun `a tap counts for the page that a swipe is going to`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanelsOnTwoPages()
+            compose.mainClock.autoAdvance = false
+            compose.onRoot().performTouchInput { swipeLeft(300f, 100f, durationMillis = 100) }
+            tapRightAfter(50)
+            compose.mainClock.autoAdvance = true
+            waitForPanel(2, topRight)
+        }
+    }
+
+    @Test
+    fun `only the whole page can be zoomed by hand, and going back to its panel undoes that`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            val near = Offset(20f, 0f)
+            val far = Offset(80f, 0f)
+            touch { pinch(center - near, center - far, center + near, center + far) }
+            touch { swipeUp() }
+            waitABit()
+            assertTrue("Isn't at the panel any more", shows(1, topLeft))
+            assertTitle(isShown = false)
+            tapCenter()
+            touch { doubleClick(center) }
+            assertTrue("Didn't zoom in", !shows(1, wholePage))
+            tapCenter()
+            waitForPanel(1, topLeft)
+            tapCenter()
+            waitForPanel(1, wholePage)
+        }
+    }
+
+    @Test
+    fun `stays at the panel when the phone is turned`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            tapRight()
+            waitForPanel(1, topRight)
+            RuntimeEnvironment.setQualifiers("w740dp-h360dp-land")
+            scenario.recreate()
+            waitForPanel(1, topRight)
+        }
+    }
+
+    @Test
+    fun `stays on for other books, and shows whole pages again when it's turned off`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            tapCenter()
+            waitFor(hasTitle)
+            compose.onNodeWithContentDescription("Back").performClick()
+            tap("Issue 1")
+            waitForPanel(1, wholePage)
+            assertTitle(isShown = true)
+            tapRight()
+            waitForPanel(1, topLeft)
+            tapCenter()
+            waitFor(hasTitle)
+            compose.onNodeWithContentDescription("Guided view").performClick()
+            assertTitle(isShown = true)
+            tapRight()
+            waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
+            assertTrue(shows(1, wholePage))
+        }
+    }
+
+    @Test
+    fun `a panel is sharp`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            waitUntil {
+                val pixels = page(1).captureToImage().toPixelMap()
+                val middle = (100..260).map { pixels[it, pixels.height / 2].luminance() }
+                middle.max() - middle.min() > 0.5f
+            }
+        }
+    }
+
+    @Test
+    fun `a panel also fills the screen if the page is smaller than that`() {
+        // The first panel is green.
+        drawPages(100, 200) { x, y -> if (x in 5 until 48 && y in 10 until 90) Color.GREEN else Color.WHITE }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitUntil {
+                val pixels = page(1).captureToImage().toPixelMap()
+                fun isGreen(x: Int, y: Int) = pixels[x, y].run { green > 0.9f && red < 0.1f }
+                val across = (0 until 360).filter { isGreen(it, 370) }
+                val down = (0 until 740).filter { isGreen(180, it) }
+                across.size in 340..350 && abs(across.average() - 180) < 3 && abs(down.average() - 370) < 3
+            }
+        }
+    }
+
+    @Test
+    fun `a page that can't load can be tried again`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            tapCenter()
+            waitFor(hasTitle)
+            compose.onNodeWithContentDescription("Back").performClick()
+            images.memoryCache!!.clear()
+            images.diskCache!!.clear()
+            komga.imageFailure = IOException()
+            tap("Issue 1")
+            waitFor("Couldn’t load page 1")
+            tapRight()
+            komga.imageFailure = null
+            compose.onAllNodesWithText("Try again").onFirst().performClick() // Page 2 has one too.
+            waitForPanel(1, topLeft)
+        }
+    }
+}

@@ -12,17 +12,11 @@ import androidx.compose.ui.test.swipeRight
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import io.github.andr3w7911.hitokoma.detection.Detection
-import io.github.andr3w7911.hitokoma.detection.ModelFiles
-import io.github.andr3w7911.hitokoma.detection.PagePixels
-import io.github.andr3w7911.hitokoma.detection.PanelDetector
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
-import org.koin.core.context.GlobalContext
-import org.koin.core.context.loadKoinModules
-import org.koin.dsl.module
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -39,22 +33,13 @@ class LookAheadTest : WholeAppTest() {
     /** Pages a model fails on. */
     private val failing = CopyOnWriteArrayList<Int>()
 
-    private val models get() = GlobalContext.get().get<ModelFiles>().run { listOf(panels, balloons) }
-
     @Before
     fun replaceModels() {
-        val detector = object : PanelDetector {
-            override suspend fun detect(page: PagePixels): Detection {
-                widths += page.width
-                ready.await()
-                if (page.width - 20 in failing) return Detection.ModelsFailed(IllegalStateException())
-                return Detection.Found(emptyList(), emptyList())
-            }
-        }
-        loadKoinModules(module { single<PanelDetector> { detector } })
-        models.forEach {
-            it.parentFile!!.mkdirs()
-            it.createNewFile()
+        replaceDetector { page ->
+            widths += page.width
+            ready.await()
+            val hasFailed = page.width - 20 in failing
+            if (hasFailed) Detection.ModelsFailed(IllegalStateException()) else Detection.Found(emptyList(), emptyList())
         }
         for (page in 1..180) komga.imageVersions[path(page)] = page
     }

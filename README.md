@@ -4,19 +4,23 @@ An Android comic reader for your own [Komga](https://komga.org) server, made for
 is Japanese for "one panel" (ひとコマ).
 
 A comic page is hard to read on a phone: fit the page to the screen and the lettering is tiny, zoom in and you spend your
-time dragging. Hitokoma will find the panels and speech balloons on each page, then move from one to the next as you tap.
+time dragging. Hitokoma finds the panels on each page, then moves from one to the next as you tap.
 Detection runs on the phone, so no page is sent to a cloud service.
 
 **Status: early.** The app signs in to a Komga server, browses its libraries, series and books, and pages through a
 book. Pinch or double tap to zoom in. While there's a connection, it saves the page you're on in Komga, and it opens the
 book there next time. If you left a book open and got further on another device, it offers to go to that page. Press and
 hold a book to mark it as read or unread, or use the menu while it's open. You can also read a book incognito, which
-doesn't save your progress. There's no webtoon mode or panel view yet. The app does already look for the panels while you
-read, but doesn't show them.
+doesn't save your progress. There's no webtoon mode yet.
+
+**Guided view** shows one panel at a time. The button for it is at the top of an open book, and it stays on for all books
+until you turn it off. Tap the right or left side of the screen for the next or previous panel, or the center to see the
+whole page, and tap again to go back to the panel. Swiping goes to another page. For manga, the sides are swapped. When
+the app hasn't found the panels on a page or isn't sure of them, it shows the whole page.
 
 ## What it will do
 
-Browsing, paged reading with zoom and saving your progress already work. The rest is planned.
+Browsing, paged reading with zoom, stepping through panels and saving your progress already work. The rest is planned.
 
 - Browse the libraries, series and books on one Komga server
 - Guided view: step through a page panel by panel, zooming in on balloons when the text is too small
@@ -47,8 +51,8 @@ Debug builds also accept `http://localhost`, to reach a test server on your comp
 
 ## How detection works
 
-The code for this is in `:detection`, moved here from a separate prototype. The app already finds and saves the panels
-while you read. Showing them is still planned, so the last two steps below aren't used yet.
+The code for this is in `:detection`, moved here from a separate prototype. While you read, the app looks at the next
+pages and saves what it finds.
 
 1. **Find the panels.** The page is turned to grayscale, shrunk to 384×384 and run through rf-detr-nano, a small object
    detection model trained to find comic panels.
@@ -108,8 +112,8 @@ CI runs the same command on every push.
 | --- | --- |
 | `:app` | Screens and navigation. Also saving progress, signing out, downloading the models, looking for panels on the next pages, saving what was found, and the rules for saved images and the home network |
 | `:data:komga` | Komga API client |
-| `:data:local` | The saved server and its encrypted API key, and the database with what was found on each page. Later also downloads |
-| `:reader` | Page renderer. Later also guided view and bubble zoom |
+| `:data:local` | The saved server and its encrypted API key, whether guided view is on, and the database with what was found on each page. Later also downloads |
+| `:reader` | Page renderer and guided view. Later also bubble zoom |
 | `:detection` | Runs the models to find panels and balloons, and decides which panels to show in which order |
 
 ## Credits
