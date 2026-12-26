@@ -84,6 +84,7 @@ class LookAheadTest : WholeAppTest() {
             assertEquals((42..52).toList(), lookedAt)
             assertEquals((41..52).toList(), pagesIn(komga.images).sorted())
             turnPage(from = 42)
+            waitUntil { 53 in lookedAt } // Turning the page while it's still loading would start that again.
             turnPage(from = 43)
             waitUntil { lookedAt.size == 13 }
             waitABit()
