@@ -1,7 +1,6 @@
 package io.github.andr3w7911.hitokoma.data.local
 
 import androidx.datastore.core.DataStore
-import androidx.datastore.core.IOException
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -18,7 +17,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -37,14 +35,8 @@ class ServerStore(
     private val cipher: SecretCipher,
     scope: CoroutineScope,
 ) {
-    val saved: StateFlow<SavedServer> = preferences.data
-        .retryWhen { cause, _ ->
-            if (cause !is IOException) return@retryWhen false
-            // Shows the sign-in screen meanwhile. Giving up here would leave it there even after signing in.
-            emit(emptyPreferences())
-            delay(RETRY_MILLIS)
-            true
-        }
+    // While it can't be read, the app shows the sign-in screen.
+    val saved: StateFlow<SavedServer> = preferences.dataWhenReadable()
         .map { read(it) }
         .distinctUntilChanged()
         .flowOn(Dispatchers.IO)
@@ -92,7 +84,6 @@ class ServerStore(
         private val URL = stringPreferencesKey("server_url")
         private val API_KEY = stringPreferencesKey("server_api_key")
         private val KEY_ID = stringPreferencesKey("server_key_id") // Missing for a key the user made.
-        private const val RETRY_MILLIS = 2_000L
         private const val DECRYPT_TRIES = 3
         private const val DECRYPT_RETRY_MILLIS = 300L
         private const val READ_BACK_MILLIS = 5_000L

@@ -2,13 +2,18 @@ package io.github.andr3w7911.hitokoma
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
@@ -16,6 +21,10 @@ import coil3.disk.DiskCache
 import coil3.disk.directory
 import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
+import io.github.andr3w7911.hitokoma.detection.Detection
+import io.github.andr3w7911.hitokoma.detection.ModelFiles
+import io.github.andr3w7911.hitokoma.detection.PagePixels
+import io.github.andr3w7911.hitokoma.detection.PanelDetector
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.runBlocking
@@ -86,6 +95,20 @@ abstract class WholeAppTest {
         SingletonImageLoader.reset()
     }
 
+    /** Stands in for the models, which aren't there in the tests. */
+    protected fun replaceDetector(detect: suspend (PagePixels) -> Detection) {
+        val detector = object : PanelDetector {
+            override suspend fun detect(page: PagePixels) = detect(page)
+        }
+        loadKoinModules(module { single<PanelDetector> { detector } })
+        models.forEach {
+            it.parentFile!!.mkdirs()
+            it.createNewFile()
+        }
+    }
+
+    protected val models get() = GlobalContext.get().get<ModelFiles>().run { listOf(panels, balloons) }
+
     protected fun waitUntil(condition: () -> Boolean) = compose.waitUntil(timeoutMillis = 10_000) {
         compose.waitForIdle() // Lets the app do its work, which a condition outside the screen wouldn't.
         condition()
@@ -118,6 +141,20 @@ abstract class WholeAppTest {
         type("Password", FakeKomga.PASSWORD)
         tap("Connect")
         waitFor("Comics")
+    }
+
+    /** Where a page is, including what doesn't fit on the screen. */
+    protected fun boundsOf(number: Int): Rect {
+        val picture = compose.onNodeWithContentDescription("Page $number", useUnmergedTree = true)
+            .fetchSemanticsNode().layoutInfo.coordinates
+        return picture.findRootCoordinates().localBoundingBoxOf(picture, clipBounds = false)
+    }
+
+    /** Presses and holds a book in the list, then taps what that offers. */
+    protected fun holdAndTap(book: String, action: String) {
+        waitFor(book)
+        compose.onNodeWithText(book).performTouchInput { longClick() }
+        tap(action)
     }
 
     protected fun openIssue1() {

@@ -18,6 +18,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +36,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,6 +51,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.network.HttpException
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.reader.PagedReader
+import io.github.andr3w7911.hitokoma.reader.rememberPanelSteps
 import io.github.andr3w7911.hitokoma.ui.Action
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
@@ -99,7 +102,10 @@ fun ReaderScreen(
     }
 }
 
-/** The pages, with the title on top and a bar below for how much was read. A tap hides or shows both. */
+/**
+ * The pages, with the title on top and a bar below for how much was read. A tap hides or shows both. In guided view,
+ * the whole page is shown together with them, and hiding them goes back to the panel.
+ */
 @Composable
 private fun Book(
     book: OpenBook,
@@ -155,6 +161,10 @@ private fun Book(
         )
     }
     var showBar by rememberSaveable { mutableStateOf(true) }
+    val isGuided by panels.isGuided.collectAsStateWithLifecycle()
+    val steps = rememberPanelSteps(pager, isLoaded = { it in loaded }) { index ->
+        panels.panelsOn(pages[index], rightToLeft).map { Rect(it.left, it.top, it.right, it.bottom) }
+    }
     if (!showBar) LightStatusIcons()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         PagedReader(
@@ -162,19 +172,29 @@ private fun Book(
             state = pager,
             rightToLeft = rightToLeft,
             explain = { explain(it) },
-            tapLabel = stringResource(if (showBar) R.string.reader_hide_bar else R.string.reader_show_bar),
-            onTap = { showBar = !showBar },
+            tapLabel = stringResource(
+                when {
+                    isGuided -> if (showBar) R.string.reader_show_panel else R.string.reader_show_page
+                    showBar -> R.string.reader_hide_bar
+                    else -> R.string.reader_show_bar
+                },
+            ),
+            onTap = {
+                showBar = !showBar
+                if (!showBar) steps.goToPanel(pager.currentPage)
+            },
             onLoaded = { index, isLoaded -> if (isLoaded) loaded += index else loaded -= index },
+            steps = steps.takeIf { isGuided && !showBar },
         )
         AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
             TitleBar(title, onBack) {
                 if (incognito) {
                     Icon(painterResource(R.drawable.ic_incognito), stringResource(R.string.incognito), Modifier.padding(end = 8.dp))
                 }
-                Text(
-                    stringResource(R.string.reader_position, pager.currentPage + 1, pages.size),
-                    Modifier.padding(end = if (incognito) 16.dp else 0.dp),
-                )
+                Text(stringResource(R.string.reader_position, pager.currentPage + 1, pages.size))
+                IconToggleButton(isGuided, onCheckedChange = { panels.setGuided(it); showBar = !it }) {
+                    Icon(painterResource(R.drawable.ic_panels), stringResource(R.string.guided_view))
+                }
                 if (!incognito) MoreButton(actions)
             }
         }

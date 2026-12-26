@@ -3,4 +3,6 @@
     <string name="reader_page_description">Page %1$d</string>
     <string name="reader_page_failed">Couldn’t load page %1$d</string>
     <string name="reader_retry">Try again</string>
+    <string name="reader_next_panel">Next panel</string>
+    <string name="reader_previous_panel">Previous panel</string>
 </resources>

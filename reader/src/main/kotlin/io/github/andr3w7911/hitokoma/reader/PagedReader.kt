@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma.reader
 
+import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -10,8 +11,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.Button
@@ -34,15 +39,27 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -52,13 +69,13 @@ import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
-import coil3.size.Size
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.saket.telephoto.ExperimentalTelephotoApi
+import me.saket.telephoto.zoomable.EnabledZoomGestures
 import me.saket.telephoto.zoomable.HardwareShortcutsSpec
 import me.saket.telephoto.zoomable.Viewport
 import me.saket.telephoto.zoomable.ZoomFocalPoint
@@ -71,6 +88,8 @@ import me.saket.telephoto.zoomable.spatial.SpatialOffset
 import me.saket.telephoto.zoomable.zoomable
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.min
+import coil3.size.Size as ImageSize
 
 /** One page to show. [number] starts at 1. */
 data class ReaderPage(val number: Int, val imageUrl: String)
@@ -83,12 +102,23 @@ private const val DOUBLE_TAP_ZOOM = 2.5f
 /** Telephoto's own takes longer to end than it seems to. Until then, a swipe would move the page instead of turning it. */
 private val ZoomOut = tween<Float>(durationMillis = 200)
 
+private val WholePage = Rect(0f, 0f, 1f, 1f)
+
+/** How much of the page is shown around a panel, on each side. */
+private const val PANEL_MARGIN = 0.008f
+
+/** How much of the screen's width counts as its side, for a tap there. */
+private const val SIDE = 0.3f
+
 /**
  * Shows a book one whole page at a time. Swiping goes to the next page, in the direction the book is read. Pinching or
  * tapping twice zooms in, and then dragging moves the page until its edge is reached.
  *
  * [explain] says why a page couldn't be loaded, or returns null if there's nothing to add. [tapLabel] says what [onTap]
  * does, for screen readers. [onLoaded] tells when the image of a page is there, and when it's gone again.
+ *
+ * With [steps], a panel fills the screen instead of the page. Tapping the left or right side or pressing an arrow key
+ * goes to the next one. Only a tap in between counts as [onTap], and only a page without panels can be zoomed by hand.
  */
 @Composable
 fun PagedReader(
@@ -100,6 +130,7 @@ fun PagedReader(
     onTap: () -> Unit,
     onLoaded: (index: Int, isLoaded: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    steps: PanelSteps? = null,
 ) {
     // Images in memory are used without asking the server, so only for as long as the book is open. It may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
@@ -110,11 +141,36 @@ fun PagedReader(
             reverseLayout = rightToLeft,
             beyondViewportPageCount = 1,
             key = { pages[it].number },
-            modifier = modifier.fillMaxSize(),
+            userScrollEnabled = steps?.isTurning != true,
+            modifier = modifier
+                .fillMaxSize()
+                .pointerInput(steps, rightToLeft) {
+                    if (steps != null) detectSideTaps { isRight -> steps.step(forward = isRight != rightToLeft) }
+                }
+                .onPreviewKeyEvent { event ->
+                    if (steps == null || event.key != Key.DirectionRight && event.key != Key.DirectionLeft) {
+                        return@onPreviewKeyEvent false
+                    }
+                    if (event.type == KeyEventType.KeyDown) steps.step((event.key == Key.DirectionRight) != rightToLeft)
+                    true
+                },
         ) { index ->
             // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
-            val zoom = rememberZoom(isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f })
-            Page(pages[index], visit, zoom, explain, tapLabel, onTap, onLoaded = { onLoaded(index, it) })
+            val isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f }
+            val zoom = rememberZoom(isOffScreen)
+            LaunchedEffect(steps) { snapshotFlow(isOffScreen).filter { it }.collect { steps?.goToPanel(index) } }
+            Page(
+                pages[index],
+                visit,
+                zoom,
+                steps,
+                index,
+                isCurrent = state.currentPage == index,
+                explain,
+                tapLabel,
+                onTap,
+                onLoaded = { onLoaded(index, it) },
+            )
         }
     }
 }
@@ -170,12 +226,18 @@ private fun Page(
     page: ReaderPage,
     visit: String,
     zoom: ZoomableState,
+    steps: PanelSteps?,
+    index: Int,
+    isCurrent: Boolean,
     explain: @Composable (Throwable) -> String?,
     tapLabel: String,
     onTap: () -> Unit,
     onLoaded: (Boolean) -> Unit,
 ) {
+    val panel = steps?.panelOn(index)
     val latestOnTap by rememberUpdatedState(onTap)
+    val nextPanel = stringResource(R.string.reader_next_panel)
+    val previousPanel = stringResource(R.string.reader_previous_panel)
     var attempt by remember { mutableIntStateOf(0) }
     val context = LocalPlatformContext.current
     key(attempt) {
@@ -200,7 +262,11 @@ private fun Page(
                 ) {
                     Text(stringResource(R.string.reader_page_failed, page.number), color = Color.White)
                     explain(failure.result.throwable)?.let { Text(it, color = Color.White, textAlign = TextAlign.Center) }
-                    Button({ attempt++ }) { Text(stringResource(R.string.reader_retry)) }
+                    Box(Modifier.fillMaxWidth(1 - 2 * SIDE), contentAlignment = Alignment.Center) {
+                        Button({ attempt++ }) {
+                            Text(stringResource(R.string.reader_retry), textAlign = TextAlign.Center)
+                        }
+                    }
                 }
             },
             success = {
@@ -208,10 +274,20 @@ private fun Page(
                     onLoaded(true)
                     onDispose { onLoaded(false) }
                 }
-                zoom.setContentLocation(ZoomableContentLocation.scaledInsideAndCenterAligned(painter.intrinsicSize))
+                val size = painter.intrinsicSize
+                zoom.setContentLocation(ZoomableContentLocation.scaledInsideAndCenterAligned(size))
+                val showsPanel = panel != null
+                val latestShowsPanel by rememberUpdatedState(showsPanel)
+                LaunchedEffect(steps, showsPanel) {
+                    // Not only once, because `rememberZoom` may still zoom in after the phone was turned.
+                    snapshotFlow { zoom.isChanged }.filter { it }.collectLatest {
+                        if (showsPanel) zoom.resetZoom(ZoomOut) else steps?.stayWhole(index)
+                    }
+                }
                 val taps = Modifier.pointerInput(zoom) {
                     coroutineScope {
                         detectTaps(
+                            onlySingle = { latestShowsPanel },
                             onTap = {
                                 latestOnTap()
                                 // A touch stops a page that was pinched too small from getting its size back.
@@ -225,14 +301,17 @@ private fun Page(
                         )
                     }
                 }
-                Box(taps.zoomable(zoom, onDoubleClick = null)) {
-                    // The zoom makes a small page as large as the screen, so it's only made smaller here.
-                    this@SubcomposeAsyncImage.SubcomposeAsyncImageContent(
-                        Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Inside,
-                    )
-                    val zoomedIn by remember(zoom) { derivedStateOf { zoom.isZoomedIn } }
-                    if (zoomedIn) SharpPage(request)
+                val gestures = if (showsPanel) EnabledZoomGestures.None else EnabledZoomGestures.ZoomAndPan
+                Box(taps.zoomable(zoom, gestures, onDoubleClick = null)) {
+                    Box(Modifier.fillMaxSize().fillWith(panel, size, isAnimated = isCurrent)) {
+                        // The zoom makes a small page as large as the screen, so it's only made smaller here.
+                        this@SubcomposeAsyncImage.SubcomposeAsyncImageContent(
+                            Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Inside,
+                        )
+                        val zoomedIn by remember(zoom) { derivedStateOf { zoom.isZoomedIn } }
+                        if (zoomedIn || showsPanel && isCurrent) SharpPage(request)
+                    }
                 }
             },
             // `detectTaps` is for a loaded page. This is for one that isn't, and for screen readers.
@@ -242,9 +321,48 @@ private fun Page(
                     remember { MutableInteractionSource() },
                     indication = null,
                     onClickLabel = tapLabel,
-                    onClick = onTap,
-                ),
+                    // While a tap turns the page, the pager doesn't take swipes, and they'd count as a tap here.
+                    onClick = { if (steps?.isTurning != true) onTap() },
+                )
+                .semantics {
+                    if (steps != null) customActions = listOf(
+                        CustomAccessibilityAction(nextPanel) { steps.step(forward = true); true },
+                        CustomAccessibilityAction(previousPanel) { steps.step(forward = false); true },
+                    )
+                },
         )
+    }
+}
+
+/**
+ * Moves and enlarges a page until [panel] fills the screen, or shows all of it if that's null. [image] is its size.
+ * Unlike a whole page, a panel can't be moved out from under the camera or what Android shows, so it doesn't go there.
+ */
+@Composable
+private fun Modifier.fillWith(panel: Rect?, image: Size, isAnimated: Boolean): Modifier {
+    val animation = if (isAnimated) tween<Rect>(durationMillis = 300) else snap()
+    val shown by animateRectAsState(panel?.inflate(PANEL_MARGIN) ?: WholePage, animation)
+    val covered = with(WindowInsets.safeDrawing.asPaddingValues()) {
+        with(LocalDensity.current) {
+            Rect(
+                calculateLeftPadding(LayoutDirection.Ltr).toPx(),
+                calculateTopPadding().toPx(),
+                calculateRightPadding(LayoutDirection.Ltr).toPx(),
+                calculateBottomPadding().toPx(),
+            )
+        }
+    }
+    val margins by animateRectAsState(if (panel == null) Rect.Zero else covered, animation)
+    return graphicsLayer {
+        val fit = min(size.width / image.width, size.height / image.height)
+        val width = size.width - margins.left - margins.right
+        val height = size.height - margins.top - margins.bottom
+        val scale = min(width / (shown.width * image.width), height / (shown.height * image.height)) / fit
+        scaleX = min(scale, MAX_ZOOM)
+        scaleY = scaleX
+        val drawn = image * min(fit, 1f) // A small page isn't enlarged in here.
+        translationX = (0.5f - shown.center.x) * drawn.width * scaleX + (margins.left - margins.right) / 2
+        translationY = (0.5f - shown.center.y) * drawn.height * scaleY + (margins.top - margins.bottom) / 2
     }
 }
 
@@ -260,7 +378,7 @@ private fun SharpPage(request: ImageRequest) {
         AsyncImage(
             model = remember {
                 request.newBuilder()
-                    .size(Size.ORIGINAL)
+                    .size(ImageSize.ORIGINAL)
                     .memoryCachePolicy(CachePolicy.READ_ONLY) // It would push the other pages out.
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .networkCachePolicy(if (savedOnly) CachePolicy.DISABLED else CachePolicy.ENABLED)
@@ -274,9 +392,53 @@ private fun SharpPage(request: ImageRequest) {
     }
 }
 
-/** Telephoto has this too, but it loses a tap if a swipe quickly follows. This looks at each touch before Telephoto does. */
-private suspend fun PointerInputScope.detectTaps(onTap: () -> Unit, onDoubleTap: (Offset) -> Unit) = awaitEachGesture {
-    val firstUp = waitForTap(awaitFirstDown(pass = PointerEventPass.Initial)) ?: return@awaitEachGesture
+/** Looks at each touch before the pages do, and keeps these taps from them. */
+private suspend fun PointerInputScope.detectSideTaps(onTap: (isRight: Boolean) -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown(pass = PointerEventPass.Initial)
+    val isRight = down.position.x > size.width * (1 - SIDE)
+    if (!isRight && down.position.x > size.width * SIDE) return@awaitEachGesture
+    val up = waitForSingleTap(down) ?: return@awaitEachGesture
+    up.consume()
+    onTap(isRight)
+}
+
+/**
+ * Null if it wasn't a tap. With [waitForTap], one would be lost while a page is still moving, because the pager then takes
+ * every touch.
+ */
+private suspend fun AwaitPointerEventScope.waitForSingleTap(
+    down: PointerInputChange,
+    keepsPinches: Boolean = false,
+): PointerInputChange? {
+    var isTap = true
+    while (true) {
+        val touches = awaitPointerEvent(PointerEventPass.Initial).changes
+        if (keepsPinches && touches.size > 1) touches.forEach { it.consume() }
+        isTap = isTap && touches.size == 1 && touches.none {
+            it.isConsumed || (it.position - down.position).getDistance() > viewConfiguration.touchSlop
+        }
+        if (touches.none { it.pressed }) return touches.first().takeIf { isTap }
+    }
+}
+
+/**
+ * Telephoto has this too, but it loses a tap if a swipe quickly follows. This looks at each touch before Telephoto.
+ *
+ * While [onlySingle], Telephoto's gestures are off. Then this keeps all touches from the page's `clickable`, which
+ * would take any swipe for a tap, and two fingers from the pager, which would take a pinch for a swipe.
+ */
+private suspend fun PointerInputScope.detectTaps(
+    onlySingle: () -> Boolean,
+    onTap: () -> Unit,
+    onDoubleTap: (Offset) -> Unit,
+) = awaitEachGesture {
+    val first = awaitFirstDown(pass = PointerEventPass.Initial)
+    if (onlySingle()) {
+        first.consume()
+        if (waitForSingleTap(first, keepsPinches = true) != null) onTap()
+        return@awaitEachGesture
+    }
+    val firstUp = waitForTap(first) ?: return@awaitEachGesture
     val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) {
         var down: PointerInputChange
         do {
@@ -297,3 +459,6 @@ private suspend fun AwaitPointerEventScope.waitForTap(down: PointerInputChange):
 private val ZoomableState.size get() = contentTransformation.scaleMetadata.userZoom
 
 private val ZoomableState.isZoomedIn get() = size > 1.01f
+
+/** Also true if it was pinched too small, and hasn't got its size back yet. */
+private val ZoomableState.isChanged get() = isZoomedIn || size > 0f && size < 0.99f

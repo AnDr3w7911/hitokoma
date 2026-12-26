@@ -58,6 +58,14 @@ class LayoutTest {
         assertEquals(listOf(topLeft, topRight, bottom), panelsToShow(listOf(halfSeen, topLeft, topRight, bottom)))
     }
 
+    @Test fun `shows the whole page if it's a single picture`() {
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(box(0.05f, 0.04f, 0.95f, 0.96f))))
+        assertEquals(listOf(bottom), panelsToShow(listOf(bottom)))
+    }
+
+    @Test fun `shows the whole page if a box is broken`() =
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(topLeft, topRight.copy(top = Float.NaN))))
+
     @Test fun `shows the whole page if a panel is probably missing`() {
         val balloon = box(0.6f, 0.6f, 0.7f, 0.7f)
         assertEquals(listOf(topLeft, bottom), panelsToShow(listOf(topLeft, bottom), listOf(balloon)))
