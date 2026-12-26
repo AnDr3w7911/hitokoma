@@ -45,7 +45,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -381,15 +380,15 @@ private fun Modifier.fillWith(panel: Rect?, image: Size, isAnimated: Boolean): M
         drawContent()
         if (shown == WholePage) return@drawWithContent
         val drawn = drawnIn(size)
-        translate((size.width - drawn.width) / 2, (size.height - drawn.height) / 2) {
-            clipRect(
-                shown.left * drawn.width,
-                shown.top * drawn.height,
-                shown.right * drawn.width,
-                shown.bottom * drawn.height,
-                ClipOp.Difference,
-            ) { drawRect(Dimming, size = drawn) }
-        }
+        val left = (size.width - drawn.width) / 2
+        val top = (size.height - drawn.height) / 2
+        clipRect(
+            left + shown.left * drawn.width,
+            top + shown.top * drawn.height,
+            left + shown.right * drawn.width,
+            top + shown.bottom * drawn.height,
+            ClipOp.Difference,
+        ) { drawRect(Dimming) }
     }
 }
 

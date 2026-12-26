@@ -1,7 +1,10 @@
 package io.github.andr3w7911.hitokoma
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.os.Bundle
+import android.os.Parcel
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.test.SemanticsMatcher
@@ -14,7 +17,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import coil3.disk.DiskCache
@@ -37,6 +42,7 @@ import org.koin.core.context.loadKoinModules
 import org.koin.core.context.stopKoin
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -169,6 +175,30 @@ abstract class WholeAppTest {
         tap("Comics")
         tap("Manga")
         tap(volume)
+    }
+
+    /** What Android keeps of the app when it closes it. */
+    protected fun ActivityScenario<MainActivity>.savedState(): Bundle {
+        val parcel = Parcel.obtain()
+        onActivity {
+            val state = Bundle()
+            InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(it, state)
+            parcel.writeBundle(state) // The bundle itself would still change when the activity is destroyed.
+        }
+        parcel.setDataPosition(0)
+        return parcel.readBundle(MainActivity::class.java.classLoader)!!
+    }
+
+    /** Android also keeps the [orientation] that the app asked for. */
+    protected fun restoreApp(
+        state: Bundle,
+        orientation: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
+        check: (MainActivity) -> Unit,
+    ) = Robolectric.buildActivity(MainActivity::class.java).use {
+        it.get().requestedOrientation = orientation
+        it.setup(state)
+        check(it.get())
+        it.pause().stop().destroy()
     }
 
     /** What the app told Komga so far, including what it's about to. */

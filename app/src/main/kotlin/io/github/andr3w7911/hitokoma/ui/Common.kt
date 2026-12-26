@@ -1,5 +1,7 @@
 package io.github.andr3w7911.hitokoma.ui
 
+import android.content.pm.ActivityInfo
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -25,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +83,16 @@ fun rememberLocalNetworkRequest(onAnswer: () -> Unit): () -> Unit {
     val latest by rememberUpdatedState(onAnswer)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { latest() }
     return { launcher.launch(LOCAL_NETWORK_PERMISSION) }
+}
+
+/**
+ * Turns the screen to one of the directions in [ActivityInfo], or lets the phone decide. Android keeps that until it's
+ * set again, even if it stops the app meanwhile, so every screen has to set it.
+ */
+@Composable
+fun ScreenDirection(direction: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+    val activity = LocalActivity.current
+    LaunchedEffect(activity, direction) { activity?.requestedOrientation = direction }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
