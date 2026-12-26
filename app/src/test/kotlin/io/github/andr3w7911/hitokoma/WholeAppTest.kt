@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
@@ -11,6 +12,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
+import coil3.disk.DiskCache
+import coil3.disk.directory
 import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
@@ -53,6 +56,7 @@ abstract class WholeAppTest {
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocateDirect(4))
     }
 
+    @OptIn(DelicateCoilApi::class)
     @Before
     fun replaceOutsideWorld() {
         loadKoinModules(
@@ -67,8 +71,10 @@ abstract class WholeAppTest {
                 }
             },
         )
-        // In tests, Coil's cache is in the computer's temp folder, where it outlives them.
-        images.diskCache?.clear()
+        // All tests share Coil's own disk cache, and it can't save an image that the test before still has open.
+        val folder = ApplicationProvider.getApplicationContext<Context>().cacheDir.resolve("images")
+        val diskCache = DiskCache.Builder().directory(folder).build()
+        SingletonImageLoader.setUnsafe(images.newBuilder().diskCache(diskCache).build())
     }
 
     @OptIn(DelicateCoilApi::class)
@@ -76,6 +82,7 @@ abstract class WholeAppTest {
     fun tearDown() {
         GlobalContext.get().get<HitokomaDatabase>().close()
         stopKoin()
+        images.diskCache?.shutdown() // Windows can't delete the test's folder while the cache has a file open.
         SingletonImageLoader.reset()
     }
 
