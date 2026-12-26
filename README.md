@@ -4,7 +4,7 @@ An Android comic reader for your own [Komga](https://komga.org) server, made for
 is Japanese for "one panel" (ひとコマ).
 
 A comic page is hard to read on a phone: fit the page to the screen and the lettering is tiny, zoom in and you spend your
-time dragging. Hitokoma finds the panels on each page, then moves from one to the next as you tap.
+time dragging. Hitokoma finds the panels on each page, then moves from one to the next as you tap or swipe.
 Detection runs on the phone, so no page is sent to a cloud service.
 
 **Status: early.** The app signs in to a Komga server, browses its libraries, series and books, and pages through a
@@ -14,11 +14,12 @@ hold a book to mark it as read or unread, or use the menu while it's open. You c
 doesn't save your progress. There's no webtoon mode yet.
 
 **Guided view** shows one panel at a time, dims the rest of the page and hides the clock and Android's buttons. The
-button for it is at the top of an open book, and it stays on for all books until you turn it off. Swipe, or tap the right
-or left side of the screen, for the next or previous panel. For manga, both are the other way around. Tap the center to
-see the whole page, and again to go back to the panel. While you see the whole page, swiping goes to another page, and
-you can zoom in by hand. When the app hasn't found the panels on a page or isn't sure of them, it shows that page whole.
-On a phone, the button in the corner turns the screen for the panels, even if your phone is locked to portrait.
+button for it is at the top of an open book, and it stays on for all books until you turn it off. Swipe left or tap the
+right side of the screen for the next panel, and swipe right or tap the left side for the previous one. For manga, it's
+the other way around. Tap the center to see the whole page, and again to go back to the panel. While you see the whole
+page, swiping goes to another page, and you can zoom in by hand. When the app hasn't found the panels on a page or isn't
+sure of them, it shows that page whole. On a phone, the button in the corner turns the screen for the panels, even if
+your phone is locked to portrait.
 
 ## What it will do
 

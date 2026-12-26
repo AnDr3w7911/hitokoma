@@ -301,7 +301,7 @@ private fun explain(error: Throwable): String? =
 /**
  * Leaves more room for a panel. If the user swipes the clock and Android's buttons in, they hide again after a while.
  *
- * Android can do that by itself, but then it also turns its back swipe off, which would turn a page instead.
+ * Android can do that by itself, but then it also turns its back swipe off, which would go to another panel instead.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

@@ -158,9 +158,7 @@ fun PagedReader(
                     if (steps != null) detectSideTaps { isRight -> steps.step(forward = isRight != rightToLeft) }
                 }
                 .pointerInput(steps, rightToLeft) {
-                    if (steps != null) detectSwipes({ steps.takesSwipes }) { toLeft ->
-                        steps.step(forward = toLeft != rightToLeft)
-                    }
+                    if (steps != null) detectSwipes(steps, rightToLeft)
                 },
         ) { index ->
             // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
@@ -440,24 +438,30 @@ private suspend fun PointerInputScope.detectSideTaps(onTap: (isRight: Boolean) -
 }
 
 /**
- * Keeps touches that start while [isActive] from the pager and the page, unless they're taps. The pager would go to
- * another page. [onSwipe] is only called once the finger is lifted, because it may be Android's back swipe until then.
+ * While a swipe is a step, this keeps all touches except taps from the pager, which would go to another page. The step
+ * comes once the finger is lifted, because until then it may be Android's back swipe.
  */
-private suspend fun PointerInputScope.detectSwipes(
-    isActive: () -> Boolean,
-    onSwipe: (toLeft: Boolean) -> Unit,
-) = awaitEachGesture {
+private suspend fun PointerInputScope.detectSwipes(steps: PanelSteps, rightToLeft: Boolean) = awaitEachGesture {
     val down = awaitFirstDown(pass = PointerEventPass.Initial)
-    if (!isActive()) return@awaitEachGesture
-    var canBeSwipe = true
+    if (!steps.takesSwipes) return@awaitEachGesture
+    val page = steps.currentPage
+    var isTap = true
+    var hasOneFinger = true
     do {
         val touches = awaitPointerEvent(PointerEventPass.Initial).changes
-        // Not with two fingers, or if Android took the touch over. Then it comes here consumed.
-        canBeSwipe = canBeSwipe && touches.size == 1 && !touches.first().isConsumed
+        // This was a tap on a side, or Android took it over for its back swipe.
+        if (touches.any { it.isConsumed }) return@awaitEachGesture
+        hasOneFinger = hasOneFinger && touches.size == 1
         val moved = touches.first().position - down.position
-        if (!canBeSwipe || moved.getDistance() > viewConfiguration.touchSlop) touches.forEach { it.consume() }
+        if (isTap && (!hasOneFinger || moved.getDistance() > viewConfiguration.touchSlop)) {
+            isTap = false
+            steps.keepTurningTo(page)
+        }
+        if (!isTap) touches.forEach { it.consume() }
         val isLifted = touches.none { it.pressed }
-        if (isLifted && canBeSwipe && abs(moved.x) > maxOf(MinSwipe.toPx(), abs(moved.y))) onSwipe(moved.x < 0)
+        if (isLifted && hasOneFinger && abs(moved.x) > maxOf(MinSwipe.toPx(), abs(moved.y))) {
+            steps.step(forward = (moved.x < 0) != rightToLeft)
+        }
     } while (!isLifted)
 }
 

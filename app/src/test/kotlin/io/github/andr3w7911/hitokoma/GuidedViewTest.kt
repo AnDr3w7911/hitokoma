@@ -394,6 +394,45 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
+    fun `a swipe counts for the page that another swipe is going to, also if that has only just started`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            zoomInAndOutBeforePanelsAreFound()
+            compose.mainClock.autoAdvance = false
+            for ((distance, steps) in listOf(70f to 3, 200f to 6)) {
+                compose.onRoot().performTouchInput { down(Offset(300f, centerY)) }
+                repeat(steps) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.onRoot().performTouchInput { moveBy(Offset(-distance / steps, 0f)) }
+                }
+                compose.onRoot().performTouchInput { up() }
+                compose.mainClock.advanceTimeBy(32)
+            }
+            compose.mainClock.autoAdvance = true
+            waitForPanel(2, topRight)
+        }
+    }
+
+    @Test
+    fun `a tap in the center while a page turns shows the title, also if the next page is still loading`() {
+        val page2 = CompletableDeferred<Unit>()
+        komga.slowImages["/api/v1/books/one/pages/2"] = page2
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            repeat(2) { tapRight() }
+            waitForPanel(1, bottom)
+            compose.mainClock.autoAdvance = false
+            tapRightAfter(0)
+            compose.mainClock.advanceTimeBy(150)
+            compose.onRoot().performTouchInput { click(center) }
+            compose.mainClock.autoAdvance = true
+            waitFor(hasTitle)
+            page2.complete(Unit)
+        }
+    }
+
+    @Test
     fun `a finger that stops a page on its way to the next one doesn't leave it halfway`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             zoomInAndOutBeforePanelsAreFound()
@@ -957,7 +996,7 @@ class GuidedViewTest : WholeAppTest() {
             waitForPanel(1, topLeft)
             scenario.onActivity {
                 val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
-                // The other behavior turns Android's back swipe off, and then it would turn a page.
+                // The other behavior turns Android's back swipe off, and then it would go to another panel.
                 assertEquals(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT, bars.systemBarsBehavior)
                 bars.show(WindowInsetsCompat.Type.systemBars())
             }
