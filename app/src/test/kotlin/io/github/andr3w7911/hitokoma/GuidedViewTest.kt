@@ -605,6 +605,23 @@ class GuidedViewTest : WholeAppTest() {
         }
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `the arrow keys still go from panel to panel after the screen turned`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.turnScreen()
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+            waitForPanel(1, topRight)
+            compose.onNode(turnButton).requestFocus()
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+            waitForPanel(1, bottom)
+        }
+    }
+
     @Test
     fun `says what a tap in the center does`() {
         fun saysOnTap(label: String) = SemanticsMatcher("says '$label'") {
@@ -934,6 +951,42 @@ class GuidedViewTest : WholeAppTest() {
             tapCenter()
             waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
             scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+        }
+    }
+
+    @Test
+    fun `a tap while the book closes doesn't turn the list`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.turnScreen()
+            tapCenter()
+            waitFor(hasTitle)
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            compose.mainClock.autoAdvance = false
+            tapCenter()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            repeat(40) { compose.mainClock.advanceTimeByFrame() }
+            compose.mainClock.autoAdvance = true
+            waitFor("Issue 1")
+            waitUntil { compose.onAllNodes(hasContentDescription("Page 1")).fetchSemanticsNodes().isEmpty() }
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+        }
+    }
+
+    @Test
+    fun `the clock and gesture bar are back as soon as the book closes`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            compose.mainClock.autoAdvance = false
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            compose.onNodeWithContentDescription("Page 1").assertExists() // It's still fading out.
+            scenario.assertSystemBars(areShown = true)
+            compose.mainClock.autoAdvance = true
         }
     }
 

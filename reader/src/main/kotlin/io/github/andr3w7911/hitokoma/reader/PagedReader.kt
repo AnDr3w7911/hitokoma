@@ -123,9 +123,9 @@ private const val SIDE = 0.3f
  * [explain] says why a page couldn't be loaded, or returns null if there's nothing to add. [tapLabel] says what [onTap]
  * does, for screen readers. [onLoaded] tells when the image of a page is there, and when it's gone again.
  *
- * With [steps], a panel fills the screen instead of the page, and the rest is dimmed. Tapping the left or right side or
- * pressing an arrow key goes to the next one. Only a tap in between counts as [onTap], and only a page without panels
- * can be zoomed by hand.
+ * With [steps], a panel fills the screen instead of the page, and the rest is dimmed. Tapping the left or right side
+ * goes to the next one, and [arrowKeys] does that for a keyboard. Only a tap in between counts as [onTap], and only a
+ * page without panels can be zoomed by hand.
  */
 @Composable
 fun PagedReader(
@@ -153,13 +153,6 @@ fun PagedReader(
                 .fillMaxSize()
                 .pointerInput(steps, rightToLeft) {
                     if (steps != null) detectSideTaps { isRight -> steps.step(forward = isRight != rightToLeft) }
-                }
-                .onPreviewKeyEvent { event ->
-                    if (steps == null || event.key != Key.DirectionRight && event.key != Key.DirectionLeft) {
-                        return@onPreviewKeyEvent false
-                    }
-                    if (event.type == KeyEventType.KeyDown) steps.step((event.key == Key.DirectionRight) != rightToLeft)
-                    true
                 },
         ) { index ->
             // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
@@ -180,6 +173,17 @@ fun PagedReader(
             )
         }
     }
+}
+
+/**
+ * Lets the arrow keys go from panel to panel. This is for what's around a [PagedReader], so that they also work while
+ * something next to the page has the focus.
+ */
+fun Modifier.arrowKeys(steps: PanelSteps?, rightToLeft: Boolean) = onPreviewKeyEvent { event ->
+    val isRight = event.key == Key.DirectionRight
+    if (steps == null || !isRight && event.key != Key.DirectionLeft) return@onPreviewKeyEvent false
+    if (event.type == KeyEventType.KeyDown) steps.step(forward = isRight != rightToLeft)
+    true
 }
 
 /**

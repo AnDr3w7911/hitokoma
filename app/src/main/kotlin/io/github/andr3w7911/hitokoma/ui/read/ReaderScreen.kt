@@ -58,11 +58,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.network.HttpException
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.reader.PagedReader
+import io.github.andr3w7911.hitokoma.reader.arrowKeys
 import io.github.andr3w7911.hitokoma.reader.rememberPanelSteps
 import io.github.andr3w7911.hitokoma.ui.Action
 import io.github.andr3w7911.hitokoma.ui.CenteredError
@@ -148,7 +150,7 @@ private fun Book(
     }
     // The page on screen and the ones beside it, once their images are there.
     val loaded = remember { mutableStateSetOf<Int>() }
-    val lifecycle = LocalLifecycleOwner.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(pager, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             panels.lookAhead(pages, snapshotFlow { pager.currentPage.takeIf { pager.isAtRest && it in loaded } })
@@ -183,14 +185,17 @@ private fun Book(
     val steps = rememberPanelSteps(pager, isLoaded = { it in loaded }) { index ->
         panels.panelsOn(pages[index], rightToLeft).map { Rect(it.left, it.top, it.right, it.bottom) }
     }
-    if (!showBar) LightStatusIcons()
     val isAtPanels = isGuided && !showBar
-    if (isAtPanels) HideSystemBars()
+    val panelSteps = steps.takeIf { isAtPanels }
+    // Not while it fades out after the user went back. Then the next screen decides about the bars and the direction.
+    val isOpen = lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+    if (!showBar) LightStatusIcons()
+    if (isOpen && isAtPanels) HideSystemBars()
     // Chosen with the button, and only for panels. The whole page is shown the way the phone is set.
     var direction by rememberSaveable { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
     val canTurn = isAtPanels && canTurnScreen()
-    ScreenDirection(if (canTurn) direction else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    if (isOpen) ScreenDirection(if (canTurn) direction else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+    Box(Modifier.fillMaxSize().background(Color.Black).arrowKeys(panelSteps, rightToLeft)) {
         PagedReader(
             pages = pages,
             state = pager,
@@ -208,7 +213,7 @@ private fun Book(
                 if (!showBar) steps.goToPanel(pager.currentPage)
             },
             onLoaded = { index, isLoaded -> if (isLoaded) loaded += index else loaded -= index },
-            steps = steps.takeIf { isAtPanels },
+            steps = panelSteps,
         )
         AnimatedVisibility(canTurn, Modifier.align(Alignment.BottomEnd), enter = fadeIn(), exit = fadeOut()) {
             TurnButton(onTurn = { direction = it })
