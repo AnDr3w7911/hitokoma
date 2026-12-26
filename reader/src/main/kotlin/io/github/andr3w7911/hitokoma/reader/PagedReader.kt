@@ -114,7 +114,7 @@ private const val SIDE = 0.3f
  * does, for screen readers. [onLoaded] tells when the image of a page is there, and when it's gone again.
  *
  * With [steps], a panel fills the screen instead of the page. Tapping the left or right side or pressing an arrow key
- * goes to the next one. Only a tap in between counts as [onTap], and zooming by hand is off.
+ * goes to the next one. Only a tap in between counts as [onTap], and only a page without panels can be zoomed by hand.
  */
 @Composable
 fun PagedReader(
@@ -230,7 +230,6 @@ private fun Page(
     onTap: () -> Unit,
     onLoaded: (Boolean) -> Unit,
 ) {
-    val isGuided = onStep != null
     val latestOnTap by rememberUpdatedState(onTap)
     val singleTaps = Modifier.pointerInput(Unit) { detectSingleTaps { latestOnTap() } }
     val nextPanel = stringResource(R.string.reader_next_panel)
@@ -251,7 +250,7 @@ private fun Page(
             contentDescription = stringResource(R.string.reader_page_description, page.number),
             contentScale = ContentScale.Fit,
             loading = {
-                Box(if (isGuided) singleTaps else Modifier, contentAlignment = Alignment.Center) {
+                Box(if (onStep != null) singleTaps else Modifier, contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
             },
@@ -273,12 +272,13 @@ private fun Page(
                 }
                 val size = painter.intrinsicSize
                 zoom.setContentLocation(ZoomableContentLocation.scaledInsideAndCenterAligned(size))
-                LaunchedEffect(isGuided) {
+                val showsPanel = panel != null
+                LaunchedEffect(showsPanel) {
                     // Not only once, because `rememberZoom` may still zoom in after the phone was turned.
-                    if (!isGuided) return@LaunchedEffect
+                    if (!showsPanel) return@LaunchedEffect
                     snapshotFlow { zoom.isChanged }.filter { it }.collectLatest { zoom.resetZoom(ZoomOut) }
                 }
-                val taps = if (isGuided) singleTaps else Modifier.pointerInput(zoom) {
+                val taps = if (showsPanel) singleTaps else Modifier.pointerInput(zoom) {
                     coroutineScope {
                         detectTaps(
                             onTap = {
@@ -294,7 +294,7 @@ private fun Page(
                         )
                     }
                 }
-                val gestures = if (isGuided) EnabledZoomGestures.None else EnabledZoomGestures.ZoomAndPan
+                val gestures = if (showsPanel) EnabledZoomGestures.None else EnabledZoomGestures.ZoomAndPan
                 Box(taps.zoomable(zoom, gestures, onDoubleClick = null)) {
                     Box(Modifier.fillMaxSize().fillWith(panel, size, isAnimated = isCurrent)) {
                         // The zoom makes a small page as large as the screen, so it's only made smaller here.
@@ -303,7 +303,7 @@ private fun Page(
                             contentScale = ContentScale.Inside,
                         )
                         val zoomedIn by remember(zoom) { derivedStateOf { zoom.isZoomedIn } }
-                        if (zoomedIn || panel != null && isCurrent) SharpPage(request)
+                        if (zoomedIn || showsPanel && isCurrent) SharpPage(request)
                     }
                 }
             },
@@ -380,23 +380,29 @@ private suspend fun PointerInputScope.detectSideTaps(onTap: (isRight: Boolean) -
     onTap(isRight)
 }
 
-/** Keeps all touches from the page's `clickable`, which would take any swipe for a tap. */
+/**
+ * Keeps all touches from the page's `clickable`, which would take any swipe for a tap, and two fingers from the pager,
+ * which would take a pinch for a swipe.
+ */
 private suspend fun PointerInputScope.detectSingleTaps(onTap: () -> Unit) = awaitEachGesture {
     val down = awaitFirstDown(pass = PointerEventPass.Initial)
     down.consume()
-    if (waitForSingleTap(down) != null) onTap()
+    if (waitForSingleTap(down, keepsPinches = true) != null) onTap()
 }
 
 /**
  * Null if it wasn't a tap. With [waitForTap], one would be lost while a page is still moving, because the pager then takes
- * every touch. This also keeps two fingers from the pager, which would take a pinch for a swipe.
+ * every touch.
  */
-private suspend fun AwaitPointerEventScope.waitForSingleTap(down: PointerInputChange): PointerInputChange? {
+private suspend fun AwaitPointerEventScope.waitForSingleTap(
+    down: PointerInputChange,
+    keepsPinches: Boolean = false,
+): PointerInputChange? {
     var isTap = true
     while (true) {
         val touches = awaitPointerEvent(PointerEventPass.Initial).changes
-        if (touches.size > 1) touches.forEach { it.consume() }
-        isTap = isTap && touches.none {
+        if (keepsPinches && touches.size > 1) touches.forEach { it.consume() }
+        isTap = isTap && touches.size == 1 && touches.none {
             it.isConsumed || (it.position - down.position).getDistance() > viewConfiguration.touchSlop
         }
         if (touches.none { it.pressed }) return touches.first().takeIf { isTap }

@@ -7,7 +7,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -59,13 +58,6 @@ class ZoomTest : WholeAppTest() {
     }
 
     private fun page(number: Int) = compose.onNodeWithContentDescription("Page $number")
-
-    /** Where a page is, including what doesn't fit on the screen. */
-    private fun boundsOf(number: Int): Rect {
-        val picture = compose.onNodeWithContentDescription("Page $number", useUnmergedTree = true)
-            .fetchSemanticsNode().layoutInfo.coordinates
-        return picture.findRootCoordinates().localBoundingBoxOf(picture, clipBounds = false)
-    }
 
     private fun touch(number: Int, gesture: TouchInjectionScope.() -> Unit) {
         waitFor(hasContentDescription("Page $number"))

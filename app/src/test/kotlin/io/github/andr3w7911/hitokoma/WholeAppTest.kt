@@ -2,10 +2,13 @@ package io.github.andr3w7911.hitokoma
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
@@ -138,6 +141,13 @@ abstract class WholeAppTest {
         type("Password", FakeKomga.PASSWORD)
         tap("Connect")
         waitFor("Comics")
+    }
+
+    /** Where a page is, including what doesn't fit on the screen. */
+    protected fun boundsOf(number: Int): Rect {
+        val picture = compose.onNodeWithContentDescription("Page $number", useUnmergedTree = true)
+            .fetchSemanticsNode().layoutInfo.coordinates
+        return picture.findRootCoordinates().localBoundingBoxOf(picture, clipBounds = false)
     }
 
     /** Presses and holds a book in the list, then taps what that offers. */

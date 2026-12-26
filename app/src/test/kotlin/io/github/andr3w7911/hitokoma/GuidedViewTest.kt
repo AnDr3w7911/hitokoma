@@ -8,7 +8,6 @@ import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -87,9 +86,7 @@ class GuidedViewTest : WholeAppTest() {
     /** True if [panel] is in the middle of the screen, and as large as fits. */
     private fun shows(number: Int, panel: PageBox): Boolean {
         val screen = compose.onRoot().fetchSemanticsNode().size
-        val picture = compose.onNodeWithContentDescription("Page $number", useUnmergedTree = true)
-            .fetchSemanticsNode().layoutInfo.coordinates
-        val box = picture.findRootCoordinates().localBoundingBoxOf(picture, clipBounds = false)
+        val box = boundsOf(number)
         val scale = min(box.width / 720, box.height / 1080) // The page has this much of the box, in the middle.
         val left = box.center.x - 360 * scale
         val top = box.center.y - 540 * scale
@@ -129,6 +126,9 @@ class GuidedViewTest : WholeAppTest() {
     private fun tapLeft() = touch { click(Offset(20f, centerY)) }
     private fun tapCenter() = touch { click(center) }
     private fun tapRight() = touch { click(Offset(right - 20f, centerY)) }
+
+    private fun TouchInjectionScope.pinchFromTheSide() =
+        pinch(Offset(90f, centerY), Offset(20f, centerY), Offset(180f, centerY), Offset(340f, centerY))
 
     /** Taps the right side while something is still moving. A real finger also moves a little, unlike in [click]. */
     private fun tapRightAfter(millis: Long) {
@@ -341,6 +341,24 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
+    fun `a swipe while a tap turns to a page without panels doesn't show the title`() {
+        found = Detection.Found(emptyList(), emptyList())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, wholePage)
+            compose.mainClock.autoAdvance = false
+            tapRightAfter(0)
+            compose.mainClock.advanceTimeBy(150)
+            compose.onRoot().performTouchInput { swipeLeft(300f, 100f, durationMillis = 100) }
+            compose.mainClock.autoAdvance = true
+            waitForPanel(2, wholePage)
+            waitABit()
+            assertTitle(isShown = false)
+        }
+    }
+
+    @Test
     fun `turning the phone while the page zooms out doesn't leave the panel zoomed in`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openIssue1()
@@ -419,6 +437,28 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
+    fun `a page without panels can be zoomed and moved by hand`() {
+        found = Detection.Found(emptyList(), emptyList())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, wholePage)
+            touch { doubleClick(center) }
+            assertTrue("Didn't zoom in", !shows(1, wholePage))
+            touch { doubleClick(center) }
+            waitForPanel(1, wholePage)
+            touch { pinchFromTheSide() }
+            assertTrue("Didn't zoom in", !shows(1, wholePage))
+            val before = boundsOf(1)
+            touch { swipeUp() }
+            assertTrue("Didn't move", boundsOf(1).top < before.top)
+            assertTitle(isShown = false)
+            tapRight()
+            waitForPanel(2, wholePage)
+        }
+    }
+
+    @Test
     fun `only the whole page can be zoomed by hand, and going back to its panel undoes that`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
@@ -427,6 +467,7 @@ class GuidedViewTest : WholeAppTest() {
             val near = Offset(20f, 0f)
             val far = Offset(80f, 0f)
             touch { pinch(center - near, center - far, center + near, center + far) }
+            touch { pinchFromTheSide() }
             touch { swipeUp() }
             waitABit()
             assertTrue("Isn't at the panel any more", shows(1, topLeft))

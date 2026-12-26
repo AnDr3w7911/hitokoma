@@ -16,8 +16,8 @@ doesn't save your progress. There's no webtoon mode yet.
 **Guided view** shows one panel at a time. The button for it is at the top of an open book, and it stays on for all books
 until you turn it off. Tap the right or left side of the screen for the next or previous panel, or the center to see the
 whole page, and tap again to go back to the panel. Swiping goes to another page. For manga, the sides are swapped. When
-the app hasn't found the panels on a page or isn't sure of them, it shows the whole page. To zoom in by hand, tap the
-center first.
+the app hasn't found the panels on a page or isn't sure of them, it shows the whole page. You can zoom in by hand
+whenever the whole page is shown.
 
 ## What it will do
 
