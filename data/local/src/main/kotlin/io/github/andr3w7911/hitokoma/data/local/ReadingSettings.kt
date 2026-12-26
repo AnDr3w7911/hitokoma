@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,9 +31,10 @@ class ReadingSettings(private val preferences: DataStore<Preferences>, private v
         .combine(chosen) { saved, chosen -> chosen ?: saved }
         .stateIn(scope, SharingStarted.Eagerly, false)
 
-    fun setGuided(on: Boolean) {
+    /** Takes effect at once. The job is done when it's also saved. */
+    fun setGuided(on: Boolean): Job {
         chosen.value = on
-        scope.launch {
+        return scope.launch {
             try {
                 preferences.edit { it[GUIDED] = on }
             } catch (_: IOException) {

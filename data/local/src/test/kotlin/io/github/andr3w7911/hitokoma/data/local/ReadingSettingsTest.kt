@@ -4,9 +4,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertFalse
@@ -38,34 +38,34 @@ class ReadingSettingsTest {
     @Test fun `guided view is off at first, and remembered once it's turned on`() {
         appStart {
             assertFalse(it.isGuided.value)
-            it.setGuided(true)
-            it.waitUntilGuided(true)
+            it.setGuided(true).join()
         }
         appStart {
             it.waitUntilGuided(true)
-            it.setGuided(false)
-            it.waitUntilGuided(false)
+            it.setGuided(false).join()
+        }
+        appStart {
+            delay(100)
+            assertFalse(it.isGuided.value)
         }
     }
 
     @Test fun `starts over if the file is damaged`() {
         file.writeText("not settings")
         appStart {
-            it.setGuided(true)
-            it.waitUntilGuided(true)
+            it.setGuided(true).join()
         }
+        appStart { it.waitUntilGuided(true) }
     }
 
     @Test fun `can still be turned on and off if it can't be read or saved`() {
         file.mkdirs()
         File(file, "in the way").createNewFile()
         appStart {
-            val before = coroutineContext.job.children.toSet()
-            it.setGuided(true)
-            it.waitUntilGuided(true)
-            it.setGuided(false)
-            it.waitUntilGuided(false)
-            (coroutineContext.job.children.toSet() - before).toList().joinAll()
+            for (on in listOf(true, false)) {
+                it.setGuided(on).join()
+                it.waitUntilGuided(on)
+            }
             assertTrue("The app crashed", coroutineContext.job.isActive)
         }
     }
