@@ -77,7 +77,7 @@ class PageDetections(
         }
     }
 
-    /** A page with a damaged image is saved as one without panels. It's shown whole then, and isn't tried again. */
+    /** A page is saved as one without panels if Android says that its image is damaged. Then it isn't tried again. */
     private suspend fun save(page: String, detection: Detection, clearsBefore: Int) {
         val found = when (detection) {
             is Detection.Found -> detection

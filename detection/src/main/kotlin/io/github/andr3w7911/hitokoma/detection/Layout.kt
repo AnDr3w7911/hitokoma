@@ -21,7 +21,7 @@ private const val MIN_OVERLAP = 0.01f
 /** Panels are in the same row if their tops are this close. */
 private const val LEVEL = 0.05f
 
-/** How far outside of a panel the center of a balloon or a half-seen panel can be. */
+/** How far outside of a panel a balloon's center can be. */
 private const val EDGE = 0.01f
 
 /** What has its center below this is a copyright line, which isn't in a panel. */
@@ -40,7 +40,8 @@ internal const val SEEN = 0.5f
 fun Detection.panelsToShow(rightToLeft: Boolean): List<PageBox> {
     if (this !is Detection.Found) return emptyList()
     val (seen, halfSeen) = panels.partition { it.score >= SEEN }
-    if (seen.any { it.score < SURE } || isPanelMissing(seen, balloons + halfSeen)) return emptyList()
+    if (seen.any { it.score < SURE } || isPanelMissing(seen, balloons)) return emptyList()
+    if (halfSeen.any { it.isMostlyOutside(seen) }) return emptyList()
     return readingOrder(seen, rightToLeft)
 }
 
@@ -75,9 +76,18 @@ private fun cut(
         .firstOrNull { (first, rest) -> first.all { a -> rest.all { b -> isBefore(a, b) } } }
 }
 
-/** True if the center of a balloon or a half-seen panel is outside of every panel. Then one was probably missed. */
-internal fun isPanelMissing(panels: List<PageBox>, signs: List<PageBox>): Boolean = signs.any { sign ->
-    sign.centerY < FOOTER && panels.none { panel ->
-        sign.centerX in panel.left - EDGE..panel.right + EDGE && sign.centerY in panel.top - EDGE..panel.bottom + EDGE
+/** True if a balloon's center is outside of every panel, because the panel around it was probably missed. */
+internal fun isPanelMissing(panels: List<PageBox>, balloons: List<PageBox>): Boolean = balloons.any { balloon ->
+    balloon.centerY < FOOTER && panels.none { panel ->
+        balloon.centerX in panel.left - EDGE..panel.right + EDGE &&
+            balloon.centerY in panel.top - EDGE..panel.bottom + EDGE
     }
+}
+
+/** True if all [panels] together cover less than half of this one. That's measured at 20 x 20 points. */
+private fun PageBox.isMostlyOutside(panels: List<PageBox>): Boolean {
+    val steps = List(20) { (it + 0.5f) / 20 }
+    val points = steps.flatMap { x -> steps.map { y -> left + x * (right - left) to top + y * (bottom - top) } }
+    val covered = points.count { (x, y) -> panels.any { x in it.left..it.right && y in it.top..it.bottom } }
+    return centerY < FOOTER && covered < points.size / 2
 }

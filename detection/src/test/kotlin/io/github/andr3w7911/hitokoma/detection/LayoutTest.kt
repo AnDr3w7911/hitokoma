@@ -42,6 +42,17 @@ class LayoutTest {
         assertEquals(emptyList<PageBox>(), panelsToShow(listOf(halfSeen)))
     }
 
+    @Test fun `shows the whole page if the model half sees a large panel around a small one`() {
+        val large = box(0f, 0f, 1f, 1f).copy(score = 0.4f)
+        val small = box(0.3f, 0.3f, 0.7f, 0.7f)
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(large, small)))
+    }
+
+    @Test fun `ignores what the model half sees around panels it's sure of`() {
+        val both = box(0f, 0f, 1f, 0.5f).copy(score = 0.4f)
+        assertEquals(listOf(topLeft, topRight), panelsToShow(listOf(both, topLeft, topRight)))
+    }
+
     @Test fun `ignores what the model half sees inside a panel`() {
         val halfSeen = box(0.1f, 0.6f, 0.5f, 0.9f).copy(score = 0.4f)
         assertEquals(listOf(topLeft, topRight, bottom), panelsToShow(listOf(halfSeen, topLeft, topRight, bottom)))

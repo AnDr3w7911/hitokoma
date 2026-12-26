@@ -55,7 +55,7 @@ while you read. Showing them is still planned, so the last two steps below aren'
 2. **Find the balloons.** A second model, ogkalu's detector-v4-s_int8, looks for speech balloons and lettering at 640 px.
 3. **Put them in order.** Panels are sorted into rows, then left to right, or right to left for manga.
 4. **Check the result.** If a balloon lies outside every panel, a panel was probably missed, so the reader shows the whole
-   page. It does the same if there's something outside every panel that the model is only 30% to 50% sure is a panel, if
+   page. It does the same if there's something mostly outside the panels that the model is only 30% to 50% sure is one, if
    it's less than 65% sure of any other panel, or if a model fails.
 
 The models aren't in the APK. Once you've signed in, the app downloads them from GitHub and Hugging Face: 111 MB, only
@@ -69,8 +69,8 @@ book. While you turn a page or wait for one, it loads no other pages and starts 
 
 What was found on a page is saved, so the models don't run for it again. It's saved under a hash of the page's image,
 together with the version of the models. So it's still there after a book was moved or renamed in Komga, and a page is
-looked at again when its image or the models change. A page with a damaged image is remembered the same way. Signing out
-deletes all of this.
+looked at again when its image or the models change. A page is also remembered if Android says that its image is damaged.
+Signing out deletes all of this.
 
 If a model can't be loaded or used, that isn't saved, because it's not about the page. The app then stops looking ahead,
 and tries again after the next page turn.
