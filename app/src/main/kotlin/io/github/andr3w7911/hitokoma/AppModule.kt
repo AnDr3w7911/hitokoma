@@ -3,10 +3,13 @@ package io.github.andr3w7911.hitokoma
 import androidx.datastore.preferences.preferencesDataStoreFile
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
+import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
 import io.github.andr3w7911.hitokoma.data.local.KeystoreCipher
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.detection.ModelFiles
+import io.github.andr3w7911.hitokoma.detection.OnnxPanelDetector
+import io.github.andr3w7911.hitokoma.detection.PanelDetector
 import io.github.andr3w7911.hitokoma.ui.browse.BooksViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
@@ -47,7 +50,9 @@ val appModule = module {
         val store = get<ServerStore>()
         KomgaApi(get()) { store.current }
     }
-    single { SignOut(androidContext(), get(), get()) }
+    single { HitokomaDatabase.open(androidContext()) }
+    single { get<HitokomaDatabase>().detections() }
+    single { SignOut(androidContext(), get(), get(), get()) }
     single {
         val store = get<ServerStore>()
         ProgressSaver(get(), { store.current }, CoroutineScope(SupervisorJob() + Dispatchers.IO))
@@ -57,6 +62,8 @@ val appModule = module {
         ModelFiles(panels = File(folder, "rf-detr-nano.onnx"), balloons = File(folder, "detector-v4-s_int8.onnx"))
     }
     single { ModelDownloads(androidContext(), modelSources(get()), CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
+    single<PanelDetector> { OnnxPanelDetector(get(), CoroutineScope(SupervisorJob() + Dispatchers.Default)) }
+    single { PageDetections(get(), get(), detectionVersion(modelSources(get()))) }
 
     viewModelOf(::ConnectViewModel)
     viewModelOf(::LibrariesViewModel)

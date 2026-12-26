@@ -1,5 +1,8 @@
 package io.github.andr3w7911.hitokoma.detection
 
+/** Has to go up when the same models find something else than before, because what they found is saved. */
+const val DETECTION_VERSION = 1
+
 /** Finds the panels and speech balloons on a page. */
 interface PanelDetector {
     /** This can take a while, and longer for the first page. Pages are looked at one at a time. */
@@ -20,6 +23,6 @@ sealed interface Detection {
     /** At least one of the model files isn't there. */
     data object ModelsMissing : Detection
 
-    /** A model couldn't be loaded, or failed on this page. */
+    /** The page couldn't be read, or a model couldn't be loaded or failed on it. */
     data class Failed(val cause: Throwable) : Detection
 }

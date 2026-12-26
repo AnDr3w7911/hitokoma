@@ -35,6 +35,7 @@ class AppModuleTest {
                 definition<BooksViewModel>(String::class),
                 definition<ReaderViewModel>(String::class, Boolean::class),
                 definition<ModelDownloads>(List::class),
+                definition<PageDetections>(String::class),
             ),
         )
     }

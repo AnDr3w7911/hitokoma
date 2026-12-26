@@ -48,8 +48,7 @@ Debug builds also accept `http://localhost`, to reach a test server on your comp
 ## How detection works
 
 The code for this is in `:detection`, moved here from a separate prototype. The app downloads the models, but doesn't use
-them yet: what's still planned is detecting in the background, saving the results and showing the whole page when
-detection isn't sure.
+them yet: what's still planned is detecting in the background and showing the whole page when detection isn't sure.
 
 1. **Find the panels.** The page is turned to grayscale, shrunk to 384×384 and run through rf-detr-nano, a small object
    detection model trained to find comic panels.
@@ -63,8 +62,12 @@ over Wi-Fi or another connection without a data limit, and 127 MB once they're s
 that, so it carries on after a lost connection and while the app is closed. If a download fails, the app waits an hour
 before it tries again, or a day if you cancelled it. A file with the wrong hash is refused, and the app waits a week.
 
-Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). Detection will happen in the background, once per
-page, and the results will be saved so turning a page never waits for a model.
+Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). Detection will happen in the background, so
+turning a page never waits for a model.
+
+Each page will only be looked at once. The code for that is ready, but nothing uses it yet. It saves what was found
+under a hash of the page's image, together with the version of the models. So it's still there after a book was moved or
+renamed in Komga, and a page is looked at again when its image or the models change. Signing out deletes it.
 
 By default, ONNX Runtime tells Microsoft how it's used. That's turned off here, in the app and in the tests. Only on
 Windows, the tests can't keep it from reporting to Windows that it started.
@@ -92,9 +95,9 @@ CI runs the same command on every push.
 
 | Module | Holds |
 | --- | --- |
-| `:app` | Screens and navigation. Also saving progress, signing out, downloading the models, and the rules for saved images and the home network |
+| `:app` | Screens and navigation. Also saving progress, signing out, downloading the models, saving what they found, and the rules for saved images and the home network |
 | `:data:komga` | Komga API client |
-| `:data:local` | The saved server and its encrypted API key. Later also the database, downloads and saved detection results |
+| `:data:local` | The saved server and its encrypted API key, and the database with what was found on each page. Later also downloads |
 | `:reader` | Page renderer. Later also guided view and bubble zoom |
 | `:detection` | Runs the models to find panels and balloons, and puts panels in reading order. The app doesn't use it yet |
 

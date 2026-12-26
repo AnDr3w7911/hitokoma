@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma
 
+import android.app.Application
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -18,8 +19,13 @@ import coil3.disk.DiskCache
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
+import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
+import io.github.andr3w7911.hitokoma.data.local.SavedDetection
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
+import io.github.andr3w7911.hitokoma.detection.Detection
+import io.github.andr3w7911.hitokoma.detection.PagePixels
+import io.github.andr3w7911.hitokoma.detection.PanelDetector
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesScreen
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
 import kotlinx.coroutines.CompletableDeferred
@@ -39,6 +45,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
+import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
 
@@ -74,12 +81,18 @@ class SignOutTest {
     private val server = KomgaServer("https://komga.example.com", "good-key", keyId = "0")
     private val komga = FakeKomga("good-key")
     private val api = KomgaApi(komgaHttpClient(komga.engine) { store.current }) { store.current }
-    private val signOut = SignOut(ApplicationProvider.getApplicationContext(), store, api)
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val database = HitokomaDatabase.open(app)
+    private val detector = object : PanelDetector {
+        override suspend fun detect(page: PagePixels) = Detection.ModelsMissing
+    }
+    private val signOut = SignOut(app, store, api, PageDetections(detector, database.detections(), "version"))
 
     @OptIn(DelicateCoilApi::class)
     @After
     fun tearDown() {
         scope.cancel()
+        database.close()
         stopKoin()
         SingletonImageLoader.reset()
     }
@@ -133,6 +146,33 @@ class SignOutTest {
         komga.removeKeys()
         assertTrue(signOut())
         assertEquals(emptyPreferences(), storage.data.value)
+    }
+
+    @Test
+    fun `forgets what was found on the pages`() = runBlocking {
+        store.save(server)
+        database.detections().save(SavedDetection("page", "version", emptyList(), emptyList()))
+        assertTrue(signOut())
+        assertEquals(null, database.detections().find("page", "version"))
+    }
+
+    @OptIn(DelicateCoilApi::class)
+    @Test
+    fun `finishes when the database can't be opened`() = runBlocking {
+        var cleared = false
+        val images = SingletonImageLoader.get(app)
+        val cache = object : DiskCache by images.diskCache!! {
+            override fun clear() {
+                cleared = true
+            }
+        }
+        SingletonImageLoader.setUnsafe(images.newBuilder().diskCache(cache).build())
+        assertTrue("Room can't lock the file now", File("${app.getDatabasePath("hitokoma.db")}.lck").mkdirs())
+        store.save(server)
+        assertTrue(signOut())
+        assertTrue(cleared)
+        assertEquals(emptyPreferences(), storage.data.value)
+        assertEquals(emptySet<String>(), komga.keyNames)
     }
 
     @OptIn(DelicateCoilApi::class)

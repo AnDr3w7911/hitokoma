@@ -31,6 +31,7 @@ import kotlin.time.Duration.Companion.hours
 class ModelSource(
     @StringRes val title: Int,
     val url: String,
+    /** A new model needs a new [file] as well. The old one would be kept, and what it finds saved as the new one's. */
     val sha256: String,
     val bytes: Long,
     val file: File,

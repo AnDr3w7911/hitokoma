@@ -1069,6 +1069,7 @@ class AppTest : WholeAppTest() {
             signIn()
             val model = modelLeftAt(180, 10) // Looking back.
             waitUntil { model.newer == 99 }
+            komga.readyToTell = CompletableDeferred() // The user goes there before Komga answers again.
             model.onPageShown(179)
             model.onWentToNewer(99)
             model.onPageShown(99)

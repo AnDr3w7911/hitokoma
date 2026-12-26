@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
+import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
 import io.ktor.client.engine.HttpClientEngine
@@ -73,6 +74,7 @@ abstract class WholeAppTest {
     @OptIn(DelicateCoilApi::class)
     @After
     fun tearDown() {
+        GlobalContext.get().get<HitokomaDatabase>().close()
         stopKoin()
         SingletonImageLoader.reset()
     }
