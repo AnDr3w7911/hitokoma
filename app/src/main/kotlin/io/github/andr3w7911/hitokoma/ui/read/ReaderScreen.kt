@@ -1,5 +1,7 @@
 package io.github.andr3w7911.hitokoma.ui.read
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.LocalActivity
@@ -18,6 +20,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -38,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -186,6 +190,7 @@ private fun Book(
             onLoaded = { index, isLoaded -> if (isLoaded) loaded += index else loaded -= index },
             steps = steps.takeIf { isGuided && !showBar },
         )
+        if (isGuided) TurnButton(isShown = !showBar, Modifier.align(Alignment.BottomEnd))
         AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
             TitleBar(title, onBack) {
                 if (incognito) {
@@ -206,6 +211,44 @@ private fun Book(
                     .safeDrawingPadding() // Above Android's own buttons, and clear of a camera cutout.
                     .padding(16.dp)
                     .clip(CircleShape),
+            )
+        }
+    }
+}
+
+/**
+ * Turns the screen, also when the phone is locked to one direction. The phone decides again once this is gone, so it's
+ * only hidden while the title is shown.
+ */
+@Composable
+private fun TurnButton(isShown: Boolean, modifier: Modifier = Modifier) {
+    val activity = LocalActivity.current ?: return
+    DisposableEffect(activity) {
+        onDispose {
+            if (activity.isChangingConfigurations) return@onDispose
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+    val screen = LocalConfiguration.current
+    // Android ignores the button on large screens, and while two apps share the screen.
+    if (screen.smallestScreenWidthDp >= 600 || activity.isInMultiWindowMode) return
+    AnimatedVisibility(isShown, modifier, enter = fadeIn(), exit = fadeOut()) {
+        IconButton(
+            onClick = {
+                activity.requestedOrientation = when (screen.orientation) {
+                    Configuration.ORIENTATION_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE // With either side up.
+                }
+            },
+            modifier = Modifier
+                .safeDrawingPadding()
+                .padding(8.dp)
+                .background(Color.Black.copy(alpha = 0.35f), CircleShape),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_turn),
+                stringResource(R.string.reader_turn_screen),
+                tint = Color.White.copy(alpha = 0.7f),
             )
         }
     }

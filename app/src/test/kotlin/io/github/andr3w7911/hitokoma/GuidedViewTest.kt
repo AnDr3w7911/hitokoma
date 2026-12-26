@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma
 
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.ui.geometry.Offset
@@ -744,6 +745,88 @@ class GuidedViewTest : WholeAppTest() {
                 val down = (0 until 740).filter { isGreen(180, it) }
                 across.size in 340..350 && abs(across.average() - 180) < 3 && abs(down.average() - 370) < 3
             }
+        }
+    }
+
+    @Test
+    fun `everything around a panel is dimmed, but not on a whole page`() {
+        drawPages(720, 1080) { _, _ -> Color.WHITE }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            fun brightness(y: Int) = page(1).captureToImage().toPixelMap()[180, y].luminance()
+            val area = areaOf(1, topLeft)
+            waitUntil { brightness(area.bottom.toInt() - 2) > 0.99f } // Images fade in.
+            assertTrue(brightness(area.bottom.toInt() + 20) in 0.01f..0.1f)
+            tapCenter()
+            waitForPanel(1, wholePage)
+            assertTrue(brightness(area.bottom.toInt() + 20) > 0.99f)
+        }
+    }
+
+    private val turnButton = hasContentDescription("Turn the screen")
+
+    private fun assertTurnButton(isShown: Boolean) =
+        assertEquals(if (isShown) 1 else 0, compose.onAllNodes(turnButton).fetchSemanticsNodes().size)
+
+    private fun ActivityScenario<MainActivity>.assertOrientation(expected: Int) = onActivity {
+        assertEquals(expected, it.requestedOrientation)
+    }
+
+    @Test
+    fun `a button turns the screen, and closing the book lets the phone decide again`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            tapCenter()
+            waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
+            assertTurnButton(isShown = false)
+            tapCenter()
+            turnOn()
+            waitForPanel(1, topLeft)
+            compose.onNode(turnButton).performClick()
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+            RuntimeEnvironment.setQualifiers("w740dp-h360dp-land")
+            scenario.recreate()
+            waitForPanel(1, topLeft)
+            compose.onNode(turnButton).performClick()
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+            tapCenter()
+            waitFor(hasTitle)
+            assertTurnButton(isShown = false)
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Issue 1")
+            waitUntil { compose.onAllNodes(hasContentDescription("Page 1")).fetchSemanticsNodes().isEmpty() }
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+        }
+    }
+
+    @Test
+    fun `turning guided view off also lets the phone decide again`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            compose.onNode(turnButton).performClick()
+            tapCenter()
+            waitFor(hasTitle)
+            compose.onNodeWithContentDescription("Guided view").performClick()
+            compose.waitForIdle()
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+        }
+    }
+
+    @Test
+    fun `there's no button to turn a large screen, because Android wouldn't do it`() {
+        RuntimeEnvironment.setQualifiers("sw800dp-w800dp-h1280dp")
+        drawPages(1440, 2160) { _, _ -> Color.WHITE }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            assertTurnButton(isShown = false)
         }
     }
 
