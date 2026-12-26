@@ -42,7 +42,7 @@ internal const val SEEN = 0.5f
 /** One panel that takes up this much of the page's width and height would hardly be larger than the whole page. */
 private const val FULL_PAGE = 0.85f
 
-/** A panel is part of a larger one if at least this much of it is in there. */
+/** A panel is part of a larger one, or in the same row, if at least this much of it is. */
 private const val INSIDE = 0.8f
 
 /** Panels aren't joined if more than this of another one is in there too. */
@@ -76,17 +76,20 @@ private fun joinPanels(panels: List<PageBox>, halfSeen: PageBox): List<PageBox>?
         bottom = all.maxOf { it.bottom },
         score = halfSeen.score,
     )
-    val beside = others.filter { !isOtherRow(it, joined) }
     val isWrong =
         // The model found the same panel twice.
         inside.any { joined.shareIn(it) >= INSIDE } ||
             others.any { it.shareIn(joined) > REACHES_IN } ||
-            // It has panels of two rows in it, which aren't read together.
-            beside.any { a -> beside.any { b -> isOtherRow(a, b) } }
+            // Panels of two rows aren't read together.
+            others.any { joined.isTallerThanRowOf(it) }
     return if (isWrong) null else others + joined
 }
 
-private fun isOtherRow(a: PageBox, b: PageBox): Boolean = cutIntoRows(listOf(a, b)) != null
+/** True if [other] is beside only a part of this panel, which is then in more than one row. */
+private fun PageBox.isTallerThanRowOf(other: PageBox): Boolean {
+    val isBeside = cutIntoRows(listOf(this, other)) == null
+    return isBeside && min(bottom, other.bottom) - max(top, other.top) < INSIDE * (bottom - top)
+}
 
 /** How much of this box is in the [other] one, from 0 to 1. */
 private fun PageBox.shareIn(other: PageBox): Float {

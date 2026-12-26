@@ -116,6 +116,27 @@ class LayoutTest {
         }
     }
 
+    @Test fun `joins nothing across two rows, even if other panels in them were missed`() {
+        val unsure = topRight.copy(score = 0.6f)
+        val lowerLeft = box(0.05f, 0.52f, 0.48f, 0.95f)
+        val lowerRight = box(0.52f, 0.52f, 0.95f, 0.95f)
+        val bothOnRight = box(0.52f, 0.05f, 0.95f, 0.95f).copy(score = 0.45f)
+        for (rightToLeft in listOf(false, true)) {
+            fun assertWhole(vararg panels: PageBox) =
+                assertEquals(emptyList<PageBox>(), panelsToShow(panels.toList(), rightToLeft = rightToLeft))
+            assertWhole(unsure, lowerLeft, lowerRight, bothOnRight)
+            assertWhole(unsure, topLeft, bothOnRight)
+        }
+    }
+
+    @Test fun `joins panels beside one that's a little shorter`() {
+        fun shorter(top: Float) = box(0.02f, top, 0.3f, 0.45f)
+        val unsure = box(0.65f, 0.05f, 0.98f, 0.45f).copy(score = 0.6f)
+        val both = box(0.32f, 0.05f, 0.98f, 0.45f).copy(score = 0.4f)
+        assertEquals(listOf(shorter(0.12f), both), panelsToShow(listOf(shorter(0.12f), unsure, both)))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(shorter(0.14f), unsure, both)))
+    }
+
     @Test fun `joins nothing across two rows, even if a tall panel is beside them too`() {
         val tall = box(0.02f, 0.05f, 0.3f, 0.95f)
         val upper = box(0.35f, 0.05f, 0.63f, 0.48f)
