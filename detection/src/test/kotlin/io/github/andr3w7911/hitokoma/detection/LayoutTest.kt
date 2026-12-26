@@ -58,6 +58,41 @@ class LayoutTest {
         assertEquals(listOf(topLeft, topRight, bottom), panelsToShow(listOf(halfSeen, topLeft, topRight, bottom)))
     }
 
+    /** Around [topLeft] and [topRight]. */
+    private val bothOnTop = box(0.05f, 0.05f, 0.95f, 0.45f).copy(score = 0.47f)
+
+    @Test fun `shows two panels that share a balloon as one`() {
+        val tooWide = box(0.4f, 0.05f, 0.95f, 0.45f).copy(score = 0.6f)
+        val onLeft = box(0.1f, 0.1f, 0.3f, 0.2f)
+        val panels = listOf(tooWide, bothOnTop, bottom)
+        assertEquals(listOf(bothOnTop, bottom), panelsToShow(panels, listOf(onLeft)))
+        assertEquals(listOf(bothOnTop, bottom), panelsToShow(panels, listOf(onLeft), rightToLeft = true))
+    }
+
+    @Test fun `joins a panel it's sure of with a missing one`() {
+        val onLeft = box(0.1f, 0.1f, 0.3f, 0.2f)
+        assertEquals(listOf(bothOnTop, bottom), panelsToShow(listOf(topRight, bothOnTop, bottom), listOf(onLeft)))
+    }
+
+    @Test fun `joined panels aren't cut off`() {
+        val higher = topRight.copy(top = 0.02f, score = 0.6f)
+        assertEquals(listOf(bothOnTop.copy(top = 0.02f), bottom), panelsToShow(listOf(higher, bothOnTop, bottom)))
+    }
+
+    @Test fun `shows the whole page if another panel reaches into the joined ones`() {
+        val unsure = topRight.copy(score = 0.6f)
+        val reachesIn = bottom.copy(top = 0.35f)
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(unsure, bothOnTop, reachesIn)))
+    }
+
+    @Test fun `shows the whole page if something else is wrong than the joined panels`() {
+        val unsure = topRight.copy(score = 0.6f)
+        val balloon = box(0.4f, 0.6f, 0.6f, 0.7f)
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(unsure, bothOnTop, bottom.copy(score = 0.6f))))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(unsure, bothOnTop, bottom.copy(score = 0.4f))))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(unsure, bothOnTop), listOf(balloon)))
+    }
+
     @Test fun `shows the whole page if it's a single picture`() {
         assertEquals(emptyList<PageBox>(), panelsToShow(listOf(box(0.05f, 0.04f, 0.95f, 0.96f))))
         assertEquals(listOf(bottom), panelsToShow(listOf(bottom)))

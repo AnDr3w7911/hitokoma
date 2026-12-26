@@ -33,21 +33,62 @@ private const val FOOTER = 0.975f
  */
 private const val SURE = 0.65f
 
-/** Below this, the model only half sees a panel. It isn't shown, but can be a sign that one was missed. */
+/**
+ * Below this, the model only half sees a panel. It isn't shown by itself, but can be a sign that one was missed or that
+ * two share a balloon.
+ */
 internal const val SEEN = 0.5f
 
 /** One panel that takes up this much of the page's width and height would hardly be larger than the whole page. */
 private const val FULL_PAGE = 0.85f
 
+/** Panels are joined if at least this much of each is in the half-seen one around them. */
+private const val INSIDE = 0.8f
+
+/** They aren't joined if more than this of another panel is in there too. */
+private const val REACHES_IN = 0.1f
+
 /** The panels to show one after the other, or none if the page should be shown whole. */
 fun Detection.panelsToShow(rightToLeft: Boolean): List<PageBox> {
     if (this !is Detection.Found) return emptyList()
     val (seen, halfSeen) = panels.partition { it.score >= SEEN }
-    if (seen.any { it.score < SURE } || isPanelMissing(seen, balloons)) return emptyList()
-    if (halfSeen.any { it.isMostlyOutside(seen) }) return emptyList()
-    if (seen.any { (it.left + it.top + it.right + it.bottom).isNaN() }) return emptyList()
-    if (seen.singleOrNull()?.run { right - left > FULL_PAGE && bottom - top > FULL_PAGE } == true) return emptyList()
-    return readingOrder(seen, rightToLeft)
+    val choices = sequenceOf(seen) + halfSeen.asSequence().mapNotNull { joinPanels(seen, it) }
+    return readingOrder(choices.firstOrNull { looksRight(it, halfSeen) }.orEmpty(), rightToLeft)
+}
+
+/**
+ * Makes one panel of those in the [halfSeen] one, or returns null if there are none. A balloon over the gap between two
+ * panels makes the model unsure of both, but it often half sees one around them.
+ */
+private fun joinPanels(panels: List<PageBox>, halfSeen: PageBox): List<PageBox>? {
+    val (inside, others) = panels.partition { it.shareIn(halfSeen) >= INSIDE }
+    if (inside.isEmpty()) return null
+    val all = inside + halfSeen
+    val joined = PageBox(
+        left = all.minOf { it.left },
+        top = all.minOf { it.top },
+        right = all.maxOf { it.right },
+        bottom = all.maxOf { it.bottom },
+        score = halfSeen.score,
+    )
+    return if (others.any { it.shareIn(joined) > REACHES_IN }) null else others + joined
+}
+
+/** How much of this box is in the [other] one, from 0 to 1. */
+private fun PageBox.shareIn(other: PageBox): Float {
+    val width = min(right, other.right) - max(left, other.left)
+    val height = min(bottom, other.bottom) - max(top, other.top)
+    return if (width <= 0 || height <= 0) 0f else width * height / ((right - left) * (bottom - top))
+}
+
+/** False if one of [panels] is probably wrong or missing, or if it's a single picture. */
+private fun Detection.Found.looksRight(panels: List<PageBox>, halfSeen: List<PageBox>): Boolean = when {
+    // Joined panels have a lower score than this, which is fine.
+    panels.any { it.score in SEEN..<SURE } -> false
+    isPanelMissing(panels, balloons) -> false
+    halfSeen.any { it.isMostlyOutside(panels) } -> false
+    panels.any { (it.left + it.top + it.right + it.bottom).isNaN() } -> false
+    else -> panels.singleOrNull()?.run { right - left > FULL_PAGE && bottom - top > FULL_PAGE } != true
 }
 
 /**
