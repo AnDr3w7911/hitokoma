@@ -1633,13 +1633,6 @@ class AppTest : WholeAppTest() {
         }
     }
 
-    /** Presses and holds a book in the list, then taps what that offers. */
-    private fun holdAndTap(book: String, action: String) {
-        waitFor(book)
-        compose.onNodeWithText(book).performTouchInput { longClick() }
-        tap(action)
-    }
-
     @Test
     fun `marks a finished book as unread, and forgets the page of a started one`() {
         ActivityScenario.launch(MainActivity::class.java).use {

@@ -40,6 +40,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -48,6 +53,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -105,8 +113,8 @@ private const val SIDE = 0.3f
  * [explain] says why a page couldn't be loaded, or returns null if there's nothing to add. [tapLabel] says what [onTap]
  * does, for screen readers. [onLoaded] tells when the image of a page is there, and when it's gone again.
  *
- * With [steps], a panel fills the screen instead of the page. Tapping the left or right side goes to the next one. Only
- * a tap in between counts as [onTap], and zooming by hand is off.
+ * With [steps], a panel fills the screen instead of the page. Tapping the left or right side or pressing an arrow key
+ * goes to the next one. Only a tap in between counts as [onTap], and zooming by hand is off.
  */
 @Composable
 fun PagedReader(
@@ -121,6 +129,7 @@ fun PagedReader(
     steps: PanelSteps? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val onStep: ((forward: Boolean) -> Unit)? = steps?.let { { forward -> scope.launch { it.step(forward) } } }
     // Images in memory are used without asking the server, so only for as long as the book is open. It may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     // The book decides the direction, not the phone's language.
@@ -131,10 +140,18 @@ fun PagedReader(
             beyondViewportPageCount = 1,
             key = { pages[it].number },
             userScrollEnabled = steps?.isTurning != true,
-            modifier = modifier.fillMaxSize().pointerInput(steps, rightToLeft) {
-                if (steps == null) return@pointerInput
-                detectSideTaps { isRight -> scope.launch { steps.step(forward = isRight != rightToLeft) } }
-            },
+            modifier = modifier
+                .fillMaxSize()
+                .pointerInput(steps, rightToLeft) {
+                    if (onStep != null) detectSideTaps { isRight -> onStep(isRight != rightToLeft) }
+                }
+                .onPreviewKeyEvent { event ->
+                    if (onStep == null || event.key != Key.DirectionRight && event.key != Key.DirectionLeft) {
+                        return@onPreviewKeyEvent false
+                    }
+                    if (event.type == KeyEventType.KeyDown) onStep((event.key == Key.DirectionRight) != rightToLeft)
+                    true
+                },
         ) { index ->
             // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
             val zoom = rememberZoom(isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f })
@@ -142,7 +159,7 @@ fun PagedReader(
                 pages[index],
                 visit,
                 zoom,
-                isGuided = steps != null,
+                onStep,
                 panel = steps?.panelOn(index),
                 isCurrent = state.currentPage == index,
                 explain,
@@ -205,7 +222,7 @@ private fun Page(
     page: ReaderPage,
     visit: String,
     zoom: ZoomableState,
-    isGuided: Boolean,
+    onStep: ((forward: Boolean) -> Unit)?,
     panel: Rect?,
     isCurrent: Boolean,
     explain: @Composable (Throwable) -> String?,
@@ -213,7 +230,11 @@ private fun Page(
     onTap: () -> Unit,
     onLoaded: (Boolean) -> Unit,
 ) {
+    val isGuided = onStep != null
     val latestOnTap by rememberUpdatedState(onTap)
+    val singleTaps = Modifier.pointerInput(Unit) { detectSingleTaps { latestOnTap() } }
+    val nextPanel = stringResource(R.string.reader_next_panel)
+    val previousPanel = stringResource(R.string.reader_previous_panel)
     var attempt by remember { mutableIntStateOf(0) }
     val context = LocalPlatformContext.current
     key(attempt) {
@@ -229,7 +250,11 @@ private fun Page(
             model = request,
             contentDescription = stringResource(R.string.reader_page_description, page.number),
             contentScale = ContentScale.Fit,
-            loading = { Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() } },
+            loading = {
+                Box(if (isGuided) singleTaps else Modifier, contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            },
             error = { failure ->
                 Column(
                     modifier = Modifier.padding(24.dp),
@@ -248,9 +273,12 @@ private fun Page(
                 }
                 val size = painter.intrinsicSize
                 zoom.setContentLocation(ZoomableContentLocation.scaledInsideAndCenterAligned(size))
-                LaunchedEffect(isGuided) { if (isGuided) zoom.resetZoom(ZoomOut) }
-                val taps = Modifier.pointerInput(zoom, isGuided) {
-                    if (isGuided) return@pointerInput detectSingleTaps { latestOnTap() }
+                LaunchedEffect(isGuided) {
+                    // Not only once, because `rememberZoom` may still zoom in after the phone was turned.
+                    if (!isGuided) return@LaunchedEffect
+                    snapshotFlow { zoom.isChanged }.filter { it }.collectLatest { zoom.resetZoom(ZoomOut) }
+                }
+                val taps = if (isGuided) singleTaps else Modifier.pointerInput(zoom) {
                     coroutineScope {
                         detectTaps(
                             onTap = {
@@ -287,7 +315,13 @@ private fun Page(
                     indication = null,
                     onClickLabel = tapLabel,
                     onClick = onTap,
-                ),
+                )
+                .semantics {
+                    if (onStep != null) customActions = listOf(
+                        CustomAccessibilityAction(nextPanel) { onStep(true); true },
+                        CustomAccessibilityAction(previousPanel) { onStep(false); true },
+                    )
+                },
         )
     }
 }
@@ -392,3 +426,6 @@ private suspend fun AwaitPointerEventScope.waitForTap(down: PointerInputChange):
 private val ZoomableState.size get() = contentTransformation.scaleMetadata.userZoom
 
 private val ZoomableState.isZoomedIn get() = size > 1.01f
+
+/** Also true if it was pinched too small, and hasn't got its size back yet. */
+private val ZoomableState.isChanged get() = isZoomedIn || size > 0f && size < 0.99f

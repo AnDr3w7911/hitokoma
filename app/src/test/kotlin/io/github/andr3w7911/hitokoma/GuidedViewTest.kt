@@ -7,8 +7,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
@@ -18,26 +24,32 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.toSize
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
 import io.github.andr3w7911.hitokoma.detection.Detection
 import io.github.andr3w7911.hitokoma.detection.PageBox
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
 /** Reads books panel by panel, in the real app. Every page has two panels at the top, and a wide one below. */
 class GuidedViewTest : WholeAppTest() {
@@ -273,6 +285,136 @@ class GuidedViewTest : WholeAppTest() {
             tapRightAfter(50)
             compose.mainClock.autoAdvance = true
             waitForPanel(2, topRight)
+        }
+    }
+
+    @Test
+    fun `a tap right after a swipe can also turn the page again`() {
+        found = Detection.Found(emptyList(), emptyList())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            for (millis in listOf(50L, 150L, 300L)) {
+                waitForPanel(1, wholePage)
+                compose.mainClock.autoAdvance = false
+                compose.onRoot().performTouchInput { swipeLeft(300f, 100f, durationMillis = 100) }
+                tapRightAfter(millis)
+                compose.mainClock.autoAdvance = true
+                waitForPanel(3, wholePage)
+                repeat(2) { tapLeft() }
+            }
+        }
+    }
+
+    @Test
+    fun `a tap right after a short flick doesn't skip a panel`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanelsOnTwoPages()
+            compose.mainClock.autoAdvance = false
+            compose.onRoot().performTouchInput { swipeLeft(300f, 230f, durationMillis = 40) }
+            tapRightAfter(16)
+            compose.mainClock.autoAdvance = true
+            waitForPanel(2, topRight)
+        }
+    }
+
+    @Test
+    fun `a swipe on a page that's still loading doesn't show the title`() {
+        val page2 = CompletableDeferred<Unit>()
+        komga.slowImages["/api/v1/books/one/pages/2"] = page2
+        found = Detection.Found(emptyList(), emptyList())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, wholePage)
+            compose.mainClock.autoAdvance = false
+            tapRightAfter(0)
+            compose.mainClock.advanceTimeBy(150)
+            compose.onRoot().performTouchInput { swipeLeft(300f, 100f, durationMillis = 100) }
+            compose.mainClock.autoAdvance = true
+            waitABit()
+            assertTitle(isShown = false)
+            page2.complete(Unit)
+        }
+    }
+
+    @Test
+    fun `turning the phone while the page zooms out doesn't leave the panel zoomed in`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            tapCenter()
+            waitForPanel(1, wholePage)
+            touch { doubleClick(center) }
+            compose.mainClock.autoAdvance = false
+            compose.onRoot().performTouchInput { click(center) }
+            compose.mainClock.advanceTimeBy(400) // It waits 300 for a second tap, and zooms out for 200.
+            scenario.recreate()
+            compose.mainClock.autoAdvance = true
+            waitForPanel(1, topLeft)
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `a keyboard and a screen reader can go from panel to panel`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            page(1).requestFocus()
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+            waitForPanel(1, topRight)
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+            waitForPanel(1, topLeft)
+            for (page in 1..3) for (panel in listOf(topLeft, topRight, bottom)) {
+                waitForPanel(page, panel)
+                compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+            }
+            for (page in 3 downTo 1) for (panel in listOf(bottom, topRight, topLeft)) {
+                waitForPanel(page, panel)
+                compose.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+            }
+            repeat(3) { page(1).performCustomAccessibilityActionWithLabel("Next panel") }
+            waitForPanel(2, topLeft)
+            page(2).performCustomAccessibilityActionWithLabel("Previous panel")
+            waitForPanel(1, bottom)
+        }
+    }
+
+    @Test
+    fun `says what a tap in the center does`() {
+        fun saysOnTap(label: String) = SemanticsMatcher("says '$label'") {
+            it.config.getOrNull(SemanticsActions.OnClick)?.label == label
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            page(1).assert(saysOnTap("Show the whole page and the title"))
+            page(1).performSemanticsAction(SemanticsActions.OnClick)
+            waitForPanel(1, wholePage)
+            page(1).assert(saysOnTap("Go back to the panel"))
+        }
+    }
+
+    @Test
+    fun `works in a book that's read incognito`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Space / Patrol?")
+            holdAndTap("Issue 1", "Read incognito")
+            turnOn()
+            waitForPanel(1, topLeft)
+            tapRight()
+            waitForPanel(1, topRight)
+            tapCenter()
+            waitFor(hasContentDescription("Incognito"))
         }
     }
 

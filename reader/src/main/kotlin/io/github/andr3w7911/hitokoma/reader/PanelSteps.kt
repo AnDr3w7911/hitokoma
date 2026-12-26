@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Rect
 
 /** For going back to a page. How many panels it has may not be known yet. */
@@ -40,14 +41,21 @@ class PanelSteps internal constructor(
         val next = stepOn(page) + if (forward) 1 else -1
         if (next in panelsOn(page).indices) {
             steps += page to next
+            // The tap may have stopped a swipe to this page. The pager could still go back to the one before.
+            if (!isTurning && pager.currentPageOffsetFraction != 0f) turnTo(page)
             return
         }
         val nextPage = if (forward) page + 1 else page - 1
         if (nextPage !in 0 until pager.pageCount) return
         steps += nextPage to if (forward) 0 else LAST_PANEL
+        turnTo(nextPage)
+    }
+
+    private suspend fun turnTo(page: Int) {
         turning++
         try {
-            pager.animateScrollToPage(nextPage)
+            withFrameNanos {} // If the tap stopped a swipe, the pager needs until then to let go of it.
+            pager.animateScrollToPage(page)
         } finally {
             turning--
         }

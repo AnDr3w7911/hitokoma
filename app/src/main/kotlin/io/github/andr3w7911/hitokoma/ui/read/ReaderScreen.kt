@@ -172,7 +172,13 @@ private fun Book(
             state = pager,
             rightToLeft = rightToLeft,
             explain = { explain(it) },
-            tapLabel = stringResource(if (showBar) R.string.reader_hide_bar else R.string.reader_show_bar),
+            tapLabel = stringResource(
+                when {
+                    isGuided -> if (showBar) R.string.reader_show_panel else R.string.reader_show_page
+                    showBar -> R.string.reader_hide_bar
+                    else -> R.string.reader_show_bar
+                },
+            ),
             onTap = { showBar = !showBar },
             onLoaded = { index, isLoaded -> if (isLoaded) loaded += index else loaded -= index },
             steps = steps.takeIf { isGuided && !showBar },

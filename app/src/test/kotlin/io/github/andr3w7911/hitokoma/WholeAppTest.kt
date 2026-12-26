@@ -5,10 +5,12 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
@@ -136,6 +138,13 @@ abstract class WholeAppTest {
         type("Password", FakeKomga.PASSWORD)
         tap("Connect")
         waitFor("Comics")
+    }
+
+    /** Presses and holds a book in the list, then taps what that offers. */
+    protected fun holdAndTap(book: String, action: String) {
+        waitFor(book)
+        compose.onNodeWithText(book).performTouchInput { longClick() }
+        tap(action)
     }
 
     protected fun openIssue1() {
