@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -67,6 +68,11 @@ class LookAheadTest : WholeAppTest() {
         waitFor(hasContentDescription("Page $from"))
         compose.onNodeWithContentDescription("Page $from").performTouchInput { swipeRight() }
         waitFor(hasText("${from + 1} of ", substring = true))
+    }
+
+    private fun turnBack(from: Int) {
+        compose.onNodeWithContentDescription("Page $from").performTouchInput { swipeLeft() }
+        waitFor(hasText("${from - 1} of ", substring = true))
     }
 
     @Test
@@ -223,18 +229,70 @@ class LookAheadTest : WholeAppTest() {
     }
 
     @Test
-    fun `looks at a page the way it's shown when its image is on its side`() {
-        val jpeg = ByteArrayOutputStream().use {
-            Bitmap.createBitmap(60, 30, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 100, it)
-            it.toByteArray()
+    fun `looks at nothing while the page on screen is missing, although it was shown before`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            fun tries() = pagesIn(komga.images).count { it == 52 }
+            repeat(20) { komga.missingOnce += path(52) } // So there's always a page left to look at.
+            openManga("Volume 2")
+            for (page in 42..44) turnPage(from = page) // Far enough for the pager to let go of page 42.
+            waitUntil { lookedAt.last() == 55 }
+            images.memoryCache!!.clear()
+            komga.missingOnce += path(42)
+            val before = tries()
+            turnBack(from = 45)
+            waitUntil { tries() == before + 1 }
+            turnBack(from = 44)
+            waitUntil { tries() == before + 2 }
+            turnBack(from = 43)
+            waitABit()
+            assertEquals(before + 2, tries())
+            tap("Try again")
+            waitUntil { tries() == before + 3 }
         }
-        // Says that the image has to be turned to the right.
-        val turned = "ffe10022457869660000" + "4d4d002a00000008" + "0001" + "011200030000000100060000" + "00000000"
-        komga.pageImage = jpeg.copyOf(2) + turned.hexToByteArray() + jpeg.drop(2)
+    }
+
+    @Test
+    fun `looks at the new image of a page that changed in Komga`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            waitUntil { lookedAt.size == 11 }
+            compose.onNodeWithContentDescription("Back").performClick()
+            komga.imageVersions[path(45)] = 1045
+            tap("Volume 2")
+            for (page in 42..44) turnPage(from = page)
+            waitUntil { 1045 in lookedAt }
+        }
+    }
+
+    private fun jpeg(width: Int, height: Int) = ByteArrayOutputStream().use {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 100, it)
+        it.toByteArray()
+    }
+
+    private fun widthLookedAt(image: ByteArray): Int {
+        komga.pageImage = image
         ActivityScenario.launch(MainActivity::class.java).use {
             openManga("Volume 2")
             waitUntil { widths.isNotEmpty() }
-            assertEquals(30, widths.first())
+            return widths.first()
         }
+    }
+
+    @Test
+    fun `looks at a page the way it's shown when its image is on its side`() {
+        val jpeg = jpeg(60, 30)
+        // Says that the image has to be turned to the right.
+        val turned = "ffe10022457869660000" + "4d4d002a00000008" + "0001" + "011200030000000100060000" + "00000000"
+        assertEquals(30, widthLookedAt(jpeg.copyOf(2) + turned.hexToByteArray() + jpeg.drop(2)))
+    }
+
+    @Test
+    fun `also looks at a page whose image is cut off`() {
+        assertEquals(60, widthLookedAt(jpeg(60, 30).dropLast(2).toByteArray()))
+    }
+
+    @Test
+    fun `makes a very large page smaller`() {
+        assertEquals(4096, widthLookedAt(jpeg(8192, 100)))
     }
 }

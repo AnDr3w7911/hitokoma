@@ -24,13 +24,16 @@ import java.nio.ByteBuffer
 /** Not the whole book, because each page has to be loaded for this. */
 private const val PAGES_AHEAD = 10
 
+/** The longest side of a page in pixels, as on the screen. Larger ones could need more memory than there is. */
+private const val MAX_SIDE = 4096
+
 /** Looks for the panels on the next pages while a book is read, so that each is ready before the user gets there. */
 class PanelsViewModel(
     private val app: Application,
     private val models: ModelFiles,
     private val detections: PageDetections,
 ) : ViewModel() {
-    /** The pages that were looked at since the book was opened. */
+    /** The pages that were looked at since the book was opened, also those where that failed. */
     private val done = mutableSetOf<ReaderPage>()
 
     /**
@@ -39,12 +42,14 @@ class PanelsViewModel(
      */
     suspend fun lookAhead(pages: List<ReaderPage>, shown: Flow<Int?>) = shown.collectLatest { index ->
         if (index == null) return@collectLatest
+        // It may have changed in Komga. Only the reader asks about that, and by now it has saved the new image.
+        done -= pages[index]
         for (page in pages.drop(index).take(1 + PAGES_AHEAD)) {
             if (page !in done && withContext(Dispatchers.IO) { lookAt(page) }) done += page
         }
     }
 
-    /** False if the page or a model isn't there yet, so that it's tried again after the user turned the page. */
+    /** False if the page can't be loaded now or a model isn't there yet. Then it's tried again after the next turn. */
     @OptIn(ExperimentalCoilApi::class)
     private suspend fun lookAt(page: ReaderPage): Boolean {
         if (!models.exist) return false
@@ -65,12 +70,22 @@ class PanelsViewModel(
     }
 }
 
-/** Like Coil does for the screen, which also turns an image that says it's on its side. */
+/** Like Coil does for the screen: also an image that's cut off, and one that says it's on its side. */
 private fun decode(image: ByteArray): PagePixels {
-    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(image))) { decoder, _, _ ->
+    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(image))) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE // Otherwise its pixels can't be read.
+        decoder.setOnPartialImageListener { true }
+        val (width, height) = info.size.run { width to height }
+        val longest = maxOf(width, height)
+        if (longest > MAX_SIDE) {
+            decoder.setTargetSize(maxOf(width * MAX_SIDE / longest, 1), maxOf(height * MAX_SIDE / longest, 1))
+        }
     }
-    val pixels = IntArray(bitmap.width * bitmap.height)
-    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-    return PagePixels(pixels, bitmap.width, bitmap.height).also { bitmap.recycle() }
+    try {
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return PagePixels(pixels, bitmap.width, bitmap.height)
+    } finally {
+        bitmap.recycle()
+    }
 }

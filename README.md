@@ -48,7 +48,7 @@ Debug builds also accept `http://localhost`, to reach a test server on your comp
 ## How detection works
 
 The code for this is in `:detection`, moved here from a separate prototype. The app already finds and saves the panels
-while you read. Showing them is still planned, and so is the last step below.
+while you read. Showing them is still planned, and so are the last two steps below.
 
 1. **Find the panels.** The page is turned to grayscale, shrunk to 384×384 and run through rf-detr-nano, a small object
    detection model trained to find comic panels.
@@ -63,12 +63,12 @@ that, so it carries on after a lost connection and while the app is closed. If a
 before it tries again, or a day if you cancelled it. A file with the wrong hash is refused, and the app waits a week.
 
 Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). While a book is open, the app looks at the page on
-screen and then at the next ten. It doesn't do the whole book, because each page has to be loaded for that. While you turn
-a page or wait for one, it loads no other pages and starts no model.
+screen and then at the next ten. It loads those pages early for that, also over mobile data, so it doesn't do the whole
+book. While you turn a page or wait for one, it loads no other pages and starts no model.
 
-Each page is only looked at once. What was found is saved under a hash of the page's image, together with the version of
-the models. So it's still there after a book was moved or renamed in Komga, and a page is looked at again when its image or
-the models change. Signing out deletes it.
+What was found on a page is saved, so the models don't run for it again. It's saved under a hash of the page's image,
+together with the version of the models. So it's still there after a book was moved or renamed in Komga, and a page is
+looked at again when its image or the models change. Signing out deletes it.
 
 By default, ONNX Runtime tells Microsoft how it's used. That's turned off here, in the app and in the tests. Only on
 Windows, the tests can't keep it from reporting to Windows that it started.
