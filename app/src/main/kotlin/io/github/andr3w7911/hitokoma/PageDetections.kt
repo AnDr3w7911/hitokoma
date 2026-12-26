@@ -20,7 +20,7 @@ import java.security.MessageDigest
 fun detectionVersion(models: List<ModelSource>) =
     "$DETECTION_VERSION-${models.joinToString("-") { it.sha256.take(8) }}"
 
-/** Looks at each page only once, and saves what was found or that it failed. [version] is from [detectionVersion]. */
+/** Looks at each page only once, and saves what was found. [version] comes from [detectionVersion]. */
 class PageDetections(
     private val detector: PanelDetector,
     private val saved: DetectionDao,
@@ -76,12 +76,12 @@ class PageDetections(
         }
     }
 
-    /** A page that failed is saved as one without panels. It's shown whole then, and isn't tried again. */
+    /** A page that can't be read is saved as one without panels. It's shown whole then, and isn't tried again. */
     private suspend fun save(page: String, detection: Detection, clearsBefore: Int) {
         val found = when (detection) {
             is Detection.Found -> detection
             is Detection.Failed if detection.cause !is OutOfMemoryError -> Detection.Found(emptyList(), emptyList())
-            else -> return // Next time, there may be models or more memory.
+            else -> return // Next time, the models may work or there may be more memory.
         }
         val panels = found.panels.map { it.toSaved() }
         val balloons = found.balloons.map { it.toSaved() }

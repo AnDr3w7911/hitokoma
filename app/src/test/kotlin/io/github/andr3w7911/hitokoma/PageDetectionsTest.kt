@@ -131,17 +131,11 @@ class PageDetectionsTest {
     }
 
     @Test
-    fun `doesn't try a page again that failed, also after the app was closed`() = runTest {
-        val wholePage = Detection.Found(emptyList(), emptyList())
-        val unreadable = image("unreadable", "unreadable")
-        detections().detect(unreadable) { throw IOException() }
-        assertEquals(wholePage, detections().detect(unreadable))
-        val difficult = image("difficult", "difficult")
-        detector.problem = Detection.Failed(IllegalStateException())
-        detections().detect(difficult)
-        detector.problem = null
-        assertEquals(wholePage, detections().detect(difficult))
-        assertEquals(1, detector.pages)
+    fun `doesn't try to read a page again that failed, also after the app was closed`() = runTest {
+        val image = image("page", "page")
+        detections().detect(image) { throw IOException() }
+        assertEquals(Detection.Found(emptyList(), emptyList()), detections().detect(image))
+        assertEquals(0, decoded)
     }
 
     @Test
@@ -244,12 +238,12 @@ class PageDetectionsTest {
 
     @Test
     fun `tries again when it wasn't the page's fault`() = runTest {
-        val memory = OutOfMemoryError()
-        for (problem in listOf(Detection.ModelsMissing, Detection.ModelsBroken(memory), Detection.Failed(memory))) {
+        for (problem in listOf(Detection.ModelsMissing, Detection.ModelsFailed(IllegalStateException()))) {
             detector.problem = problem
             assertEquals(problem, detections().detect(image("page", "page")))
         }
         detector.problem = null
+        detections().detect(image("page", "page")) { throw OutOfMemoryError() }
         assertEquals(listOf(panel(1)), (detections().detect(image("page", "page")) as Detection.Found).panels)
     }
 

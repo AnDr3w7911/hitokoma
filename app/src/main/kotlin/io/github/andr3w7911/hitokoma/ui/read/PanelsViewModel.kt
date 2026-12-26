@@ -24,6 +24,9 @@ import java.nio.ByteBuffer
 /** Not the whole book, because each page has to be loaded for this. */
 private const val PAGES_AHEAD = 10
 
+/** Then it stops until the book is opened again, because loading the models each time takes a while. */
+private const val MAX_MODEL_FAILURES = 3
+
 /** The longest side of a page in pixels, as on the screen. Larger ones could need more memory than there is. */
 private const val MAX_SIDE = 4096
 
@@ -36,8 +39,8 @@ class PanelsViewModel(
     /** The pages that were looked at since the book was opened, also those where that failed. */
     private val done = mutableSetOf<ReaderPage>()
 
-    /** Trying to load them takes a while, so that's not done again before the book is opened the next time. */
-    private var areModelsBroken = false
+    /** How often a model couldn't be loaded or used since the book was opened. */
+    private var modelFailures = 0
 
     /**
      * Runs until it's cancelled. [shown] has the index of the page on screen, and null while the user turns the page or
@@ -48,15 +51,21 @@ class PanelsViewModel(
         // It may have changed in Komga. Only the reader asks about that, and by now it has saved the new image.
         done -= pages[index]
         for (page in pages.drop(index).take(1 + PAGES_AHEAD)) {
-            if (areModelsBroken) return@collectLatest
-            if (page !in done && withContext(Dispatchers.IO) { lookAt(page) }) done += page
+            if (page in done || modelFailures == MAX_MODEL_FAILURES) continue
+            val detection = withContext(Dispatchers.IO) { lookAt(page) }
+            if (detection == null || detection == Detection.ModelsMissing) continue
+            done += page
+            if (detection is Detection.ModelsFailed) {
+                modelFailures++
+                return@collectLatest // After the next turn, there may be more memory.
+            }
         }
     }
 
-    /** False if the page can't be loaded now or a model isn't there yet. Then it's tried again after the next turn. */
+    /** Null if the page can't be loaded now. */
     @OptIn(ExperimentalCoilApi::class)
-    private suspend fun lookAt(page: ReaderPage): Boolean {
-        if (!models.exist) return false
+    private suspend fun lookAt(page: ReaderPage): Detection? {
+        if (!models.exist) return Detection.ModelsMissing
         val images = SingletonImageLoader.get(app)
         val onlySave = ImageRequest.Builder(app)
             .data(page.imageUrl)
@@ -64,15 +73,13 @@ class PanelsViewModel(
             .memoryCachePolicy(CachePolicy.DISABLED)
             .decoderFactory(BlackholeDecoder.Factory())
             .build()
-        val saved = images.execute(onlySave) as? SuccessResult ?: return false
+        val saved = images.execute(onlySave) as? SuccessResult ?: return null
         // The file is only open while it's read. Coil can't save the page again meanwhile, and would load it twice.
         val read = suspend {
             val file = saved.diskCacheKey?.let { images.diskCache?.openSnapshot(it) }
             checkNotNull(file).use { it.data.toFile().readBytes() }
         }
-        val detection = detections.detect(read, ::decode)
-        areModelsBroken = detection is Detection.ModelsBroken
-        return detection != Detection.ModelsMissing
+        return detections.detect(read, ::decode)
     }
 }
 

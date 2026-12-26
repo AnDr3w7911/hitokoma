@@ -68,8 +68,11 @@ book. While you turn a page or wait for one, it loads no other pages and starts 
 
 What was found on a page is saved, so the models don't run for it again. It's saved under a hash of the page's image,
 together with the version of the models. So it's still there after a book was moved or renamed in Komga, and a page is
-looked at again when its image or the models change. A page that fails is remembered the same way, so it isn't tried
-again, unless there wasn't enough memory for it. Signing out deletes all of this.
+looked at again when its image or the models change. A page that can't be read is remembered the same way, unless there
+wasn't enough memory for it. Signing out deletes all of this.
+
+If a model can't be loaded or used, that isn't saved, because it's not about the page. The app tries again after the next
+page turn. After three failures, it stops until the book is opened again.
 
 By default, ONNX Runtime tells Microsoft how it's used. That's turned off here, in the app and in the tests. Only on
 Windows, the tests can't keep it from reporting to Windows that it started.
@@ -84,10 +87,10 @@ In the prototype, tested on 50 pages from 23 books:
 
 Manga, borderless or overlapping panels, and dark pages with black gutters are the weak spots.
 
-The last step was tried on those pages and on 218 others, and judged by eye. Of the 161 pages with panels in ordinary
-comics, 27 had something wrong, such as a missed panel. The reader would show 26 of them whole, and also 3 of the 134
-that were right. An old Japanese book with captions beside its pictures does worse: 29 of its 54 pages with panels are
-wrong, and 8 of those aren't noticed.
+Step 4 was tried on those pages and on 218 others, and judged by eye. Of the 161 pages with panels in ordinary comics, 27
+had something wrong, such as a missed panel. The reader would show 26 of them whole, and also 3 of the 134 that were
+right. An old Japanese book with captions beside its pictures does worse: 29 of its 54 pages with panels are wrong, and 8
+of those aren't noticed. 13 of the 25 that are right would be shown whole.
 
 ## Building
 
@@ -106,7 +109,7 @@ CI runs the same command on every push.
 | `:data:komga` | Komga API client |
 | `:data:local` | The saved server and its encrypted API key, and the database with what was found on each page. Later also downloads |
 | `:reader` | Page renderer. Later also guided view and bubble zoom |
-| `:detection` | Runs the models to find panels and balloons, and puts panels in reading order |
+| `:detection` | Runs the models to find panels and balloons, and decides which panels to show in which order |
 
 ## Credits
 

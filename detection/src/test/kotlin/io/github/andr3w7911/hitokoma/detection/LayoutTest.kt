@@ -44,7 +44,7 @@ class LayoutTest {
 
     @Test fun `shows the whole page if the models failed or are missing`() {
         val problem = IllegalStateException()
-        for (detection in listOf(Detection.ModelsMissing, Detection.ModelsBroken(problem), Detection.Failed(problem))) {
+        for (detection in listOf(Detection.ModelsMissing, Detection.ModelsFailed(problem), Detection.Failed(problem))) {
             assertEquals(emptyList<PageBox>(), detection.panelsToShow(rightToLeft = false))
         }
     }

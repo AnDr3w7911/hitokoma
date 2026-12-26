@@ -1,6 +1,6 @@
 package io.github.andr3w7911.hitokoma.detection
 
-/** Has to go up when the same models find something else, or fail on other pages, because that's saved. */
+/** Has to go up when the same models find something else than before, because what they found is saved. */
 const val DETECTION_VERSION = 1
 
 /** Finds the panels and speech balloons on a page. */
@@ -23,9 +23,9 @@ sealed interface Detection {
     /** At least one of the model files isn't there. */
     data object ModelsMissing : Detection
 
-    /** The model files are there, but can't be loaded. So this isn't about the page. */
-    data class ModelsBroken(val cause: Throwable) : Detection
+    /** A model couldn't be loaded or used. That's not about the page, because they get all pages in the same size. */
+    data class ModelsFailed(val cause: Throwable) : Detection
 
-    /** The page couldn't be read, or a model failed on it. */
+    /** The page couldn't be read. */
     data class Failed(val cause: Throwable) : Detection
 }
