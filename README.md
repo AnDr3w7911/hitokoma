@@ -69,11 +69,11 @@ book. While you turn a page or wait for one, it loads no other pages and starts 
 
 What was found on a page is saved, so the models don't run for it again. It's saved under a hash of the page's image,
 together with the version of the models. So it's still there after a book was moved or renamed in Komga, and a page is
-looked at again when its image or the models change. A page that can't be read is remembered the same way, unless there
-wasn't enough memory for it. Signing out deletes all of this.
+looked at again when its image or the models change. A page with a damaged image is remembered the same way. Signing out
+deletes all of this.
 
-If a model can't be loaded or used, that isn't saved, because it's not about the page. The app tries again after the next
-page turn. After three failures, it stops until the book is opened again.
+If a model can't be loaded or used, that isn't saved, because it's not about the page. The app then stops looking ahead,
+and tries again after the next page turn.
 
 By default, ONNX Runtime tells Microsoft how it's used. That's turned off here, in the app and in the tests. Only on
 Windows, the tests can't keep it from reporting to Windows that it started.

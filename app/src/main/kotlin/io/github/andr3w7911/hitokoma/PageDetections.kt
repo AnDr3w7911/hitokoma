@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma
 
+import android.graphics.ImageDecoder.DecodeException
 import io.github.andr3w7911.hitokoma.data.local.DetectionDao
 import io.github.andr3w7911.hitokoma.data.local.SavedBox
 import io.github.andr3w7911.hitokoma.data.local.SavedDetection
@@ -76,12 +77,12 @@ class PageDetections(
         }
     }
 
-    /** A page that can't be read is saved as one without panels. It's shown whole then, and isn't tried again. */
+    /** A page with a damaged image is saved as one without panels. It's shown whole then, and isn't tried again. */
     private suspend fun save(page: String, detection: Detection, clearsBefore: Int) {
         val found = when (detection) {
             is Detection.Found -> detection
-            is Detection.Failed if detection.cause !is OutOfMemoryError -> Detection.Found(emptyList(), emptyList())
-            else -> return // Next time, the models may work or there may be more memory.
+            is Detection.Failed if detection.cause is DecodeException -> Detection.Found(emptyList(), emptyList())
+            else -> return // Next time it may work, for example because there's more memory.
         }
         val panels = found.panels.map { it.toSaved() }
         val balloons = found.balloons.map { it.toSaved() }

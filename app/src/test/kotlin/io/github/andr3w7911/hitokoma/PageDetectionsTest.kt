@@ -2,6 +2,7 @@ package io.github.andr3w7911.hitokoma
 
 import android.app.Application
 import android.database.SQLException
+import android.graphics.ImageDecoder
 import androidx.test.core.app.ApplicationProvider
 import io.github.andr3w7911.hitokoma.data.local.DetectionDao
 import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
@@ -28,8 +29,10 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 
 @RunWith(RobolectricTestRunner::class)
 class PageDetectionsTest {
@@ -131,9 +134,13 @@ class PageDetectionsTest {
     }
 
     @Test
-    fun `doesn't try to read a page again that failed, also after the app was closed`() = runTest {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Needed to decode images.
+    fun `doesn't decode a damaged image again, also after the app was closed`() = runTest {
         val image = image("page", "page")
-        detections().detect(image) { throw IOException() }
+        detections().detect(image) { content ->
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(content)))
+            error("This isn't an image")
+        }
         assertEquals(Detection.Found(emptyList(), emptyList()), detections().detect(image))
         assertEquals(0, decoded)
     }
@@ -244,6 +251,7 @@ class PageDetectionsTest {
         }
         detector.problem = null
         detections().detect(image("page", "page")) { throw OutOfMemoryError() }
+        detections().detect(image("page", "page")) { throw IOException() } // Too little memory can also look like this.
         assertEquals(listOf(panel(1)), (detections().detect(image("page", "page")) as Detection.Found).panels)
     }
 

@@ -24,9 +24,6 @@ import java.nio.ByteBuffer
 /** Not the whole book, because each page has to be loaded for this. */
 private const val PAGES_AHEAD = 10
 
-/** Then it stops until the book is opened again, because loading the models each time takes a while. */
-private const val MAX_MODEL_FAILURES = 3
-
 /** The longest side of a page in pixels, as on the screen. Larger ones could need more memory than there is. */
 private const val MAX_SIDE = 4096
 
@@ -36,11 +33,8 @@ class PanelsViewModel(
     private val models: ModelFiles,
     private val detections: PageDetections,
 ) : ViewModel() {
-    /** The pages that were looked at since the book was opened, also those where that failed. */
+    /** The pages that were looked at since the book was opened, also those that couldn't be read. */
     private val done = mutableSetOf<ReaderPage>()
-
-    /** How often a model couldn't be loaded or used since the book was opened. */
-    private var modelFailures = 0
 
     /**
      * Runs until it's cancelled. [shown] has the index of the page on screen, and null while the user turns the page or
@@ -51,13 +45,11 @@ class PanelsViewModel(
         // It may have changed in Komga. Only the reader asks about that, and by now it has saved the new image.
         done -= pages[index]
         for (page in pages.drop(index).take(1 + PAGES_AHEAD)) {
-            if (page in done || modelFailures == MAX_MODEL_FAILURES) continue
-            val detection = withContext(Dispatchers.IO) { lookAt(page) }
-            if (detection == null || detection == Detection.ModelsMissing) continue
-            done += page
-            if (detection is Detection.ModelsFailed) {
-                modelFailures++
-                return@collectLatest // After the next turn, there may be more memory.
+            if (page in done) continue
+            when (withContext(Dispatchers.IO) { lookAt(page) }) {
+                null, Detection.ModelsMissing -> continue
+                is Detection.ModelsFailed -> return@collectLatest // After the next turn, there may be more memory.
+                else -> done += page
             }
         }
     }

@@ -36,8 +36,8 @@ class LookAheadTest : WholeAppTest() {
     @Volatile
     private var ready = CompletableDeferred(Unit)
 
-    @Volatile
-    private var areModelsFailing = false
+    /** Pages a model fails on. */
+    private val failing = CopyOnWriteArrayList<Int>()
 
     private val models get() = GlobalContext.get().get<ModelFiles>().run { listOf(panels, balloons) }
 
@@ -47,7 +47,7 @@ class LookAheadTest : WholeAppTest() {
             override suspend fun detect(page: PagePixels): Detection {
                 widths += page.width
                 ready.await()
-                if (areModelsFailing) return Detection.ModelsFailed(IllegalStateException())
+                if (page.width - 20 in failing) return Detection.ModelsFailed(IllegalStateException())
                 return Detection.Found(emptyList(), emptyList())
             }
         }
@@ -168,38 +168,17 @@ class LookAheadTest : WholeAppTest() {
     }
 
     @Test
-    fun `shows the page when a model fails, and tries the next one after the user turned the page`() {
+    fun `stops when a model fails, and tries again after the user turned the page`() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            areModelsFailing = true
+            failing += 44
             openManga("Volume 2")
-            waitUntil { lookedAt == listOf(42) }
-            waitABit()
-            assertEquals(listOf(42), lookedAt)
-            areModelsFailing = false
-            turnPage(from = 42)
-            waitUntil { lookedAt.size == 12 }
-            assertEquals((42..53).toList(), lookedAt)
-        }
-    }
-
-    @Test
-    fun `gives up when the models keep failing, until the book is opened again`() {
-        ActivityScenario.launch(MainActivity::class.java).use {
-            areModelsFailing = true
-            openManga("Volume 2")
-            for (page in 42..44) {
-                waitUntil { page in lookedAt }
-                turnPage(from = page)
-            }
-            waitFor(hasContentDescription("Page 45"))
+            waitUntil { 44 in lookedAt }
             waitABit()
             assertEquals((42..44).toList(), lookedAt)
-            assertEquals((41..46).toList(), pagesIn(komga.images).distinct().sorted())
-            areModelsFailing = false
-            compose.onNodeWithContentDescription("Back").performClick()
-            tap("Volume 2")
-            waitUntil { lookedAt.size == 14 }
-            assertEquals((45..55).toList(), lookedAt.drop(3))
+            failing.clear()
+            turnPage(from = 42)
+            waitUntil { 53 in lookedAt }
+            assertEquals((42..44) + (44..53), lookedAt)
         }
     }
 
