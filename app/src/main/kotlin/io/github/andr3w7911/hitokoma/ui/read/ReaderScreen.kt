@@ -1,5 +1,7 @@
 package io.github.andr3w7911.hitokoma.ui.read
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.LocalActivity
@@ -10,6 +12,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.areNavigationBarsVisible
+import androidx.compose.foundation.layout.areStatusBarsVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -18,6 +24,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -26,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
@@ -38,19 +46,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.network.HttpException
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.reader.PagedReader
+import io.github.andr3w7911.hitokoma.reader.arrowKeys
 import io.github.andr3w7911.hitokoma.reader.rememberPanelSteps
 import io.github.andr3w7911.hitokoma.ui.Action
 import io.github.andr3w7911.hitokoma.ui.CenteredError
@@ -59,13 +73,18 @@ import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.MoreButton
 import io.github.andr3w7911.hitokoma.ui.ReadBar
+import io.github.andr3w7911.hitokoma.ui.ScreenDirection
 import io.github.andr3w7911.hitokoma.ui.TitleBar
 import io.github.andr3w7911.hitokoma.ui.markActions
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlin.math.abs
+
+/** How long the clock and Android's buttons stay when the user swipes them in at a panel. */
+private const val BARS_MILLIS = 3_000L
 
 @Composable
 fun ReaderScreen(
@@ -92,6 +111,7 @@ fun ReaderScreen(
         Book(book, title, rightToLeft, incognito, actions, onBack, model, panels)
         return
     }
+    if (state !is Load.Loading) ScreenDirection() // Meanwhile, it stays as it was when Android stopped the app.
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
         val modifier = Modifier.padding(insets)
         when (val now = state) {
@@ -104,7 +124,7 @@ fun ReaderScreen(
 
 /**
  * The pages, with the title on top and a bar below for how much was read. A tap hides or shows both. In guided view,
- * the whole page is shown together with them, and hiding them goes back to the panel.
+ * the whole page is shown together with them, and hiding them goes back to the panel and also hides the system bars.
  */
 @Composable
 private fun Book(
@@ -130,7 +150,7 @@ private fun Book(
     }
     // The page on screen and the ones beside it, once their images are there.
     val loaded = remember { mutableStateSetOf<Int>() }
-    val lifecycle = LocalLifecycleOwner.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(pager, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             panels.lookAhead(pages, snapshotFlow { pager.currentPage.takeIf { pager.isAtRest && it in loaded } })
@@ -165,8 +185,17 @@ private fun Book(
     val steps = rememberPanelSteps(pager, isLoaded = { it in loaded }) { index ->
         panels.panelsOn(pages[index], rightToLeft).map { Rect(it.left, it.top, it.right, it.bottom) }
     }
+    val isAtPanels = isGuided && !showBar
+    val panelSteps = steps.takeIf { isAtPanels }
+    // Not while it fades out after the user went back. Then the next screen decides about the bars and the direction.
+    val isOpen = lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
     if (!showBar) LightStatusIcons()
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    if (isOpen && isAtPanels) HideSystemBars()
+    // Chosen with the button, and only for panels. The whole page is shown the way the phone is set.
+    var direction by rememberSaveable { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
+    val canTurn = isAtPanels && canTurnScreen()
+    if (isOpen) ScreenDirection(if (canTurn) direction else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+    Box(Modifier.fillMaxSize().background(Color.Black).arrowKeys(panelSteps, rightToLeft)) {
         PagedReader(
             pages = pages,
             state = pager,
@@ -184,8 +213,11 @@ private fun Book(
                 if (!showBar) steps.goToPanel(pager.currentPage)
             },
             onLoaded = { index, isLoaded -> if (isLoaded) loaded += index else loaded -= index },
-            steps = steps.takeIf { isGuided && !showBar },
+            steps = panelSteps,
         )
+        AnimatedVisibility(canTurn, Modifier.align(Alignment.BottomEnd), enter = fadeIn(), exit = fadeOut()) {
+            TurnButton(onTurn = { direction = it })
+        }
         AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
             TitleBar(title, onBack) {
                 if (incognito) {
@@ -211,6 +243,38 @@ private fun Book(
     }
 }
 
+/** Apps can't turn a screen that two of them share, or since Android 16, one that's larger than a phone's. */
+@Composable
+private fun canTurnScreen() =
+    LocalConfiguration.current.smallestScreenWidthDp < 600 && LocalActivity.current?.isInMultiWindowMode == false
+
+/**
+ * Turns the screen, also when the phone is locked to one direction. After that, panels no longer follow the phone until
+ * the book is closed. That way, each press turns the screen, however the user holds it.
+ */
+@Composable
+private fun TurnButton(onTurn: (direction: Int) -> Unit) {
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    IconButton(
+        onClick = {
+            onTurn(
+                if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, // With either side up.
+            )
+        },
+        modifier = Modifier
+            .safeDrawingPadding()
+            .padding(8.dp)
+            .background(Color.Black.copy(alpha = 0.6f), CircleShape),
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_turn),
+            stringResource(R.string.reader_turn_screen),
+            tint = Color.White.copy(alpha = 0.7f),
+        )
+    }
+}
+
 /**
  * Offers to go to the [page] another device got to. The user may be about to turn a page when this opens, so only the
  * buttons are an answer. A tap beside it does nothing, and going back leaves the book as it always does.
@@ -233,6 +297,29 @@ private val PagerState.isAtRest get() = !isScrollInProgress && abs(currentPageOf
 @Composable
 private fun explain(error: Throwable): String? =
     if ((error as? HttpException)?.response?.code == 403) stringResource(R.string.error_not_allowed) else null
+
+/**
+ * Leaves more room for a panel. If the user swipes the clock and Android's buttons in, they hide again after a while.
+ *
+ * Android can do that by itself, but then it also turns its back swipe off, which would turn a page instead.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HideSystemBars() {
+    val window = LocalActivity.current?.window ?: return
+    val bars = remember(window) { WindowCompat.getInsetsController(window, window.decorView) }
+    DisposableEffect(bars) {
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    val areShown = WindowInsets.areStatusBarsVisible || WindowInsets.areNavigationBarsVisible
+    LaunchedEffect(bars, areShown) {
+        if (!areShown) return@LaunchedEffect
+        delay(BARS_MILLIS)
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+    }
+}
 
 /** Without the title bar, the clock and status icons are on black. In the light theme they'd be black too. */
 @Composable

@@ -16,8 +16,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import io.github.andr3w7911.hitokoma.ModelDownloads
@@ -58,7 +60,10 @@ fun HitokomaRoot(store: ServerStore = koinInject()) {
     val saved by store.saved.collectAsStateWithLifecycle()
     when (val current = saved) {
         SavedServer.Loading -> Surface(Modifier.fillMaxSize()) {}
-        SavedServer.None -> ConnectScreen()
+        SavedServer.None -> {
+            ScreenDirection()
+            ConnectScreen()
+        }
         is SavedServer.Found -> key(current.server.url) {
             // Without an owner of its own, Navigation would keep the screens' view models until the app closes.
             CompositionLocalProvider(LocalViewModelStoreOwner provides rememberViewModelStoreOwner()) { Comics() }
@@ -76,6 +81,8 @@ private const val FADE_MILLIS = 300
 private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownloads = koinInject()) {
     LifecycleEventEffect(Lifecycle.Event.ON_START) { models.onAppOpened() }
     val nav = rememberNavController()
+    val current by nav.currentBackStackEntryAsState()
+    if (current?.destination?.hasRoute<ReaderRoute>() == false) ScreenDirection() // The reader sets its own.
     val markFailure by progress.markFailure.collectAsStateWithLifecycle()
     markFailure?.let { error ->
         // Here, because the user may be on another screen by the time it fails.

@@ -38,10 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -107,6 +110,9 @@ private val WholePage = Rect(0f, 0f, 1f, 1f)
 /** How much of the page is shown around a panel, on each side. */
 private const val PANEL_MARGIN = 0.008f
 
+/** Goes over the rest of the page while a panel is shown. */
+private val Dimming = Color.Black.copy(alpha = 0.8f)
+
 /** How much of the screen's width counts as its side, for a tap there. */
 private const val SIDE = 0.3f
 
@@ -117,8 +123,9 @@ private const val SIDE = 0.3f
  * [explain] says why a page couldn't be loaded, or returns null if there's nothing to add. [tapLabel] says what [onTap]
  * does, for screen readers. [onLoaded] tells when the image of a page is there, and when it's gone again.
  *
- * With [steps], a panel fills the screen instead of the page. Tapping the left or right side or pressing an arrow key
- * goes to the next one. Only a tap in between counts as [onTap], and only a page without panels can be zoomed by hand.
+ * With [steps], a panel fills the screen instead of the page, and the rest is dimmed. Tapping the left or right side
+ * goes to the next one, and [arrowKeys] does that for a keyboard. Only a tap in between counts as [onTap], and only a
+ * page without panels can be zoomed by hand.
  */
 @Composable
 fun PagedReader(
@@ -146,13 +153,6 @@ fun PagedReader(
                 .fillMaxSize()
                 .pointerInput(steps, rightToLeft) {
                     if (steps != null) detectSideTaps { isRight -> steps.step(forward = isRight != rightToLeft) }
-                }
-                .onPreviewKeyEvent { event ->
-                    if (steps == null || event.key != Key.DirectionRight && event.key != Key.DirectionLeft) {
-                        return@onPreviewKeyEvent false
-                    }
-                    if (event.type == KeyEventType.KeyDown) steps.step((event.key == Key.DirectionRight) != rightToLeft)
-                    true
                 },
         ) { index ->
             // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
@@ -173,6 +173,17 @@ fun PagedReader(
             )
         }
     }
+}
+
+/**
+ * Lets the arrow keys go from panel to panel. This is for what's around a [PagedReader], so that they also work while
+ * something next to the page has the focus.
+ */
+fun Modifier.arrowKeys(steps: PanelSteps?, rightToLeft: Boolean) = onPreviewKeyEvent { event ->
+    val isRight = event.key == Key.DirectionRight
+    if (steps == null || !isRight && event.key != Key.DirectionLeft) return@onPreviewKeyEvent false
+    if (event.type == KeyEventType.KeyDown) steps.step(forward = isRight != rightToLeft)
+    true
 }
 
 /**
@@ -335,7 +346,9 @@ private fun Page(
 }
 
 /**
- * Moves and enlarges a page until [panel] fills the screen, or shows all of it if that's null. [image] is its size.
+ * Moves and enlarges a page until [panel] fills the screen, or shows all of it if that's null. [image] is its size. The
+ * rest of the page is dimmed.
+ *
  * Unlike a whole page, a panel can't be moved out from under the camera or what Android shows, so it doesn't go there.
  */
 @Composable
@@ -353,6 +366,10 @@ private fun Modifier.fillWith(panel: Rect?, image: Size, isAnimated: Boolean): M
         }
     }
     val margins by animateRectAsState(if (panel == null) Rect.Zero else covered, animation)
+
+    /** How large the page is drawn in here, where a small one isn't enlarged. */
+    fun drawnIn(box: Size) = image * min(min(box.width / image.width, box.height / image.height), 1f)
+
     return graphicsLayer {
         val fit = min(size.width / image.width, size.height / image.height)
         val width = size.width - margins.left - margins.right
@@ -360,9 +377,22 @@ private fun Modifier.fillWith(panel: Rect?, image: Size, isAnimated: Boolean): M
         val scale = min(width / (shown.width * image.width), height / (shown.height * image.height)) / fit
         scaleX = min(scale, MAX_ZOOM)
         scaleY = scaleX
-        val drawn = image * min(fit, 1f) // A small page isn't enlarged in here.
+        val drawn = drawnIn(size)
         translationX = (0.5f - shown.center.x) * drawn.width * scaleX + (margins.left - margins.right) / 2
         translationY = (0.5f - shown.center.y) * drawn.height * scaleY + (margins.top - margins.bottom) / 2
+    }.drawWithContent {
+        drawContent()
+        if (shown == WholePage) return@drawWithContent
+        val drawn = drawnIn(size)
+        val left = (size.width - drawn.width) / 2
+        val top = (size.height - drawn.height) / 2
+        clipRect(
+            left + shown.left * drawn.width,
+            top + shown.top * drawn.height,
+            left + shown.right * drawn.width,
+            top + shown.bottom * drawn.height,
+            ClipOp.Difference,
+        ) { drawRect(Dimming) }
     }
 }
 

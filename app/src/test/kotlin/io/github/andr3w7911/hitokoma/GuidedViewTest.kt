@@ -1,7 +1,9 @@
 package io.github.andr3w7911.hitokoma
 
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Bundle
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.center
@@ -39,7 +41,9 @@ import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toSize
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.andr3w7911.hitokoma.detection.Detection
@@ -53,6 +57,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -600,6 +605,23 @@ class GuidedViewTest : WholeAppTest() {
         }
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `the arrow keys still go from panel to panel after the screen turned`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.turnScreen()
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+            waitForPanel(1, topRight)
+            compose.onNode(turnButton).requestFocus()
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+            waitForPanel(1, bottom)
+        }
+    }
+
     @Test
     fun `says what a tap in the center does`() {
         fun saysOnTap(label: String) = SemanticsMatcher("says '$label'") {
@@ -744,6 +766,311 @@ class GuidedViewTest : WholeAppTest() {
                 val down = (0 until 740).filter { isGreen(180, it) }
                 across.size in 340..350 && abs(across.average() - 180) < 3 && abs(down.average() - 370) < 3
             }
+        }
+    }
+
+    @Test
+    fun `everything around a panel is dimmed, but not on a whole page`() {
+        drawPages(720, 1080) { _, _ -> Color.WHITE }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            fun brightness(y: Int) = page(1).captureToImage().toPixelMap()[180, y].luminance()
+            val area = areaOf(1, topLeft)
+            waitUntil { brightness(area.bottom.toInt() - 2) > 0.99f } // Images fade in.
+            assertTrue(brightness(area.bottom.toInt() + 20) in 0.01f..0.1f)
+            tapCenter()
+            waitForPanel(1, wholePage)
+            assertTrue(brightness(area.bottom.toInt() + 20) > 0.99f)
+        }
+    }
+
+    @Test
+    fun `no bright line stays at the edge of a dimmed page`() {
+        RuntimeEnvironment.setQualifiers("w360dp-h780dp-xxhdpi")
+        drawPages(1988, 3057) { _, _ -> Color.WHITE }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitUntil { boundsOf(1).width > 2000 }
+            repeat(2) { tapRight() }
+            waitUntil { boundsOf(1).width < 1300 }
+            val page = boundsOf(1)
+            val belowPanel = (page.center.y + (bottom.bottom - 0.5f) * page.width * 3057 / 1988).toInt() + 40
+            fun brightness() = page(1).captureToImage().toPixelMap().let { pixels ->
+                (belowPanel until pixels.height).map { pixels[pixels.width / 2, it].luminance() }
+            }
+            waitUntil { brightness().first() > 0.03f } // Images fade in.
+            assertTrue("${brightness().max()}", brightness().max() < 0.05f)
+        }
+    }
+
+    private fun ActivityScenario<MainActivity>.areSystemBarsShown(): Boolean {
+        var areShown = emptyList<Boolean>()
+        onActivity {
+            val insets = ViewCompat.getRootWindowInsets(it.window.decorView)!!
+            areShown = listOf(
+                insets.isVisible(WindowInsetsCompat.Type.statusBars()),
+                insets.isVisible(WindowInsetsCompat.Type.navigationBars()),
+            )
+        }
+        return areShown.distinct().single()
+    }
+
+    private fun ActivityScenario<MainActivity>.assertSystemBars(areShown: Boolean) =
+        assertEquals(areShown, areSystemBarsShown())
+
+    @Test
+    fun `in guided view, the clock and gesture bar are only shown together with the title`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            tapCenter()
+            waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
+            scenario.assertSystemBars(areShown = true)
+            tapCenter()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.assertSystemBars(areShown = false)
+            scenario.recreate()
+            waitForPanel(1, topLeft)
+            scenario.assertSystemBars(areShown = false)
+            tapCenter()
+            waitFor(hasTitle)
+            scenario.assertSystemBars(areShown = true)
+            tapCenter()
+            waitForPanel(1, topLeft)
+            scenario.assertSystemBars(areShown = false)
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor("Issue 1")
+            waitUntil { compose.onAllNodes(hasContentDescription("Page 1")).fetchSemanticsNodes().isEmpty() }
+            scenario.assertSystemBars(areShown = true)
+        }
+    }
+
+    @Test
+    fun `the clock and gesture bar hide again after the user swiped them in`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.onActivity {
+                val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
+                // The other behavior turns Android's back swipe off, and then it would turn a page.
+                assertEquals(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT, bars.systemBarsBehavior)
+                bars.show(WindowInsetsCompat.Type.systemBars())
+            }
+            compose.waitForIdle()
+            scenario.assertSystemBars(areShown = true)
+            waitUntil { !scenario.areSystemBarsShown() }
+        }
+    }
+
+    private val turnButton = hasContentDescription("Turn the screen")
+
+    private fun assertTurnButton(isShown: Boolean) =
+        assertEquals(if (isShown) 1 else 0, compose.onAllNodes(turnButton).fetchSemanticsNodes().size)
+
+    private fun ActivityScenario<MainActivity>.assertOrientation(expected: Int) = onActivity {
+        assertEquals(expected, it.requestedOrientation)
+    }
+
+    private fun ActivityScenario<MainActivity>.turnScreen() {
+        compose.onNode(turnButton).performClick()
+        compose.waitForIdle()
+        assertOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        RuntimeEnvironment.setQualifiers("w740dp-h360dp-land")
+        recreate()
+        waitForPanel(1, topLeft)
+    }
+
+    @Test
+    fun `a button turns the screen`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            tapCenter()
+            waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
+            assertTurnButton(isShown = false)
+            tapCenter()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            scenario.turnScreen()
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+            compose.onNode(turnButton).performClick()
+            compose.waitForIdle()
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+        }
+    }
+
+    @Test
+    fun `the whole page is shown the way the phone is set, and going back to the panel turns the screen again`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.turnScreen()
+            tapCenter()
+            waitFor(hasTitle)
+            assertTurnButton(isShown = false)
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            RuntimeEnvironment.setQualifiers("w360dp-h740dp-port")
+            scenario.recreate()
+            waitForPanel(1, wholePage)
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            tapCenter()
+            waitForPanel(1, topLeft)
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        }
+    }
+
+    @Test
+    fun `after closing the book or while guided view is off, the phone decides`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.turnScreen()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor("Issue 1")
+            waitUntil { compose.onAllNodes(hasContentDescription("Page 1")).fetchSemanticsNodes().isEmpty() }
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            RuntimeEnvironment.setQualifiers("w360dp-h740dp-port")
+            scenario.recreate()
+            tap("Issue 1")
+            waitForPanel(1, wholePage)
+            tapCenter()
+            waitForPanel(1, topLeft)
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            scenario.turnScreen()
+            tapCenter()
+            waitFor(hasTitle)
+            compose.onNodeWithContentDescription("Guided view").performClick()
+            tapCenter()
+            waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+        }
+    }
+
+    @Test
+    fun `a tap while the book closes doesn't turn the list`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.turnScreen()
+            tapCenter()
+            waitFor(hasTitle)
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            compose.mainClock.autoAdvance = false
+            tapCenter()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            repeat(40) { compose.mainClock.advanceTimeByFrame() }
+            compose.mainClock.autoAdvance = true
+            waitFor("Issue 1")
+            waitUntil { compose.onAllNodes(hasContentDescription("Page 1")).fetchSemanticsNodes().isEmpty() }
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+        }
+    }
+
+    @Test
+    fun `the clock and gesture bar are back as soon as the book closes`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            compose.mainClock.autoAdvance = false
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            compose.onNodeWithContentDescription("Page 1").assertExists() // It's still fading out.
+            scenario.assertSystemBars(areShown = true)
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun `saves the page when the user closes the book from a turned panel`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.turnScreen()
+            touch { swipeLeft() }
+            waitForPanel(2, topLeft)
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor("Issue 1")
+            assertEquals("one" to 2, sentProgress("one").last())
+        }
+    }
+
+    @Test
+    fun `the screen doesn't stay turned if Android stopped the app and the book can't be opened again`() {
+        lateinit var state: Bundle
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.turnScreen()
+            state = scenario.savedState()
+        }
+        restoreApp(state, ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+            waitForPanel(1, topLeft)
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, it.requestedOrientation)
+        }
+        komga.failure = IOException()
+        restoreApp(state, ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+            waitFor("Try again")
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, it.requestedOrientation)
+        }
+    }
+
+    @Test
+    fun `other screens aren't turned if the reader was gone before it could undo that`() {
+        restoreApp(Bundle(), ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+            waitFor("Connect to Komga")
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, it.requestedOrientation)
+        }
+        lateinit var state: Bundle
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            waitFor(hasContentDescription("Page 1"))
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Issue 1")
+            state = scenario.savedState()
+        }
+        restoreApp(state, ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+            waitFor("Issue 1")
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, it.requestedOrientation)
+        }
+    }
+
+    @Test
+    fun `a large screen can't be turned, also after turning a small one and unfolding the phone`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            scenario.turnScreen()
+            RuntimeEnvironment.setQualifiers("sw673dp-w673dp-h841dp-port")
+            scenario.recreate()
+            waitFor(hasContentDescription("Page 1"))
+            waitABit()
+            assertTitle(isShown = false)
+            assertTurnButton(isShown = false)
+            scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+        }
+    }
+
+    @Test
+    fun `there's no button to turn the screen while another app is on it too`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            scenario.onActivity { shadowOf(it).setInMultiWindowMode(true) }
+            turnOn()
+            waitForPanel(1, topLeft)
+            assertTurnButton(isShown = false)
         }
     }
 

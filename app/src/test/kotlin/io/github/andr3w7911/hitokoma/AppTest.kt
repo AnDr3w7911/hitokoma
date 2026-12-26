@@ -667,24 +667,6 @@ class AppTest : WholeAppTest() {
         }
     }
 
-    /** What Android keeps of the app when it closes it. */
-    private fun ActivityScenario<MainActivity>.savedState(): Bundle {
-        val parcel = Parcel.obtain()
-        onActivity {
-            val state = Bundle()
-            InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(it, state)
-            parcel.writeBundle(state) // The bundle itself would still change when the activity is destroyed.
-        }
-        parcel.setDataPosition(0)
-        return parcel.readBundle(MainActivity::class.java.classLoader)!!
-    }
-
-    private fun restoreApp(state: Bundle, check: (MainActivity) -> Unit) = Robolectric.buildActivity(MainActivity::class.java).use {
-        it.setup(state)
-        check(it.get())
-        it.pause().stop().destroy()
-    }
-
     private fun swipeToNextPage(from: Int) {
         waitFor(hasContentDescription("Page $from"))
         compose.onNodeWithContentDescription("Page $from").performTouchInput { swipeLeft() }
