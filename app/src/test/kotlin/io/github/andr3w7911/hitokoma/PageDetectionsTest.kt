@@ -11,10 +11,13 @@ import io.github.andr3w7911.hitokoma.detection.PageBox
 import io.github.andr3w7911.hitokoma.detection.PagePixels
 import io.github.andr3w7911.hitokoma.detection.PanelDetector
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -41,7 +44,7 @@ class PageDetectionsTest {
 
         override suspend fun detect(page: PagePixels): Detection {
             pages++
-            ready.await()
+            withContext(NonCancellable) { ready.await() } // A model can't be stopped either.
             return problem ?: Detection.Found(listOf(panel(page.width)), listOf(PageBox(0.1f, 0.2f, 0.3f, 0.4f, 0.5f)))
         }
     }
@@ -149,6 +152,20 @@ class PageDetectionsTest {
         assertEquals("Only the other page and this one", 2, detector.pages)
         detections().detect(image("page", "before"))
         assertEquals(3, detector.pages)
+    }
+
+    @Test
+    fun `also saves a page that nobody waits for any more`() = runBlocking {
+        val detections = detections()
+        val image = image("page", "page")
+        detector.ready = CompletableDeferred()
+        val running = launch { detections.detect(image) }
+        withTimeout(10_000) { while (detector.pages < 1) delay(10) }
+        running.cancel()
+        detector.ready.complete(Unit)
+        running.join()
+        assertTrue(detections.detect(image) is Detection.Found)
+        assertEquals("It didn't have to be looked at again", 1, detector.pages)
     }
 
     @Test

@@ -190,6 +190,17 @@ class OnnxPanelDetectorTest {
         assertEquals(0, open.size)
     }
 
+    @Test fun `still returns the result if the caller gave up during the second model`() = runTest {
+        lateinit var detecting: Job
+        var used = 0
+        var result: Detection? = null
+        val detector = detector(onDetect = { if (++used == 2) detecting.cancel() })
+        detecting = launch { result = detector.detect(page) }
+        detecting.join()
+        assertTrue(detecting.isCancelled)
+        assertEquals(found, result)
+    }
+
     @Test fun `says so if a model isn't there, and looks again for the next page`() = runTest {
         val detector = detector()
         for (file in listOf(files.panels, files.balloons)) {

@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -12,6 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.minutes
 
 /** Where the two models are saved. They don't have to be there yet. */
@@ -44,8 +47,10 @@ class OnnxPanelDetector internal constructor(
 
     override suspend fun detect(page: PagePixels): Detection = lock.withLock {
         closing?.cancel()
+        val caller = currentCoroutineContext()
         try {
-            withContext(dispatcher) { find(page) }
+            // Otherwise the result would be lost if the caller was cancelled during the last model.
+            withContext(NonCancellable) { withContext(dispatcher) { find(page, caller) } }
         } finally {
             closing = scope.launch {
                 delay(IDLE_LIMIT)
@@ -63,12 +68,12 @@ class OnnxPanelDetector internal constructor(
     }
 
     /** A model can't be stopped, but if nobody waits for this page any more, the next one isn't started. */
-    private fun CoroutineScope.find(page: PagePixels): Detection {
+    private fun find(page: PagePixels, caller: CoroutineContext): Detection {
         try {
             val loaded = models ?: load()?.also { models = it } ?: return Detection.ModelsMissing
-            ensureActive()
+            caller.ensureActive()
             val panels = loaded.panels.detect(page)
-            ensureActive()
+            caller.ensureActive()
             return Detection.Found(panels, loaded.balloons.detect(page))
         } catch (e: CancellationException) {
             throw e

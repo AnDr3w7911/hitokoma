@@ -10,6 +10,7 @@ import io.github.andr3w7911.hitokoma.detection.PagePixels
 import io.github.andr3w7911.hitokoma.detection.PanelDetector
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -43,7 +44,8 @@ class PageDetections(
             val content = read()
             val page = hash(content)
             find(page) ?: detector.detect(decode(content)).also {
-                if (it is Detection.Found) save(page, it, clearsBefore)
+                // Also if nobody waits for it any more, for example because the user turned the page.
+                if (it is Detection.Found) withContext(NonCancellable) { save(page, it, clearsBefore) }
             }
         }
     } catch (e: CancellationException) {
