@@ -61,6 +61,9 @@ class PageDetectionsTest {
     private fun detections(version: String = "version", saved: DetectionDao = database.detections()) =
         PageDetections(detector, saved, version)
 
+    private suspend fun PageDetections.detect(image: File, decode: suspend (ByteArray) -> PagePixels) =
+        detect(read = { image.readBytes() }, decode)
+
     private suspend fun PageDetections.detect(image: File, width: Int = 1) = detect(image) {
         decoded++
         PagePixels(IntArray(width), width, 1)

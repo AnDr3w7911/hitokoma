@@ -19,6 +19,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -87,7 +88,7 @@ private val ZoomOut = tween<Float>(durationMillis = 200)
  * tapping twice zooms in, and then dragging moves the page until its edge is reached.
  *
  * [explain] says why a page couldn't be loaded, or returns null if there's nothing to add. [tapLabel] says what [onTap]
- * does, for screen readers.
+ * does, for screen readers. [onLoaded] tells when the image of a page is there, and when it's gone again.
  */
 @Composable
 fun PagedReader(
@@ -97,6 +98,7 @@ fun PagedReader(
     explain: @Composable (Throwable) -> String?,
     tapLabel: String,
     onTap: () -> Unit,
+    onLoaded: (index: Int, isLoaded: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Images in memory are used without asking the server, so only for as long as the book is open. It may change later.
@@ -112,7 +114,7 @@ fun PagedReader(
         ) { index ->
             // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
             val zoom = rememberZoom(isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f })
-            Page(pages[index], visit, zoom, explain, tapLabel, onTap)
+            Page(pages[index], visit, zoom, explain, tapLabel, onTap, onLoaded = { onLoaded(index, it) })
         }
     }
 }
@@ -171,6 +173,7 @@ private fun Page(
     explain: @Composable (Throwable) -> String?,
     tapLabel: String,
     onTap: () -> Unit,
+    onLoaded: (Boolean) -> Unit,
 ) {
     val latestOnTap by rememberUpdatedState(onTap)
     var attempt by remember { mutableIntStateOf(0) }
@@ -201,6 +204,10 @@ private fun Page(
                 }
             },
             success = {
+                DisposableEffect(Unit) {
+                    onLoaded(true)
+                    onDispose { onLoaded(false) }
+                }
                 zoom.setContentLocation(ZoomableContentLocation.scaledInsideAndCenterAligned(painter.intrinsicSize))
                 val taps = Modifier.pointerInput(zoom) {
                     coroutineScope {

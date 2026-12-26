@@ -85,7 +85,8 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   changes as you read. The address stays the same.
 - **Pages can change too.** Replacing a book's file, or removing pages in Komga, keeps the book's ID, so the same page
   address can give another image. Komga sends an `ETag` with every image. Send it back as `If-None-Match` before using a
-  saved image, and Komga answers 304 if it's still right.
+  saved image, and Komga answers 304 if it's still right. Only the search for panels uses a saved page without asking,
+  because the reader asks when it shows the page.
 - **The date of a page doesn't help.** Pages also come with `Last-Modified`, but Komga ignores `If-Modified-Since` next to
   `If-None-Match`. On its own, with `Accept: image/*`, it gives 500 if the page hasn't changed. So the app only sends
   the `ETag`.

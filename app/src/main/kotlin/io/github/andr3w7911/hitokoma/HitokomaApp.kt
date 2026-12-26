@@ -5,6 +5,7 @@ import android.content.Context
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.annotation.ExperimentalCoilApi
+import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
 import io.ktor.client.HttpClient
@@ -26,7 +27,14 @@ class HitokomaApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
         .components {
             add(SavedImageFallback)
-            add(KtorNetworkFetcherFactory(httpClient = { get<HttpClient>() }, cacheStrategy = { KomgaImageCache }))
+            add(
+                KtorNetworkFetcherFactory(
+                    httpClient = { get<HttpClient>() },
+                    cacheStrategy = { KomgaImageCache },
+                    // The reader and the detection may want the same page. One waits until the other has saved it.
+                    concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() },
+                ),
+            )
         }
         .crossfade(true)
         .build()

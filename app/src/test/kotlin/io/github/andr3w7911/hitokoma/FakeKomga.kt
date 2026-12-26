@@ -84,6 +84,9 @@ class FakeKomga(apiKey: String) {
     /** Paths of images to answer with "not found", once each. */
     val missingOnce = CopyOnWriteArrayList<String>()
 
+    /** Paths of images that Komga only sends once this completes. */
+    val slowImages = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
     /** How often the image at a path has changed. */
     val imageVersions = ConcurrentHashMap<String, Int>()
 
@@ -196,6 +199,7 @@ class FakeKomga(apiKey: String) {
             }
             path.endsWith("/thumbnail") || isPage -> {
                 images += path
+                slowImages[path]?.await()
                 imageFailure?.let { throw it }
                 if (isPage) request.headers[HttpHeaders.IfModifiedSince]?.let { pagesSavedSince += it }
                 val etag = "\"${imageVersions[path] ?: 0}\""

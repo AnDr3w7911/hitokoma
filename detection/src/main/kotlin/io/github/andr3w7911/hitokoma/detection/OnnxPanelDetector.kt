@@ -15,7 +15,9 @@ import java.io.File
 import kotlin.time.Duration.Companion.minutes
 
 /** Where the two models are saved. They don't have to be there yet. */
-data class ModelFiles(val panels: File, val balloons: File)
+data class ModelFiles(val panels: File, val balloons: File) {
+    val exist get() = panels.isFile && balloons.isFile
+}
 
 /**
  * Runs both models on the phone. They're loaded for the first page, and closed when there hasn't been one for a while,
@@ -76,7 +78,7 @@ class OnnxPanelDetector internal constructor(
     }
 
     private fun load(): Models? {
-        if (!files.panels.isFile || !files.balloons.isFile) return null
+        if (!files.exist) return null
         val panels = openPanels(files.panels)
         return try {
             Models(panels, openBalloons(files.balloons))
