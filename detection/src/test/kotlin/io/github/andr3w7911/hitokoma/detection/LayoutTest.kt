@@ -58,6 +58,139 @@ class LayoutTest {
         assertEquals(listOf(topLeft, topRight, bottom), panelsToShow(listOf(halfSeen, topLeft, topRight, bottom)))
     }
 
+    /** Around [topLeft] and [topRight]. */
+    private val bothOnTop = box(0.05f, 0.05f, 0.95f, 0.45f).copy(score = 0.47f)
+
+    @Test fun `shows two panels that share a balloon as one`() {
+        val tooWide = box(0.4f, 0.05f, 0.95f, 0.45f).copy(score = 0.6f)
+        val shared = box(0.35f, 0.1f, 0.55f, 0.2f)
+        val panels = listOf(tooWide, bothOnTop, bottom)
+        assertEquals(listOf(bothOnTop, bottom), panelsToShow(panels, listOf(shared)))
+        assertEquals(listOf(bothOnTop, bottom), panelsToShow(panels, listOf(shared), rightToLeft = true))
+    }
+
+    @Test fun `joins a panel it's sure of with a missing one`() {
+        val onLeft = box(0.1f, 0.1f, 0.3f, 0.2f)
+        assertEquals(listOf(bothOnTop, bottom), panelsToShow(listOf(topRight, bothOnTop, bottom), listOf(onLeft)))
+    }
+
+    @Test fun `joins panels that are mostly in the half-seen one, without cutting them off`() {
+        fun rightTo(bottom: Float) = topRight.copy(bottom = bottom, score = 0.6f)
+        val low = bottom.copy(top = 0.6f)
+        assertEquals(listOf(bothOnTop.copy(bottom = 0.52f), low), panelsToShow(listOf(rightTo(0.52f), bothOnTop, low)))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(rightTo(0.56f), bothOnTop, low)))
+    }
+
+    @Test fun `joins nothing if another panel reaches in too far`() {
+        val unsure = topRight.copy(score = 0.6f)
+        fun bottomFrom(top: Float) = bottom.copy(top = top)
+        assertEquals(listOf(bothOnTop, bottomFrom(0.41f)), panelsToShow(listOf(unsure, bothOnTop, bottomFrom(0.41f))))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(unsure, bothOnTop, bottomFrom(0.39f))))
+        // Reaches only into the part that isn't in the half-seen one.
+        val lower = unsure.copy(bottom = 0.52f)
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(lower, bothOnTop, bottomFrom(0.46f))))
+    }
+
+    @Test fun `joins nothing if it half sees the same panel again`() {
+        val unsure = bottom.copy(score = 0.6f)
+        val again = bottom.copy(top = 0.51f, score = 0.4f)
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(topLeft, topRight, unsure, again)))
+    }
+
+    @Test fun `joins nothing if that leaves only one stop`() =
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(topLeft, topRight.copy(score = 0.6f), bothOnTop)))
+
+    private val bothOnLeft = box(0.05f, 0.05f, 0.48f, 0.95f).copy(score = 0.47f)
+
+    @Test fun `joins nothing across two rows, because they'd be read in the wrong order`() {
+        val unsure = topLeft.copy(score = 0.6f)
+        val lowerLeft = box(0.05f, 0.5f, 0.48f, 0.95f)
+        val lowerRight = box(0.52f, 0.5f, 0.95f, 0.95f)
+        val balloon = box(0.1f, 0.55f, 0.3f, 0.65f)
+        for (rightToLeft in listOf(false, true)) {
+            fun assertWhole(vararg panels: PageBox) =
+                assertEquals(emptyList<PageBox>(), panelsToShow(panels.toList(), listOf(balloon), rightToLeft))
+            assertWhole(unsure, topRight, lowerLeft, lowerRight, bothOnLeft)
+            assertWhole(unsure, topRight, lowerRight, bothOnLeft)
+            assertWhole(topLeft, topRight, lowerRight, bothOnLeft.copy(bottom = 0.75f))
+        }
+    }
+
+    @Test fun `joins nothing across two rows, even if other panels in them were missed`() {
+        val unsure = topRight.copy(score = 0.6f)
+        val lowerLeft = box(0.05f, 0.52f, 0.48f, 0.95f)
+        val lowerRight = box(0.52f, 0.52f, 0.95f, 0.95f)
+        val bothOnRight = box(0.52f, 0.05f, 0.95f, 0.95f).copy(score = 0.45f)
+        for (rightToLeft in listOf(false, true)) {
+            fun assertWhole(vararg panels: PageBox) =
+                assertEquals(emptyList<PageBox>(), panelsToShow(panels.toList(), rightToLeft = rightToLeft))
+            assertWhole(unsure, lowerLeft, lowerRight, bothOnRight)
+            assertWhole(unsure, topLeft, bothOnRight)
+        }
+    }
+
+    @Test fun `joins nothing if another panel in that row was missed`() {
+        fun upTo(right: Float) = box(0.05f, 0.05f, right, 0.45f).copy(score = 0.4f)
+        val unsure = box(0.05f, 0.05f, 0.35f, 0.45f).copy(score = 0.6f)
+        assertEquals(listOf(upTo(0.8f), bottom), panelsToShow(listOf(unsure, upTo(0.8f), bottom)))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(unsure, upTo(0.74f), bottom)))
+        // Two rows, with nothing found on the right.
+        val low = bottom.copy(top = 0.7f)
+        val leftSide = box(0.05f, 0.05f, 0.48f, 0.65f).copy(score = 0.4f)
+        val lowerLeft = box(0.05f, 0.4f, 0.48f, 0.65f)
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(unsure.copy(bottom = 0.35f), lowerLeft, leftSide, low)))
+    }
+
+    @Test fun `joins nothing if that's nearly the whole page`() {
+        val title = box(0.3f, 0.02f, 0.7f, 0.06f)
+        fun bothFrom(top: Float) = box(0.03f, top, 0.97f, 0.97f).copy(score = 0.4f)
+        val unsure = box(0.03f, 0.2f, 0.48f, 0.97f).copy(score = 0.6f)
+        assertEquals(listOf(title, bothFrom(0.15f)), panelsToShow(listOf(title, unsure, bothFrom(0.15f))))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(title, unsure, bothFrom(0.1f))))
+    }
+
+    @Test fun `joins panels beside one that's a little shorter`() {
+        fun shorter(top: Float) = box(0.02f, top, 0.3f, 0.45f)
+        val unsure = box(0.65f, 0.05f, 0.98f, 0.45f).copy(score = 0.6f)
+        val both = box(0.32f, 0.05f, 0.98f, 0.45f).copy(score = 0.4f)
+        assertEquals(listOf(shorter(0.12f), both), panelsToShow(listOf(shorter(0.12f), unsure, both)))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(shorter(0.14f), unsure, both)))
+    }
+
+    @Test fun `joins nothing across two rows, even if a tall panel is beside them too`() {
+        val tall = box(0.02f, 0.05f, 0.3f, 0.95f)
+        val upper = box(0.35f, 0.05f, 0.63f, 0.48f)
+        val lower = box(0.35f, 0.52f, 0.63f, 0.95f)
+        val unsure = box(0.68f, 0.05f, 0.98f, 0.48f).copy(score = 0.6f)
+        val bothOnRight = box(0.68f, 0.05f, 0.98f, 0.95f).copy(score = 0.4f)
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(tall, upper, lower, unsure, bothOnRight)))
+    }
+
+    @Test fun `joins two panels beside a tall one`() {
+        val tall = box(0.52f, 0.05f, 0.95f, 0.95f)
+        val panels = listOf(topLeft.copy(score = 0.6f), tall, bothOnLeft)
+        assertEquals(listOf(bothOnLeft, tall), panelsToShow(panels))
+        assertEquals(listOf(tall, bothOnLeft), panelsToShow(panels, rightToLeft = true))
+    }
+
+    @Test fun `goes by the half-seen panel it's most sure of`() {
+        val unsure = topLeft.copy(score = 0.6f)
+        val middle = box(0.05f, 0.5f, 0.95f, 0.7f)
+        val last = box(0.05f, 0.75f, 0.95f, 0.95f)
+        val larger = bothOnTop.copy(bottom = 0.7f, score = 0.4f)
+        val panels = listOf(unsure, topRight, middle, last)
+        assertEquals(listOf(bothOnTop, middle, last), panelsToShow(panels + bothOnTop + larger))
+        assertEquals(listOf(bothOnTop, middle, last), panelsToShow(panels + larger + bothOnTop))
+    }
+
+    @Test fun `shows the whole page if something else is wrong than the joined panels`() {
+        val unsure = topRight.copy(score = 0.6f)
+        val balloon = box(0.4f, 0.6f, 0.6f, 0.7f)
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(unsure, bothOnTop, bottom.copy(score = 0.6f))))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(unsure, bothOnTop, bottom.copy(score = 0.4f))))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(unsure, bothOnTop), listOf(balloon)))
+    }
+
     @Test fun `shows the whole page if it's a single picture`() {
         assertEquals(emptyList<PageBox>(), panelsToShow(listOf(box(0.05f, 0.04f, 0.95f, 0.96f))))
         assertEquals(listOf(bottom), panelsToShow(listOf(bottom)))
