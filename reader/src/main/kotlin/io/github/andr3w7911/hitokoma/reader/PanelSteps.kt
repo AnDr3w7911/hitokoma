@@ -40,6 +40,12 @@ class PanelSteps internal constructor(
     /** True while [step] turns the page. Without this, a touch would stop the page halfway. */
     internal val isTurning get() = turns > 0
 
+    /** The page the next step starts from. */
+    internal val currentPage get() = if (isTurning) turningTo else pager.targetPage
+
+    /** True if a swipe is a step too. Otherwise the page is shown whole, and a swipe goes to another one. */
+    internal val takesSwipes get() = isTurning || isLoaded(currentPage) && panelOn(currentPage) != null
+
     /** Null if the page is shown whole, because it has no panels, none are known yet, or the user zoomed in. */
     internal fun panelOn(page: Int): Rect? = panelsOn(page).getOrNull(stepOn(page))
 
@@ -56,7 +62,7 @@ class PanelSteps internal constructor(
 
     internal fun step(forward: Boolean) {
         scope.launch {
-            val page = if (isTurning) turningTo else pager.targetPage
+            val page = currentPage
             val next = stepOn(page) + if (forward) 1 else -1
             val nextPage = if (forward) page + 1 else page - 1
             if (isLoaded(page) && next in panelsOn(page).indices) {
@@ -65,16 +71,25 @@ class PanelSteps internal constructor(
                 steps += nextPage to if (forward) 0 else LAST_PANEL
                 return@launch turnTo(nextPage)
             }
-            // The tap may have stopped a swipe to this page. The pager could still go back to the one before.
-            if (!isTurning && pager.currentPageOffsetFraction != 0f) turnTo(page)
+            finishTurningTo(page)
         }
+    }
+
+    /** For a touch that may have stopped the pager on its way to [page]. */
+    internal fun keepTurningTo(page: Int) {
+        scope.launch { finishTurningTo(page) }
+    }
+
+    /** If a touch stopped a swipe to [page], the pager could still go back to the one before. */
+    private suspend fun finishTurningTo(page: Int) {
+        if (!isTurning && pager.currentPageOffsetFraction != 0f) turnTo(page)
     }
 
     private suspend fun turnTo(page: Int) {
         turningTo = page
         turns++
         try {
-            withFrameNanos {} // If the tap stopped a swipe, the pager needs until then to let go of it.
+            withFrameNanos {} // If a touch stopped a swipe, the pager needs until then to let go of it.
             pager.animateScrollToPage(page)
         } finally {
             turns--
