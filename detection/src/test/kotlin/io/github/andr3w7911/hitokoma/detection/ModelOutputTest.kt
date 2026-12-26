@@ -20,7 +20,7 @@ class ModelOutputTest {
         assertBox(0.3f, 0.2f, 0.7f, 0.4f, score = 0.881f, panels.single())
     }
 
-    @Test fun `leaves out panels it isn't sure of`() {
+    @Test fun `leaves out panels it doesn't even half see`() {
         val panels = panelBoxes(
             boxes = floats(
                 0.1f, 0.1f, 0.1f, 0.1f,
@@ -28,7 +28,7 @@ class ModelOutputTest {
                 0.3f, 0.3f, 0.1f, 0.1f,
                 0.4f, 0.4f, 0.1f, 0.1f,
             ),
-            labels = floats(0f, -0.1f, 0f, 0f, 0f, Float.NaN, 0f, 5f),
+            labels = floats(0f, -0.9f, 0f, -0.8f, 0f, Float.NaN, 0f, 5f),
         )
         assertEquals(listOf(0.2f, 0.4f), panels.map { it.centerX })
     }

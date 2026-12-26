@@ -36,7 +36,7 @@ class LookAheadTest : WholeAppTest() {
     @Volatile
     private var ready = CompletableDeferred(Unit)
 
-    /** Pages the detector fails on. */
+    /** Pages a model fails on. */
     private val failing = CopyOnWriteArrayList<Int>()
 
     private val models get() = GlobalContext.get().get<ModelFiles>().run { listOf(panels, balloons) }
@@ -47,7 +47,7 @@ class LookAheadTest : WholeAppTest() {
             override suspend fun detect(page: PagePixels): Detection {
                 widths += page.width
                 ready.await()
-                if (page.width - 20 in failing) return Detection.Failed(IllegalStateException())
+                if (page.width - 20 in failing) return Detection.ModelsFailed(IllegalStateException())
                 return Detection.Found(emptyList(), emptyList())
             }
         }
@@ -168,14 +168,17 @@ class LookAheadTest : WholeAppTest() {
     }
 
     @Test
-    fun `looks only once at a page the detector fails on`() {
+    fun `stops when a model fails, and tries again after the user turned the page`() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            failing += 45
+            failing += 44
             openManga("Volume 2")
-            waitUntil { lookedAt.size == 11 }
+            waitUntil { 44 in lookedAt }
+            waitABit()
+            assertEquals((42..44).toList(), lookedAt)
+            failing.clear()
             turnPage(from = 42)
             waitUntil { 53 in lookedAt }
-            assertEquals((42..53).toList(), lookedAt)
+            assertEquals((42..44) + (44..53), lookedAt)
         }
     }
 

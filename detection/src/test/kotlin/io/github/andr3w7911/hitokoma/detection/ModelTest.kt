@@ -78,7 +78,7 @@ class ModelTest {
             pages.map { page -> detector.detect(decode(page.image)).let { it as? Detection.Found ?: error("$it") } }
                 .also { detector.close() }
         }
-        assertSame("panels", pages.map { it.panels }, found.map { it.panels })
+        assertSame("panels", pages.map { it.panels }, found.map { page -> page.panels.filter { it.score >= SEEN } })
         assertSame("balloons", pages.map { it.balloons }, found.map { it.balloons })
     }
 }

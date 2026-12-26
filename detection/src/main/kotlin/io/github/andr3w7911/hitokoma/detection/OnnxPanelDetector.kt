@@ -79,7 +79,7 @@ class OnnxPanelDetector internal constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) { // Not only exceptions: the native code can be missing, and memory can run out.
-            return Detection.Failed(e)
+            return Detection.ModelsFailed(e)
         }
     }
 

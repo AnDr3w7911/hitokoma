@@ -2,6 +2,7 @@ package io.github.andr3w7911.hitokoma
 
 import android.app.Application
 import android.database.SQLException
+import android.graphics.ImageDecoder
 import androidx.test.core.app.ApplicationProvider
 import io.github.andr3w7911.hitokoma.data.local.DetectionDao
 import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
@@ -28,8 +29,10 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 
 @RunWith(RobolectricTestRunner::class)
 class PageDetectionsTest {
@@ -126,8 +129,20 @@ class PageDetectionsTest {
     fun `says so when the image can't be read`() = runTest {
         assertTrue(detections().detect(File(folder.root, "gone")) is Detection.Failed)
         for (problem in listOf(IOException(), IllegalArgumentException(), OutOfMemoryError())) {
-            assertEquals(Detection.Failed(problem), detections().detect(image("page", "page")) { throw problem })
+            assertEquals(Detection.Failed(problem), detections().detect(image("page", "$problem")) { throw problem })
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Needed to decode images.
+    fun `doesn't decode a damaged image again, also after the app was closed`() = runTest {
+        val image = image("page", "page")
+        detections().detect(image) { content ->
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(content)))
+            error("This isn't an image")
+        }
+        assertEquals(Detection.Found(emptyList(), emptyList()), detections().detect(image))
+        assertEquals(0, decoded)
     }
 
     @Test
@@ -229,12 +244,14 @@ class PageDetectionsTest {
     }
 
     @Test
-    fun `tries again when there was no result`() = runTest {
-        for (problem in listOf(Detection.ModelsMissing, Detection.Failed(IllegalStateException()))) {
+    fun `tries again when it wasn't the page's fault`() = runTest {
+        for (problem in listOf(Detection.ModelsMissing, Detection.ModelsFailed(IllegalStateException()))) {
             detector.problem = problem
             assertEquals(problem, detections().detect(image("page", "page")))
         }
         detector.problem = null
+        detections().detect(image("page", "page")) { throw OutOfMemoryError() }
+        detections().detect(image("page", "page")) { throw IOException() } // Too little memory can also look like this.
         assertEquals(listOf(panel(1)), (detections().detect(image("page", "page")) as Detection.Found).panels)
     }
 

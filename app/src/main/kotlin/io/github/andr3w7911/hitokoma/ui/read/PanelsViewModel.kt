@@ -33,7 +33,7 @@ class PanelsViewModel(
     private val models: ModelFiles,
     private val detections: PageDetections,
 ) : ViewModel() {
-    /** The pages that were looked at since the book was opened, also those where that failed. */
+    /** The pages that were looked at since the book was opened, also those that couldn't be read. */
     private val done = mutableSetOf<ReaderPage>()
 
     /**
@@ -45,14 +45,19 @@ class PanelsViewModel(
         // It may have changed in Komga. Only the reader asks about that, and by now it has saved the new image.
         done -= pages[index]
         for (page in pages.drop(index).take(1 + PAGES_AHEAD)) {
-            if (page !in done && withContext(Dispatchers.IO) { lookAt(page) }) done += page
+            if (page in done) continue
+            when (withContext(Dispatchers.IO) { lookAt(page) }) {
+                null, Detection.ModelsMissing -> continue
+                is Detection.ModelsFailed -> return@collectLatest // After the next turn, there may be more memory.
+                else -> done += page
+            }
         }
     }
 
-    /** False if the page can't be loaded now or a model isn't there yet. Then it's tried again after the next turn. */
+    /** Null if the page can't be loaded now. */
     @OptIn(ExperimentalCoilApi::class)
-    private suspend fun lookAt(page: ReaderPage): Boolean {
-        if (!models.exist) return false
+    private suspend fun lookAt(page: ReaderPage): Detection? {
+        if (!models.exist) return Detection.ModelsMissing
         val images = SingletonImageLoader.get(app)
         val onlySave = ImageRequest.Builder(app)
             .data(page.imageUrl)
@@ -60,13 +65,13 @@ class PanelsViewModel(
             .memoryCachePolicy(CachePolicy.DISABLED)
             .decoderFactory(BlackholeDecoder.Factory())
             .build()
-        val saved = images.execute(onlySave) as? SuccessResult ?: return false
+        val saved = images.execute(onlySave) as? SuccessResult ?: return null
         // The file is only open while it's read. Coil can't save the page again meanwhile, and would load it twice.
         val read = suspend {
             val file = saved.diskCacheKey?.let { images.diskCache?.openSnapshot(it) }
             checkNotNull(file).use { it.data.toFile().readBytes() }
         }
-        return detections.detect(read, ::decode) != Detection.ModelsMissing
+        return detections.detect(read, ::decode)
     }
 }
 

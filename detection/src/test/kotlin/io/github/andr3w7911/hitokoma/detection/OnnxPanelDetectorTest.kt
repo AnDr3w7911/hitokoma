@@ -223,23 +223,31 @@ class OnnxPanelDetectorTest {
     }
 
     @Test fun `closes the first model if the second can't be loaded`() = runTest {
-        val broken = UnsatisfiedLinkError("no native code")
-        assertEquals(Detection.Failed(broken), detector(openBalloons = { throw broken }).detect(page))
+        val problem = UnsatisfiedLinkError("no native code")
+        assertEquals(Detection.ModelsFailed(problem), detector(openBalloons = { throw problem }).detect(page))
         assertEquals(1, opened.size)
         assertEquals(0, open.size)
+    }
+
+    @Test fun `tries to load the models again for the next page`() = runTest {
+        var failure: Throwable? = OutOfMemoryError()
+        val detector = detector(openBalloons = { failure?.let { throw it } ?: fakeModel(balloon) {} })
+        assertEquals(Detection.ModelsFailed(failure!!), detector.detect(page))
+        failure = null
+        assertEquals(found, detector.detect(page))
     }
 
     @Test fun `can go on after a page that failed`() = runTest {
         var failure: Throwable? = OutOfMemoryError()
         val detector = detector(onDetect = { failure?.let { throw it } })
-        assertEquals(Detection.Failed(failure!!), detector.detect(page))
+        assertEquals(Detection.ModelsFailed(failure!!), detector.detect(page))
         failure = null
         assertEquals(found, detector.detect(page))
         assertEquals(2, opened.size)
     }
 
     @Test fun `ONNX Runtime refuses a file that isn't a model`() = runTest {
-        val failed = OnnxPanelDetector(files, backgroundScope).detect(page) as Detection.Failed
+        val failed = OnnxPanelDetector(files, backgroundScope).detect(page) as Detection.ModelsFailed
         assertTrue("${failed.cause}", failed.cause is OrtException)
     }
 }

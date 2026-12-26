@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma
 
+import android.graphics.ImageDecoder.DecodeException
 import io.github.andr3w7911.hitokoma.data.local.DetectionDao
 import io.github.andr3w7911.hitokoma.data.local.SavedBox
 import io.github.andr3w7911.hitokoma.data.local.SavedDetection
@@ -37,17 +38,21 @@ class PageDetections(
     private var clears = 0
 
     /** [read] gets the page as Komga sent it. That goes to [decode], but only if the page wasn't seen before. */
-    suspend fun detect(read: suspend () -> ByteArray, decode: suspend (ByteArray) -> PagePixels): Detection = try {
+    suspend fun detect(read: suspend () -> ByteArray, decode: suspend (ByteArray) -> PagePixels): Detection = orFailed {
         val clearsBefore = clears
         find(hash(read())) ?: looking.withLock {
             // Read again, because pages that wait shouldn't take up memory. By now, this one may have been saved.
             val content = read()
             val page = hash(content)
-            find(page) ?: detector.detect(decode(content)).also {
+            find(page) ?: orFailed { detector.detect(decode(content)) }.also {
                 // Also if nobody waits for it any more, for example because the user turned the page.
-                if (it is Detection.Found) withContext(NonCancellable) { save(page, it, clearsBefore) }
+                withContext(NonCancellable) { save(page, it, clearsBefore) }
             }
         }
+    }
+
+    private inline fun orFailed(detect: () -> Detection) = try {
+        detect()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) { // Not only exceptions: a large page can need more memory than there is.
@@ -72,7 +77,13 @@ class PageDetections(
         }
     }
 
-    private suspend fun save(page: String, found: Detection.Found, clearsBefore: Int) {
+    /** A page is saved as one without panels if Android says that its image is damaged. Then it isn't tried again. */
+    private suspend fun save(page: String, detection: Detection, clearsBefore: Int) {
+        val found = when (detection) {
+            is Detection.Found -> detection
+            is Detection.Failed if detection.cause is DecodeException -> Detection.Found(emptyList(), emptyList())
+            else -> return // Next time it may work, for example because there's more memory.
+        }
         val panels = found.panels.map { it.toSaved() }
         val balloons = found.balloons.map { it.toSaved() }
         changing.withLock {

@@ -48,14 +48,15 @@ Debug builds also accept `http://localhost`, to reach a test server on your comp
 ## How detection works
 
 The code for this is in `:detection`, moved here from a separate prototype. The app already finds and saves the panels
-while you read. Showing them is still planned, and so are the last two steps below.
+while you read. Showing them is still planned, so the last two steps below aren't used yet.
 
 1. **Find the panels.** The page is turned to grayscale, shrunk to 384×384 and run through rf-detr-nano, a small object
    detection model trained to find comic panels.
 2. **Find the balloons.** A second model, ogkalu's detector-v4-s_int8, looks for speech balloons and lettering at 640 px.
 3. **Put them in order.** Panels are sorted into rows, then left to right, or right to left for manga.
 4. **Check the result.** If a balloon lies outside every panel, a panel was probably missed, so the reader shows the whole
-   page. It does the same when a model fails or isn't confident.
+   page. It does the same if there's something mostly outside the panels that the model is only 30% to 50% sure is one, if
+   it's less than 65% sure of any other panel, or if a model fails.
 
 The models aren't in the APK. Once you've signed in, the app downloads them from GitHub and Hugging Face: 111 MB, only
 over Wi-Fi or another connection without a data limit, and 127 MB once they're saved. Android's download manager does
@@ -68,7 +69,11 @@ book. While you turn a page or wait for one, it loads no other pages and starts 
 
 What was found on a page is saved, so the models don't run for it again. It's saved under a hash of the page's image,
 together with the version of the models. So it's still there after a book was moved or renamed in Komga, and a page is
-looked at again when its image or the models change. Signing out deletes it.
+looked at again when its image or the models change. A page is also remembered if Android says that its image is damaged.
+Signing out deletes all of this.
+
+If a model can't be loaded or used, that isn't saved, because it's not about the page. The app then stops looking ahead,
+and tries again after the next page turn.
 
 By default, ONNX Runtime tells Microsoft how it's used. That's turned off here, in the app and in the tests. Only on
 Windows, the tests can't keep it from reporting to Windows that it started.
@@ -82,6 +87,11 @@ In the prototype, tested on 50 pages from 23 books:
 | Typical time per page on a Galaxy S24 Ultra, including decoding | 454 ms |
 
 Manga, borderless or overlapping panels, and dark pages with black gutters are the weak spots.
+
+Step 4 was tried on those pages and on 218 others, and judged by eye. Of the 161 pages with panels in ordinary comics, 27
+had something wrong, such as a missed panel. The reader would show 26 of them whole, and also 3 of the 134 that were
+right. An old Japanese book with captions beside its pictures does worse: 29 of its 54 pages with panels are wrong. The
+reader would show 28 of them whole, but also 13 of the 25 that are right.
 
 ## Building
 
@@ -100,7 +110,7 @@ CI runs the same command on every push.
 | `:data:komga` | Komga API client |
 | `:data:local` | The saved server and its encrypted API key, and the database with what was found on each page. Later also downloads |
 | `:reader` | Page renderer. Later also guided view and bubble zoom |
-| `:detection` | Runs the models to find panels and balloons, and puts panels in reading order |
+| `:detection` | Runs the models to find panels and balloons, and decides which panels to show in which order |
 
 ## Credits
 

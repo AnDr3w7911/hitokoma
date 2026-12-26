@@ -11,7 +11,7 @@ import java.nio.ByteBuffer
 
 /**
  * What a [model] found on a page. [page] is the hash of the page's image, so this still fits after the book was moved
- * or renamed in Komga, and no longer once the page has changed.
+ * or renamed in Komga, and no longer once the page has changed. One with a damaged image is saved without any boxes.
  */
 @Entity(tableName = "detections")
 @ColumnTypeConverters(BoxConverter::class)
