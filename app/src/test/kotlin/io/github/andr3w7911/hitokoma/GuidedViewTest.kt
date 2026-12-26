@@ -413,22 +413,25 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
-    fun `a tap in the center while a page turns shows the title, also if the next page is still loading`() {
-        val page2 = CompletableDeferred<Unit>()
-        komga.slowImages["/api/v1/books/one/pages/2"] = page2
+    fun `a flick right after a tap doesn't show the title, also when the app is too slow to handle them one by one`() {
+        val page1 = CompletableDeferred<Unit>()
+        komga.slowImages["/api/v1/books/one/pages/1"] = page1
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
             turnOn()
-            waitForPanel(1, topLeft)
-            repeat(2) { tapRight() }
-            waitForPanel(1, bottom)
+            assertTitle(isShown = false)
             compose.mainClock.autoAdvance = false
-            tapRightAfter(0)
-            compose.mainClock.advanceTimeBy(150)
-            compose.onRoot().performTouchInput { click(center) }
+            compose.onRoot().performTouchInput {
+                down(Offset(right - 20f, centerY))
+                up()
+                down(Offset(300f, centerY))
+                repeat(2) { moveBy(Offset(-30f, 0f)) }
+                up()
+            }
             compose.mainClock.autoAdvance = true
-            waitFor(hasTitle)
-            page2.complete(Unit)
+            waitABit()
+            assertTitle(isShown = false)
+            page1.complete(Unit)
         }
     }
 

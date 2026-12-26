@@ -338,7 +338,9 @@ private fun Page(
                     remember { MutableInteractionSource() },
                     indication = null,
                     onClickLabel = tapLabel,
-                    onClick = onTap,
+                    // While a step turns the page, the pager doesn't take swipes. One that starts just before that would
+                    // count as a tap here.
+                    onClick = { if (steps?.isTurning != true) onTap() },
                 )
                 .semantics {
                     if (steps != null) customActions = listOf(
