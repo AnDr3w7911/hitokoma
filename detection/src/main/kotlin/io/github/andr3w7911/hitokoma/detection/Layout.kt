@@ -42,27 +42,32 @@ internal const val SEEN = 0.5f
 /** One panel that takes up this much of the page's width and height would hardly be larger than the whole page. */
 private const val FULL_PAGE = 0.85f
 
-/** Panels are joined if at least this much of each is in the half-seen one around them. */
+/** A panel is part of a larger one if at least this much of it is in there. */
 private const val INSIDE = 0.8f
 
-/** They aren't joined if more than this of another panel is in there too. */
+/** Panels aren't joined if more than this of another one is in there too. */
 private const val REACHES_IN = 0.1f
 
-/** The panels to show one after the other, or none if the page should be shown whole. */
+/**
+ * The panels to show one after the other, or none if the page should be shown whole. If something looks wrong, it tries
+ * to join panels in one place on the page, to see if that explains it.
+ */
 fun Detection.panelsToShow(rightToLeft: Boolean): List<PageBox> {
     if (this !is Detection.Found) return emptyList()
     val (seen, halfSeen) = panels.partition { it.score >= SEEN }
-    val choices = sequenceOf(seen) + halfSeen.asSequence().mapNotNull { joinPanels(seen, it) }
-    return readingOrder(choices.firstOrNull { looksRight(it, halfSeen) }.orEmpty(), rightToLeft)
+    val joined = halfSeen.sortedByDescending { it.score }.asSequence().mapNotNull { joinPanels(seen, it) }
+    val stops = (sequenceOf(seen) + joined).firstOrNull { looksRight(it, halfSeen) }
+    return readingOrder(stops.orEmpty(), rightToLeft)
 }
 
 /**
- * Makes one panel of those in the [halfSeen] one, or returns null if there are none. A balloon over the gap between two
- * panels makes the model unsure of both, but it often half sees one around them.
+ * Makes one panel of those in the [halfSeen] one, or returns null if they don't belong together. A balloon over the gap
+ * between two panels makes the model unsure of both, but it often half sees one around them.
  */
 private fun joinPanels(panels: List<PageBox>, halfSeen: PageBox): List<PageBox>? {
     val (inside, others) = panels.partition { it.shareIn(halfSeen) >= INSIDE }
-    if (inside.isEmpty()) return null
+    // The whole page shows more than a single stop.
+    if (inside.isEmpty() || others.isEmpty()) return null
     val all = inside + halfSeen
     val joined = PageBox(
         left = all.minOf { it.left },
@@ -71,8 +76,17 @@ private fun joinPanels(panels: List<PageBox>, halfSeen: PageBox): List<PageBox>?
         bottom = all.maxOf { it.bottom },
         score = halfSeen.score,
     )
-    return if (others.any { it.shareIn(joined) > REACHES_IN }) null else others + joined
+    val beside = others.filter { !isOtherRow(it, joined) }
+    val isWrong =
+        // The model found the same panel twice.
+        inside.any { joined.shareIn(it) >= INSIDE } ||
+            others.any { it.shareIn(joined) > REACHES_IN } ||
+            // It has panels of two rows in it, which aren't read together.
+            beside.any { a -> beside.any { b -> isOtherRow(a, b) } }
+    return if (isWrong) null else others + joined
 }
+
+private fun isOtherRow(a: PageBox, b: PageBox): Boolean = cutIntoRows(listOf(a, b)) != null
 
 /** How much of this box is in the [other] one, from 0 to 1. */
 private fun PageBox.shareIn(other: PageBox): Float {
@@ -99,12 +113,14 @@ internal fun readingOrder(panels: List<PageBox>, rightToLeft: Boolean): List<Pag
     if (panels.size < 2) return panels
     val start = { panel: PageBox -> if (rightToLeft) 1 - panel.right else panel.left }
     val end = { panel: PageBox -> if (rightToLeft) 1 - panel.left else panel.right }
-    val parts = cut(panels, PageBox::top, PageBox::bottom) ?: cut(panels, start, end)
+    val parts = cutIntoRows(panels) ?: cut(panels, start, end)
     if (parts != null) return readingOrder(parts.first, rightToLeft) + readingOrder(parts.second, rightToLeft)
     val top = panels.minOf { it.top }
     val (lower, highest) = panels.partition { it.top > top + LEVEL }
     return highest.sortedBy(start) + readingOrder(lower, rightToLeft)
 }
+
+private fun cutIntoRows(panels: List<PageBox>) = cut(panels, PageBox::top, PageBox::bottom)
 
 /** Null if there's no line between the panels to cut along. */
 private fun cut(

@@ -62,8 +62,9 @@ pages and saves what it finds.
 3. **Put them in order.** Panels are sorted into rows, then left to right, or right to left for manga.
 4. **Check the result.** If a balloon lies outside every panel, a panel was probably missed, so the reader shows the whole
    page. It does the same if there's something mostly outside the panels that the model is only 30% to 50% sure is one, if
-   it's less than 65% sure of any other panel, or if a model fails. But when a balloon covers the gap between two
-   panels, the model is often 30% to 50% sure of one panel around both. If nothing else is wrong, they're shown as one.
+   it's less than 65% sure of any other panel, or if a model fails. But first it tries to show panels as one that lie
+   inside something the model is 30% to 50% sure of, and does that if nothing looks wrong then. Usually, those are two
+   panels with a balloon over the gap between them.
 
 The models aren't in the APK. Once you've signed in, the app downloads them from GitHub and Hugging Face: 111 MB, only
 over Wi-Fi or another connection without a data limit, and 127 MB once they're saved. Android's download manager does
@@ -97,9 +98,9 @@ Manga, borderless or overlapping panels, and dark pages with black gutters are t
 
 Step 4 was tried on those pages and on 218 others, and judged by eye. Of the 161 pages with panels in ordinary comics, 27
 had something wrong, such as a missed panel. The reader would show 23 of them whole, and 3 with panels shown as one, so
-that nothing is missed. It would also show 3 of the 134 that were right whole. An old Japanese book with captions beside
-its pictures does worse: 29 of its 54 pages with panels are wrong. The reader would show 28 of them whole, but also 12
-of the 25 that are right.
+that nothing is missed. Of the 134 that were right, it would also show 3 whole. An old Japanese book with captions
+beside its pictures does worse: 29 of its 54 pages with panels are wrong. The reader would show 28 of them whole, but
+also 12 of the 25 that are right.
 
 ## Building
 
