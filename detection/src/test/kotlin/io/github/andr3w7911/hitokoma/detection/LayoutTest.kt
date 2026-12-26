@@ -9,6 +9,12 @@ class LayoutTest {
     private fun box(left: Float, top: Float, right: Float, bottom: Float) =
         PageBox(left, top, right, bottom, score = 1f)
 
+    private fun panelsToShow(
+        panels: List<PageBox>,
+        balloons: List<PageBox> = emptyList(),
+        rightToLeft: Boolean = false,
+    ) = Detection.Found(panels, balloons).panelsToShow(rightToLeft)
+
     private val topLeft = box(0.05f, 0.05f, 0.48f, 0.45f)
     private val topRight = box(0.52f, 0.05f, 0.95f, 0.45f)
     private val bottom = box(0.05f, 0.5f, 0.95f, 0.95f)
@@ -16,6 +22,31 @@ class LayoutTest {
     private fun assertOrder(vararg expected: PageBox, rightToLeft: Boolean = false) {
         assertEquals(expected.toList(), readingOrder(expected.reversed(), rightToLeft))
         assertEquals(expected.toList(), readingOrder(expected.sortedBy { it.right }, rightToLeft))
+    }
+
+    @Test fun `shows the panels in reading order`() {
+        val panels = listOf(bottom, topRight, topLeft)
+        assertEquals(listOf(topLeft, topRight, bottom), panelsToShow(panels))
+        assertEquals(listOf(topRight, topLeft, bottom), panelsToShow(panels, rightToLeft = true))
+    }
+
+    @Test fun `shows the whole page if the model isn't sure of a panel`() {
+        val sure = topRight.copy(score = 0.66f)
+        assertEquals(listOf(topLeft, sure), panelsToShow(listOf(topLeft, sure)))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(topLeft, topRight.copy(score = 0.64f))))
+    }
+
+    @Test fun `shows the whole page if a panel is probably missing`() {
+        val balloon = box(0.6f, 0.6f, 0.7f, 0.7f)
+        assertEquals(listOf(topLeft, bottom), panelsToShow(listOf(topLeft, bottom), listOf(balloon)))
+        assertEquals(emptyList<PageBox>(), panelsToShow(listOf(topLeft, topRight), listOf(balloon)))
+    }
+
+    @Test fun `shows the whole page if the models failed or are missing`() {
+        val problem = IllegalStateException()
+        for (detection in listOf(Detection.ModelsMissing, Detection.ModelsBroken(problem), Detection.Failed(problem))) {
+            assertEquals(emptyList<PageBox>(), detection.panelsToShow(rightToLeft = false))
+        }
     }
 
     @Test fun `reads rows from left to right`() = assertOrder(topLeft, topRight, bottom)

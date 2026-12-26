@@ -224,7 +224,7 @@ class OnnxPanelDetectorTest {
 
     @Test fun `closes the first model if the second can't be loaded`() = runTest {
         val broken = UnsatisfiedLinkError("no native code")
-        assertEquals(Detection.Failed(broken), detector(openBalloons = { throw broken }).detect(page))
+        assertEquals(Detection.ModelsBroken(broken), detector(openBalloons = { throw broken }).detect(page))
         assertEquals(1, opened.size)
         assertEquals(0, open.size)
     }
@@ -239,7 +239,7 @@ class OnnxPanelDetectorTest {
     }
 
     @Test fun `ONNX Runtime refuses a file that isn't a model`() = runTest {
-        val failed = OnnxPanelDetector(files, backgroundScope).detect(page) as Detection.Failed
-        assertTrue("${failed.cause}", failed.cause is OrtException)
+        val broken = OnnxPanelDetector(files, backgroundScope).detect(page) as Detection.ModelsBroken
+        assertTrue("${broken.cause}", broken.cause is OrtException)
     }
 }

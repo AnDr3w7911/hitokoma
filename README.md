@@ -48,14 +48,14 @@ Debug builds also accept `http://localhost`, to reach a test server on your comp
 ## How detection works
 
 The code for this is in `:detection`, moved here from a separate prototype. The app already finds and saves the panels
-while you read. Showing them is still planned, and so are the last two steps below.
+while you read. Showing them is still planned, so the last two steps below aren't used yet.
 
 1. **Find the panels.** The page is turned to grayscale, shrunk to 384×384 and run through rf-detr-nano, a small object
    detection model trained to find comic panels.
 2. **Find the balloons.** A second model, ogkalu's detector-v4-s_int8, looks for speech balloons and lettering at 640 px.
 3. **Put them in order.** Panels are sorted into rows, then left to right, or right to left for manga.
 4. **Check the result.** If a balloon lies outside every panel, a panel was probably missed, so the reader shows the whole
-   page. It does the same when a model fails or isn't confident.
+   page. It does the same when a model fails, or is less than 65% sure of a panel.
 
 The models aren't in the APK. Once you've signed in, the app downloads them from GitHub and Hugging Face: 111 MB, only
 over Wi-Fi or another connection without a data limit, and 127 MB once they're saved. Android's download manager does
@@ -68,7 +68,8 @@ book. While you turn a page or wait for one, it loads no other pages and starts 
 
 What was found on a page is saved, so the models don't run for it again. It's saved under a hash of the page's image,
 together with the version of the models. So it's still there after a book was moved or renamed in Komga, and a page is
-looked at again when its image or the models change. Signing out deletes it.
+looked at again when its image or the models change. A page that fails is remembered the same way, so it isn't tried
+again, unless there wasn't enough memory for it. Signing out deletes all of this.
 
 By default, ONNX Runtime tells Microsoft how it's used. That's turned off here, in the app and in the tests. Only on
 Windows, the tests can't keep it from reporting to Windows that it started.
@@ -82,6 +83,11 @@ In the prototype, tested on 50 pages from 23 books:
 | Typical time per page on a Galaxy S24 Ultra, including decoding | 454 ms |
 
 Manga, borderless or overlapping panels, and dark pages with black gutters are the weak spots.
+
+The last step was tried on those pages and on 218 others, and judged by eye. Of the 161 pages with panels in ordinary
+comics, 27 had something wrong, such as a missed panel. The reader would show 26 of them whole, and also 3 of the 134
+that were right. An old Japanese book with captions beside its pictures does worse: 29 of its 54 pages with panels are
+wrong, and 8 of those aren't noticed.
 
 ## Building
 

@@ -36,6 +36,9 @@ class PanelsViewModel(
     /** The pages that were looked at since the book was opened, also those where that failed. */
     private val done = mutableSetOf<ReaderPage>()
 
+    /** Trying to load them takes a while, so that's not done again before the book is opened the next time. */
+    private var areModelsBroken = false
+
     /**
      * Runs until it's cancelled. [shown] has the index of the page on screen, and null while the user turns the page or
      * waits for its image. Then no page is loaded and no model is started, so that neither slows that down.
@@ -45,6 +48,7 @@ class PanelsViewModel(
         // It may have changed in Komga. Only the reader asks about that, and by now it has saved the new image.
         done -= pages[index]
         for (page in pages.drop(index).take(1 + PAGES_AHEAD)) {
+            if (areModelsBroken) return@collectLatest
             if (page !in done && withContext(Dispatchers.IO) { lookAt(page) }) done += page
         }
     }
@@ -66,7 +70,9 @@ class PanelsViewModel(
             val file = saved.diskCacheKey?.let { images.diskCache?.openSnapshot(it) }
             checkNotNull(file).use { it.data.toFile().readBytes() }
         }
-        return detections.detect(read, ::decode) != Detection.ModelsMissing
+        val detection = detections.detect(read, ::decode)
+        areModelsBroken = detection is Detection.ModelsBroken
+        return detection != Detection.ModelsMissing
     }
 }
 

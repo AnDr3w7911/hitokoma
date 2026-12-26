@@ -28,10 +28,23 @@ private const val EDGE = 0.01f
 private const val FOOTER = 0.975f
 
 /**
+ * If the model is less sure than this of any panel, something is usually wrong on that page. On correct pages of
+ * ordinary comics, it's nearly always more than 0.9 sure.
+ */
+private const val SURE = 0.65f
+
+/** The panels to show one after the other, or none if the page should be shown whole. */
+fun Detection.panelsToShow(rightToLeft: Boolean): List<PageBox> {
+    if (this !is Detection.Found) return emptyList()
+    if (panels.any { it.score < SURE } || isPanelMissing(panels, balloons)) return emptyList()
+    return readingOrder(panels, rightToLeft)
+}
+
+/**
  * Sorts panels by cutting the page into rows, then each row into columns, and so on. Where they overlap too much for
  * that, the highest ones come first.
  */
-fun readingOrder(panels: List<PageBox>, rightToLeft: Boolean): List<PageBox> {
+internal fun readingOrder(panels: List<PageBox>, rightToLeft: Boolean): List<PageBox> {
     if (panels.size < 2) return panels
     val start = { panel: PageBox -> if (rightToLeft) 1 - panel.right else panel.left }
     val end = { panel: PageBox -> if (rightToLeft) 1 - panel.left else panel.right }
@@ -59,7 +72,7 @@ private fun cut(
 }
 
 /** True if a balloon's center is outside of every panel, because the panel around it was probably missed. */
-fun isPanelMissing(panels: List<PageBox>, balloons: List<PageBox>): Boolean = balloons.any { balloon ->
+internal fun isPanelMissing(panels: List<PageBox>, balloons: List<PageBox>): Boolean = balloons.any { balloon ->
     balloon.centerY < FOOTER && panels.none { panel ->
         balloon.centerX in panel.left - EDGE..panel.right + EDGE &&
             balloon.centerY in panel.top - EDGE..panel.bottom + EDGE

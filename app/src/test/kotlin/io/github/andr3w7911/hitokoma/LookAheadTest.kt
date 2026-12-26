@@ -39,6 +39,9 @@ class LookAheadTest : WholeAppTest() {
     /** Pages the detector fails on. */
     private val failing = CopyOnWriteArrayList<Int>()
 
+    @Volatile
+    private var areModelsBroken = false
+
     private val models get() = GlobalContext.get().get<ModelFiles>().run { listOf(panels, balloons) }
 
     @Before
@@ -47,6 +50,7 @@ class LookAheadTest : WholeAppTest() {
             override suspend fun detect(page: PagePixels): Detection {
                 widths += page.width
                 ready.await()
+                if (areModelsBroken) return Detection.ModelsBroken(IllegalStateException())
                 if (page.width - 20 in failing) return Detection.Failed(IllegalStateException())
                 return Detection.Found(emptyList(), emptyList())
             }
@@ -84,6 +88,7 @@ class LookAheadTest : WholeAppTest() {
             assertEquals((42..52).toList(), lookedAt)
             assertEquals((41..52).toList(), pagesIn(komga.images).sorted())
             turnPage(from = 42)
+            waitUntil { 53 in lookedAt } // Turning the page while it's still loading would start that again.
             turnPage(from = 43)
             waitUntil { lookedAt.size == 13 }
             waitABit()
@@ -167,14 +172,38 @@ class LookAheadTest : WholeAppTest() {
     }
 
     @Test
-    fun `looks only once at a page the detector fails on`() {
+    fun `looks only once at a page the detector fails on, and shows it`() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            failing += 45
+            failing += 43
             openManga("Volume 2")
             waitUntil { lookedAt.size == 11 }
             turnPage(from = 42)
+            waitFor(hasContentDescription("Page 43"))
             waitUntil { 53 in lookedAt }
-            assertEquals((42..53).toList(), lookedAt)
+            compose.onNodeWithContentDescription("Back").performClick()
+            tap("Volume 2")
+            turnPage(from = 43)
+            waitUntil { 54 in lookedAt }
+            assertEquals((42..54).toList(), lookedAt)
+        }
+    }
+
+    @Test
+    fun `gives up when the models can't be loaded, until the book is opened again`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            areModelsBroken = true
+            openManga("Volume 2")
+            waitUntil { lookedAt == listOf(42) }
+            turnPage(from = 42)
+            waitFor(hasContentDescription("Page 43"))
+            waitABit()
+            assertEquals(listOf(42), lookedAt)
+            assertEquals((41..44).toList(), pagesIn(komga.images).sorted())
+            areModelsBroken = false
+            compose.onNodeWithContentDescription("Back").performClick()
+            tap("Volume 2")
+            waitUntil { lookedAt.size == 12 }
+            assertEquals((43..53).toList(), lookedAt.drop(1))
         }
     }
 
