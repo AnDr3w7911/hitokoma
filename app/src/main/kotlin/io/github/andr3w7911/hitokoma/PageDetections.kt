@@ -10,10 +10,10 @@ import io.github.andr3w7911.hitokoma.detection.PagePixels
 import io.github.andr3w7911.hitokoma.detection.PanelDetector
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.security.MessageDigest
 
 /** Changes when a model does, or how it's used. */
@@ -36,15 +36,16 @@ class PageDetections(
     @Volatile
     private var clears = 0
 
-    /** [image] is the page as Komga sent it. [decode] gets its content, but only if the page wasn't seen before. */
-    suspend fun detect(image: File, decode: suspend (ByteArray) -> PagePixels): Detection = try {
+    /** [read] gets the page as Komga sent it. That goes to [decode], but only if the page wasn't seen before. */
+    suspend fun detect(read: suspend () -> ByteArray, decode: suspend (ByteArray) -> PagePixels): Detection = try {
         val clearsBefore = clears
-        find(hash(read(image))) ?: looking.withLock {
+        find(hash(read())) ?: looking.withLock {
             // Read again, because pages that wait shouldn't take up memory. By now, this one may have been saved.
-            val content = read(image)
+            val content = read()
             val page = hash(content)
             find(page) ?: detector.detect(decode(content)).also {
-                if (it is Detection.Found) save(page, it, clearsBefore)
+                // Also if nobody waits for it any more, for example because the user turned the page.
+                if (it is Detection.Found) withContext(NonCancellable) { save(page, it, clearsBefore) }
             }
         }
     } catch (e: CancellationException) {
@@ -60,8 +61,6 @@ class PageDetections(
             ifPossible { saved.clear() }
         }
     }
-
-    private suspend fun read(image: File) = withContext(Dispatchers.IO) { image.readBytes() }
 
     private suspend fun hash(content: ByteArray) = withContext(Dispatchers.Default) {
         MessageDigest.getInstance("SHA-256").digest(content).toHexString()

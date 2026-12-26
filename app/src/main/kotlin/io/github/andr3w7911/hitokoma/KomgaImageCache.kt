@@ -1,6 +1,8 @@
 package io.github.andr3w7911.hitokoma
 
+import coil3.Extras
 import coil3.annotation.ExperimentalCoilApi
+import coil3.getExtra
 import coil3.intercept.Interceptor
 import coil3.network.CacheStrategy
 import coil3.network.CacheStrategy.ReadResult
@@ -15,6 +17,9 @@ import coil3.request.Options
 import coil3.request.SuccessResult
 import java.io.IOException
 
+/** For a request that may use a saved image without asking Komga whether it's still right. */
+val TrustSavedImage = Extras.Key(default = false)
+
 /**
  * Checks with Komga before showing a saved image, because covers and pages can change while their address stays the same.
  * If nothing changed, Komga says so without sending the image again.
@@ -28,7 +33,9 @@ object KomgaImageCache : CacheStrategy {
         networkRequest: NetworkRequest,
         options: Options,
     ): ReadResult {
-        if (!options.networkCachePolicy.readEnabled) return ReadResult(cacheResponse)
+        if (!options.networkCachePolicy.readEnabled || options.getExtra(TrustSavedImage)) {
+            return ReadResult(cacheResponse)
+        }
         val headers = networkRequest.headers.newBuilder()
         cacheResponse.headers["ETag"]?.let { headers["If-None-Match"] = it }
         return ReadResult(networkRequest.copy(headers = headers.build()))

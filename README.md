@@ -5,14 +5,14 @@ is Japanese for "one panel" (ひとコマ).
 
 A comic page is hard to read on a phone: fit the page to the screen and the lettering is tiny, zoom in and you spend your
 time dragging. Hitokoma will find the panels and speech balloons on each page, then move from one to the next as you tap.
-Detection will run on the phone, so no page is sent to a cloud service.
+Detection runs on the phone, so no page is sent to a cloud service.
 
 **Status: early.** The app signs in to a Komga server, browses its libraries, series and books, and pages through a
 book. Pinch or double tap to zoom in. While there's a connection, it saves the page you're on in Komga, and it opens the
 book there next time. If you left a book open and got further on another device, it offers to go to that page. Press and
 hold a book to mark it as read or unread, or use the menu while it's open. You can also read a book incognito, which
-doesn't save your progress. There's no webtoon mode or panel view yet. The app does already download the models for
-finding panels.
+doesn't save your progress. There's no webtoon mode or panel view yet. The app does already look for the panels while you
+read, but doesn't show them.
 
 ## What it will do
 
@@ -47,8 +47,8 @@ Debug builds also accept `http://localhost`, to reach a test server on your comp
 
 ## How detection works
 
-The code for this is in `:detection`, moved here from a separate prototype. The app downloads the models, but doesn't use
-them yet: what's still planned is detecting in the background and showing the whole page when detection isn't sure.
+The code for this is in `:detection`, moved here from a separate prototype. The app already finds and saves the panels
+while you read. Showing them is still planned, and so are the last two steps below.
 
 1. **Find the panels.** The page is turned to grayscale, shrunk to 384×384 and run through rf-detr-nano, a small object
    detection model trained to find comic panels.
@@ -62,12 +62,13 @@ over Wi-Fi or another connection without a data limit, and 127 MB once they're s
 that, so it carries on after a lost connection and while the app is closed. If a download fails, the app waits an hour
 before it tries again, or a day if you cancelled it. A file with the wrong hash is refused, and the app waits a week.
 
-Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). Detection will happen in the background, so
-turning a page never waits for a model.
+Both models run on the CPU with [ONNX Runtime](https://onnxruntime.ai). While a book is open, the app looks at the page on
+screen and then at the next ten. It loads those pages early for that, also over mobile data, so it doesn't do the whole
+book. While you turn a page or wait for one, it loads no other pages and starts no model.
 
-Each page will only be looked at once. The code for that is ready, but nothing uses it yet. It saves what was found
-under a hash of the page's image, together with the version of the models. So it's still there after a book was moved or
-renamed in Komga, and a page is looked at again when its image or the models change. Signing out deletes it.
+What was found on a page is saved, so the models don't run for it again. It's saved under a hash of the page's image,
+together with the version of the models. So it's still there after a book was moved or renamed in Komga, and a page is
+looked at again when its image or the models change. Signing out deletes it.
 
 By default, ONNX Runtime tells Microsoft how it's used. That's turned off here, in the app and in the tests. Only on
 Windows, the tests can't keep it from reporting to Windows that it started.
@@ -95,11 +96,11 @@ CI runs the same command on every push.
 
 | Module | Holds |
 | --- | --- |
-| `:app` | Screens and navigation. Also saving progress, signing out, downloading the models, saving what they found, and the rules for saved images and the home network |
+| `:app` | Screens and navigation. Also saving progress, signing out, downloading the models, looking for panels on the next pages, saving what was found, and the rules for saved images and the home network |
 | `:data:komga` | Komga API client |
 | `:data:local` | The saved server and its encrypted API key, and the database with what was found on each page. Later also downloads |
 | `:reader` | Page renderer. Later also guided view and bubble zoom |
-| `:detection` | Runs the models to find panels and balloons, and puts panels in reading order. The app doesn't use it yet |
+| `:detection` | Runs the models to find panels and balloons, and puts panels in reading order |
 
 ## Credits
 

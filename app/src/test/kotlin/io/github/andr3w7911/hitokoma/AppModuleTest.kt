@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma
 
+import android.app.Application
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.SavedStateHandle
@@ -22,6 +23,7 @@ class AppModuleTest {
         appModule.verify(
             // Made inside the definitions, not looked up.
             extraTypes = listOf(
+                Application::class,
                 Context::class,
                 DataStore::class,
                 CoroutineScope::class,

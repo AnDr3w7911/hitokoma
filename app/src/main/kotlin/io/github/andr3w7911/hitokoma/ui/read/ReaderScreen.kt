@@ -26,6 +26,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -38,9 +40,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.network.HttpException
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.reader.PagedReader
@@ -67,6 +72,7 @@ fun ReaderScreen(
     incognito: Boolean,
     onBack: () -> Unit,
     model: ReaderViewModel = koinViewModel { parametersOf(bookId, incognito) },
+    panels: PanelsViewModel = koinViewModel(),
 ) {
     LifecycleStartEffect(model) {
         onStopOrDispose { model.onStop() }
@@ -80,7 +86,7 @@ fun ReaderScreen(
             onMarkRead = dropUnlessResumed { model.markRead(); onBack() },
             onMarkUnread = dropUnlessResumed { model.markUnread(); onBack() },
         )
-        Book(book, title, rightToLeft, incognito, actions, onBack, model)
+        Book(book, title, rightToLeft, incognito, actions, onBack, model, panels)
         return
     }
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
@@ -103,6 +109,7 @@ private fun Book(
     actions: List<Action>,
     onBack: () -> Unit,
     model: ReaderViewModel,
+    panels: PanelsViewModel,
 ) {
     val pages = book.pages
     val pager = rememberPagerState(initialPage = book.start) { pages.size }
@@ -114,6 +121,14 @@ private fun Book(
     // If Android stopped the app while a page was moving, the pager comes back between two pages and stays there.
     LaunchedEffect(pager) {
         if (pager.currentPageOffsetFraction != 0f) pager.scrollToPage(pager.currentPage)
+    }
+    // The page on screen and the ones beside it, once their images are there.
+    val loaded = remember { mutableStateSetOf<Int>() }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(pager, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            panels.lookAhead(pages, snapshotFlow { pager.currentPage.takeIf { pager.isAtRest && it in loaded } })
+        }
     }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     val activity = LocalActivity.current
@@ -149,6 +164,7 @@ private fun Book(
             explain = { explain(it) },
             tapLabel = stringResource(if (showBar) R.string.reader_hide_bar else R.string.reader_show_bar),
             onTap = { showBar = !showBar },
+            onLoaded = { index, isLoaded -> if (isLoaded) loaded += index else loaded -= index },
         )
         AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
             TitleBar(title, onBack) {
