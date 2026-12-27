@@ -67,15 +67,31 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
         }
     }
 
-    private suspend fun fetch() = coroutineScope {
-        val started = async { api.startedBooks().withCovers() }
-        val next = async { api.nextBooks().withCovers() }
-        val added = async { api.newBooks().withCovers() }
-        val recentSeries = async { api.recentSeries().withCovers() }
-        val picked = async { discover ?: api.randomUnreadSeries().withCovers() }
-        val finished = async { api.finishedBooks().withCovers() }
-        discover = picked.await().ifEmpty { null } // Komga may still be looking for the first ones.
-        HomeRows(started.await(), next.await(), added.await(), recentSeries.await(), picked.await(), finished.await())
+    /** A row that can't be loaded stays as it was. It only throws if none could be, or if there would be nothing to show. */
+    private suspend fun fetch(): HomeRows = coroutineScope {
+        val old = (_state.value as? Load.Ready)?.value
+        var hasLoaded = false
+        var failure: KomgaException? = null
+
+        fun <T> row(old: List<T>?, ask: suspend () -> List<T>) = async {
+            try {
+                ask().also { hasLoaded = true }
+            } catch (e: KomgaException) {
+                failure = e
+                old.orEmpty()
+            }
+        }
+
+        val started = row(old?.started) { api.startedBooks().withCovers() }
+        val next = row(old?.next) { api.nextBooks().withCovers() }
+        val added = row(old?.added) { api.newBooks().withCovers() }
+        val recentSeries = row(old?.recentSeries) { api.recentSeries().withCovers() }
+        val finished = row(old?.finished) { api.finishedBooks().withCovers() }
+        val picked = discover ?: row(null) { api.randomUnreadSeries().withCovers() }.await()
+        discover = picked.ifEmpty { null } // Komga may still be looking for the first ones.
+        val rows = HomeRows(started.await(), next.await(), added.await(), recentSeries.await(), picked, finished.await())
+        failure?.let { if (!hasLoaded || rows.isEmpty) throw it }
+        rows
     }
 
     @JvmName("booksWithCovers")

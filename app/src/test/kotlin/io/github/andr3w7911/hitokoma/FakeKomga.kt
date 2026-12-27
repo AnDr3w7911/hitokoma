@@ -192,6 +192,9 @@ class FakeKomga(apiKey: String) {
     @Volatile
     var isKomga = true
 
+    /** The paths Komga has a problem with. */
+    val broken = CopyOnWriteArrayList<String>()
+
     /** What every request for an image fails with, if set. */
     @Volatile
     var imageFailure: IOException? = null
@@ -213,6 +216,7 @@ class FakeKomga(apiKey: String) {
                 respond("<!doctype html><title>Komga</title>", headers = headersOf(HttpHeaders.ContentType, "text/html;charset=UTF-8"))
             !path.startsWith("/api/") -> respondError(HttpStatusCode.MethodNotAllowed)
             !signedIn -> respondError(HttpStatusCode.Unauthorized)
+            path in broken -> respondError(HttpStatusCode.InternalServerError)
             path == KEYS -> makeKey(request)
             path.startsWith("$KEYS/") && request.method == HttpMethod.Delete -> when {
                 !mayRemoveKeys -> respondError(HttpStatusCode.InternalServerError)

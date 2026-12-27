@@ -34,6 +34,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -51,6 +52,7 @@ import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.LoadedList
 import io.github.andr3w7911.hitokoma.ui.ReadBar
 import java.util.UUID
+import kotlin.math.ceil
 
 /**
  * What a cell shows under its cover, and with [progress] a bar on it, from 0 to 1. A cell that isn't [enabled] is dimmed.
@@ -214,8 +216,10 @@ private fun Cell(
 /** How high a cell of this [width] gets with a long title and one line of detail, however short the others are. */
 @Composable
 fun coverCellHeight(width: Dp): Dp = with(LocalDensity.current) {
-    val lines = MaterialTheme.typography.run { bodyMedium.lineHeight.toDp() * 2 + bodySmall.lineHeight.toDp() }
-    width / COVER_RATIO + lines + 4.dp // The last is the space between the cover and both texts.
+    // Android makes large text grow less than small text, but the space between lines grows like the text in them.
+    fun lineOf(style: TextStyle) = ceil(style.fontSize.toPx() * (style.lineHeight.value / style.fontSize.value))
+    val lines = MaterialTheme.typography.run { lineOf(bodyMedium) * 2 + lineOf(bodySmall) }
+    width / COVER_RATIO + lines.toDp() + 4.dp // The last is the space between the cover and both texts.
 }
 
 private const val COVER_RATIO = 0.65f

@@ -1,6 +1,7 @@
 package io.github.andr3w7911.hitokoma
 
 import android.os.Looper
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -29,6 +30,7 @@ import androidx.test.core.app.ActivityScenario
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.net.SocketTimeoutException
 
@@ -209,7 +211,8 @@ class HomeTest : WholeAppTest() {
             tap("Mark as read")
             compose.waitForIdle()
             compose.mainClock.autoAdvance = false
-            val finger = compose.onNode(inRow("Continue reading") and hasText("Volume 2")).fetchSemanticsNode().boundsInRoot.center
+            val book = compose.onNode(inRow("Continue reading") and hasText("Volume 2"))
+            val finger = book.fetchSemanticsNode().boundsInRoot.center
             compose.onRoot().performTouchInput { down(finger) }
             komga.readyToSave.complete(Unit)
             for (frame in 1..20) { // Shorter than a long press.
@@ -285,7 +288,11 @@ class HomeTest : WholeAppTest() {
     fun `a cover stays on screen while the server is asked about it`() {
         val path = "/api/v1/books/volume2/thumbnail"
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            fun color() = compose.onNode(inRow("Continue reading")).captureToImage().toPixelMap().let { it[it.width / 2, it.height / 4] }
+            fun color(): Color {
+                val pixels = compose.onNode(inRow("Continue reading")).captureToImage().toPixelMap()
+                return pixels[pixels.width / 2, pixels.height / 4]
+            }
+
             komga.slowImages[path] = CompletableDeferred()
             signIn()
             waitUntil { path in komga.images }
@@ -320,6 +327,53 @@ class HomeTest : WholeAppTest() {
             komga.failure = null
             tap("Try again")
             waitForRow("Continue reading", "Manga: Volume 2")
+        }
+    }
+
+    @Test
+    fun `one row that can't be loaded doesn't hold up the others`() {
+        komga.progress.remove("volume2")
+        komga.broken += "/api/v1/books/ondeck"
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun comeBack() = scenario.moveToState(Lifecycle.State.STARTED).moveToState(Lifecycle.State.RESUMED)
+            signIn()
+            waitForRow("Recently finished", "Manga: Volume 3")
+            assertEquals(emptyList<String>(), row("Continue series"))
+            komga.broken.clear()
+            comeBack()
+            waitForRow("Continue series", "Manga: Volume 1")
+            komga.broken += "/api/v1/books/ondeck"
+            komga.progress["one"] = FakeKomga.Progress(1)
+            comeBack()
+            waitForRow("Continue reading", "Space / Patrol?: Issue 1")
+            assertEquals(listOf("Manga: Volume 1"), row("Continue series"))
+        }
+    }
+
+    @Test
+    fun `doesn't say there's nothing to read if a row couldn't be loaded`() {
+        komga.deleted += listOf("one", "two", "novel", "volume", "volume2", "volume3", "strip", "ser", "manga", "zebra")
+        komga.broken += "/api/v1/books/ondeck"
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitFor(hasText("Komga had a problem", substring = true))
+        }
+    }
+
+    @Test
+    fun `rows are as high with a short title as with a long one, also with large text`() {
+        for (scale in listOf(1f, 1.15f, 1.3f, 1.5f, 2f)) {
+            RuntimeEnvironment.setFontScale(scale)
+            ActivityScenario.launch(MainActivity::class.java).use {
+                if (scale == 1f) signIn()
+                waitForRow("Recently finished", "Manga: Volume 3")
+                waitUntil { row("Discover").isNotEmpty() }
+                val heights = listOf("Recently finished", "Discover").map { title ->
+                    val list = compose.onNode(hasScrollAction() and hasAnySibling(isHeading() and hasText(title)))
+                    list.fetchSemanticsNode().size.height
+                }
+                assertEquals("With text at $scale", heights.first(), heights.last())
+            }
         }
     }
 
