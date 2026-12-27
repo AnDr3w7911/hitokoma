@@ -8,6 +8,25 @@ detection works.
 The maintainer leads: they own the architecture, the choice of libraries and code review. Ask before adding a library or
 changing how the modules fit together. Commit, push or open a pull request only when asked.
 
+## Working on an issue
+
+[The board](https://github.com/users/AnDr3w7911/projects/1) shows what's being worked on. Keep an issue's status up to
+date along the way, without being asked:
+
+1. **In progress:** set it before writing any code.
+2. **In review:** set it once the pull request passes CI and is ready for the maintainer to read. A draft counts. Put
+   "Closes #N" in its description.
+3. **Done:** GitHub sets this when the pull request is merged. Setting it by hand closes the issue.
+
+If the work stops before it's finished, put the issue back to **To do**. To set a status:
+
+```
+gh project item-edit 1 --owner AnDr3w7911 --url <issue URL> --field Status --value "In progress"
+```
+
+New issues don't get on the board by themselves, so create them with `gh issue create --project Hitokoma`. Both commands
+need `gh` to have the `project` permission.
+
 ## Never in this repo
 
 Treat everything here as public, because old commits stay readable. So never commit:
