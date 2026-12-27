@@ -332,6 +332,124 @@ class SkimTest : WholeAppTest() {
         }
     }
 
+    /** Komga can't tell about the other device when the user comes back, until [FakeKomga.knowsProgress] is true again. */
+    private fun ActivityScenario<MainActivity>.leaveWhileAnotherDeviceReads(book: String, page: Int) {
+        moveToState(Lifecycle.State.CREATED)
+        sentProgress(book)
+        komga.sentProgress.clear()
+        komga.progress[book] = FakeKomga.Progress(page)
+        komga.knowsProgress = false
+        val asked = komga.toldAbout.size
+        moveToState(Lifecycle.State.RESUMED)
+        waitUntil { komga.toldAbout.size > asked }
+        waitABit()
+    }
+
+    @Test
+    fun `offers the page of another device that got further in the part the user read on in`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            slideTo(10)
+            waitFor("10 of 180")
+            turnPage(from = 10)
+            scenario.leaveWhileAnotherDeviceReads("volume2", page = 20)
+            turnPage(from = 11)
+            waitABit()
+            komga.knowsProgress = true
+            turnPage(from = 12)
+            waitFor("Go to page 20?")
+            assertEquals(nothing, sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `offers the page of another device that's after the old one, although the user read on in two other parts`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            slideTo(100)
+            waitFor("100 of 180")
+            scenario.leaveWhileAnotherDeviceReads("volume2", page = 60)
+            turnPage(from = 100)
+            slideTo(150)
+            waitFor("150 of 180")
+            waitABit()
+            komga.knowsProgress = true
+            turnPage(from = 150)
+            waitFor("Go to page 60?")
+            assertEquals(nothing, sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `doesn't offer a page of another device that the user has turned past in another part`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            slideTo(100)
+            waitFor("100 of 180")
+            turnPage(from = 100)
+            scenario.leaveWhileAnotherDeviceReads("volume2", page = 102)
+            turnPage(from = 101)
+            turnPage(from = 102)
+            waitABit()
+            komga.knowsProgress = true
+            turnPage(from = 103)
+            waitUntil { sentProgress("volume2") == listOf("volume2" to 104) }
+            compose.onNodeWithText("Go to page 102?").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `offers the page of another device before a book that was read is read again`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 3")
+            slideTo(100)
+            waitFor("100 of 190")
+            turnPage(from = 100)
+            scenario.leaveWhileAnotherDeviceReads("volume3", page = 120)
+            komga.knowsProgress = true
+            tap("Back to page 1")
+            waitFor("Go to page 120?")
+            assertEquals(nothing, sentProgress("volume3"))
+            tap("Stay here")
+            waitUntil { sentProgress("volume3") == listOf("volume3" to 190) }
+            waitFor("1 of 190")
+        }
+    }
+
+    @Test
+    fun `offers the page of another device before a book that was read is read again, also if it was only looked at`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 3")
+            slideTo(100)
+            waitFor("100 of 190")
+            scenario.leaveWhileAnotherDeviceReads("volume3", page = 60)
+            turnPage(from = 100)
+            waitABit()
+            komga.knowsProgress = true
+            tap("Back to page 1")
+            waitFor("Go to page 60?")
+            assertEquals(nothing, sentProgress("volume3"))
+        }
+    }
+
+    @Test
+    fun `offers the page of another device before a book that was finished just now is read again`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            slideTo(179)
+            waitFor("179 of 180")
+            turnPage(from = 179)
+            slideTo(100)
+            waitFor("100 of 180")
+            turnPage(from = 100)
+            scenario.leaveWhileAnotherDeviceReads("volume2", page = 120)
+            komga.knowsProgress = true
+            tap("Back to page 180")
+            waitFor("Go to page 120?")
+            assertEquals(nothing, sentProgress("volume2"))
+        }
+    }
+
     @Test
     fun `going back is saved after the user stayed in a book that was finished before`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
