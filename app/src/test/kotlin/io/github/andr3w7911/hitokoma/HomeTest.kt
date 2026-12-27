@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -271,15 +272,21 @@ class HomeTest : WholeAppTest() {
         // Each is in one row only, so nothing else asks for it.
         val missing = "/api/v1/books/strip/thumbnail"
         val changed = "/api/v1/series/manga/thumbnail"
+        val same = "/api/v1/series/ser/thumbnail"
+        komga.progress["novel"] = FakeKomga.Progress(42) // So Discover leaves out that series.
         komga.missingOnce += missing // As when Komga hasn't made it yet.
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
             waitUntil { missing in komga.images && changed in komga.sentImages }
+            waitUntil { images.memoryCache!!.keys.any { same in it.key } }
             komga.imageVersions += changed to 1
             komga.sentImages.clear()
             scenario.moveToState(Lifecycle.State.CREATED)
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitUntil { missing in komga.sentImages && changed in komga.sentImages }
+            waitUntil { komga.images.count { it == same } == 2 }
+            waitABit()
+            assertFalse("Only what's new is sent", same in komga.sentImages)
         }
     }
 
