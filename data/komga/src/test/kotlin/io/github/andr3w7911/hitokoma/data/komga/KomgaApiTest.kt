@@ -194,6 +194,39 @@ class KomgaApiTest {
         )
     }
 
+    @Test fun `finds series and books by their title, the best match first`() = runTest {
+        body = """{"content":[],"last":true}"""
+        api.findSeries("Fate/Stay", index = 0)
+        api.findBooks("What?", index = 1)
+        assertEquals(
+            listOf(
+                """/komga/api/v1/series/list?page=0&size=20 {"fullTextSearch":"(Fate\\/Stay)","condition":{"allOf":[{"deleted":{"operator":"isFalse"}}]}}""",
+                """/komga/api/v1/books/list?page=1&size=20 {"fullTextSearch":"(What\\?)","condition":{"allOf":[$ready,{"deleted":{"operator":"isFalse"}}]}}""",
+            ),
+            requests.map { "${it.url.encodedPathAndQuery} ${it.body.toByteArray().decodeToString()}" },
+        )
+        assertEquals(listOf(HttpMethod.Post, HttpMethod.Post), requests.map { it.method })
+    }
+
+    @Test fun `finds read lists by their name, the best match first`() = runTest {
+        body = """{"content":[{"id":"0R","name":"Summer: 2024/25","bookIds":["b"]}],"last":true}"""
+        assertEquals("Summer: 2024/25", api.findReadLists("summer: 2", index = 3).content.single().name)
+        val request = requests.single()
+        assertEquals(HttpMethod.Get, request.method)
+        assertEquals("/komga/api/v1/readlists", request.url.encodedPath)
+        assertEquals(setOf("search", "page", "size"), request.url.parameters.names())
+        assertEquals("""((summer\: 2) OR (summer\:  name:2*))""", request.url.parameters["search"])
+        assertEquals("3", request.url.parameters["page"])
+        assertEquals("20", request.url.parameters["size"])
+    }
+
+    @Test fun `finds nothing for signs alone, without asking`() = runTest {
+        for (find in listOf(api::findSeries, api::findBooks, api::findReadLists)) {
+            assertEquals(KomgaSlice<Any>(emptyList(), last = true), find("?!", 0))
+        }
+        assertEquals(0, requests.size)
+    }
+
     @Test fun `has no cover for a read list without books`() {
         val list = KomgaReadList("r/1", "Crossover", listOf("a"))
         assertEquals("https://example.com/komga/api/v1/readlists/r%2F1/thumbnail", api.readListCoverUrl(list))

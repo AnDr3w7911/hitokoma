@@ -19,6 +19,7 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Books in a series, in one library or in all, new ones, and those started or finished | `POST /api/v1/books/list` |
 | The next book in each series with a finished one | `GET /api/v1/books/ondeck` |
 | Read lists with a book in one library, or all of them | `GET /api/v1/readlists` |
+| Finding series, books and read lists by title | The same three, with a text |
 | The books in a read list | `GET /api/v1/readlists/{id}/books` |
 | How far a book was read | `GET /api/v1/books/{id}` |
 | Saving how far a book was read, or marking it as read | `PATCH /api/v1/books/{id}/read-progress` |
@@ -133,6 +134,28 @@ A search body looks like this. `seriesId` works the same way for books, and so d
   }
 }
 ```
+
+## Finding titles
+
+`fullTextSearch`, next to the `condition` in a search body, finds series and books by title. For read lists it's the
+`search` parameter of `/readlists`. Komga looks this text up in an index with Lucene, and the app writes it in
+`SearchText.kt`.
+
+- **The best match comes first, but only without a `sort`.** It still comes in parts, and Komga gives 1000 results at most.
+- **All words have to be in the title.** For a series, other titles in its details count too, and for a book its ISBN.
+- **Signs are commands.** A title with `:`, `/`, `?`, `(`, `[`, `"` or `^` in it can find nothing. That isn't an error, but
+  an empty list. So are the words `AND`, `OR` and `NOT` in capitals, and with `OR` Komga can find everything. The app puts
+  a backslash before each of them, also as in `\AND`.
+- **Text without a letter or digit finds everything,** once its signs have a backslash. So the app doesn't ask then.
+- **A part of a word needs 3 to 10 letters,** unless it's the whole word. Someone typing "batman year" would see the
+  results go away at the "y" and come back at the "a". So when the last word is shorter or longer, the app also asks for
+  words that start with it: `((batman y) OR (batman title:y*))`. Whole words still come first. The brackets around all of
+  it are needed, because Komga adds something to the text that finds everything next to an `OR`.
+- **The `*` needs a field before it.** That's `title` for series and books, and `name` for read lists. Without one, "12*"
+  finds every book with "12" and another digit in its ISBN.
+- **Some signs are part of a word.** If there are letters on both sides, `:`, `.` and `'` don't end it. So "re start"
+  doesn't find "Re:Start", and "squid" doesn't find "S.Q.U.I.D.". But `-` and `/` do end a word.
+- **Accents don't matter,** and neither do capitals.
 
 ## Read lists
 

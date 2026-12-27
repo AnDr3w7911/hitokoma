@@ -120,6 +120,30 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
         }
 
     /**
+     * The series with this [text] in their title, in any library. Like the two below, this gives [ROW_SIZE] at a time,
+     * and the best match comes first.
+     */
+    suspend fun findSeries(text: String, index: Int): KomgaSlice<KomgaSeries> = find(text, "title") {
+        search(SERIES, sort = null, index = index, size = ROW_SIZE, text = it)
+    }
+
+    /** Some of these can be ebooks made of text, which have no pages. */
+    suspend fun findBooks(text: String, index: Int): KomgaSlice<KomgaBook> = find(text, "title") {
+        searchBooks(sort = null, index = index, text = it)
+    }
+
+    suspend fun findReadLists(text: String, index: Int): KomgaSlice<KomgaReadList> = find(text, "name") {
+        call(READ_LISTS) {
+            parameter("search", it)
+            parameter("page", index)
+            parameter("size", ROW_SIZE)
+        }
+    }
+
+    private inline fun <T> find(text: String, field: String, ask: (String) -> KomgaSlice<T>): KomgaSlice<T> =
+        searchFor(text, field)?.let(ask) ?: KomgaSlice(emptyList(), last = true)
+
+    /**
      * The books the user has started, the last one they read first. Like the ones below, these are no more than
      * [ROW_SIZE], and only books that have pages.
      */
@@ -217,23 +241,32 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     }
 
     /** Books that Komga could read. That includes ebooks made of text. */
-    private suspend fun searchBooks(vararg where: Pair<String, String>, sort: String, index: Int): KomgaSlice<KomgaBook> =
-        search(BOOKS, "mediaStatus" to "READY", *where, sort = sort, index = index, size = ROW_SIZE)
+    private suspend fun searchBooks(
+        vararg where: Pair<String, String>,
+        sort: String?,
+        index: Int,
+        text: String? = null,
+    ): KomgaSlice<KomgaBook> =
+        search(BOOKS, "mediaStatus" to "READY", *where, sort = sort, index = index, size = ROW_SIZE, text = text)
 
-    /** Finds what isn't deleted and has these values for the fields in [where]. */
+    /**
+     * Finds what isn't deleted and has these values for the fields in [where]. The [text] comes from [searchFor]. What
+     * matches it best comes first if [sort] is null.
+     */
     private suspend inline fun <reified T> search(
         path: String,
         vararg where: Pair<String, String>,
-        sort: String,
+        sort: String?,
         index: Int,
         size: Int = SLICE_SIZE,
+        text: String? = null,
     ): KomgaSlice<T> = call(path) {
         method = HttpMethod.Post
         parameter("page", index)
         parameter("size", size)
         parameter("sort", sort)
         contentType(ContentType.Application.Json)
-        setBody(notDeletedWhere(*where).toString())
+        setBody(notDeletedWhere(*where, text = text).toString())
     }
 
     private suspend inline fun <reified T> call(
@@ -312,7 +345,8 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
 /** The condition for a search in one library, or none for all of them. */
 private fun inLibrary(libraryId: String?) = listOfNotNull(libraryId).map { "libraryId" to it }.toTypedArray()
 
-private fun notDeletedWhere(vararg where: Pair<String, String>): JsonObject = buildJsonObject {
+private fun notDeletedWhere(vararg where: Pair<String, String>, text: String?): JsonObject = buildJsonObject {
+    if (text != null) put("fullTextSearch", text)
     putJsonObject("condition") {
         putJsonArray("allOf") {
             for ((field, value) in where) {
