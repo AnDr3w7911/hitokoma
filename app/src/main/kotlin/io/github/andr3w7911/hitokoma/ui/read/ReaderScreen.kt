@@ -124,7 +124,8 @@ fun ReaderScreen(
 
 /**
  * The pages, with the title on top and a bar below for how much was read. A tap hides or shows both. In guided view,
- * the whole page is shown together with them, and hiding them goes back to the panel and also hides the system bars.
+ * the whole page is shown together with them, and hiding them goes back to the panel and also hides the system bars. A
+ * book that was left in guided view opens without them, at the panel the user was at.
  */
 @Composable
 private fun Book(
@@ -156,6 +157,14 @@ private fun Book(
             panels.lookAhead(pages, snapshotFlow { pager.currentPage.takeIf { pager.isAtRest && it in loaded } })
         }
     }
+    val isGuided by panels.isGuided.collectAsStateWithLifecycle()
+    val steps = rememberPanelSteps(
+        pager = pager,
+        start = book.panel?.let { book.start to it },
+        isLoaded = { it in loaded },
+    ) { index ->
+        panels.panelsOn(pages[index], rightToLeft)?.map { Rect(it.left, it.top, it.right, it.bottom) }
+    }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     val activity = LocalActivity.current
     // When going back, the reader stops before the list is shown, as `onLeave` needs.
@@ -163,7 +172,11 @@ private fun Book(
         model.onReturn()
         onStopOrDispose {
             // Android also stops the reader to turn the phone, and then starts it again at this page.
-            if (activity?.isChangingConfigurations != true) model.onLeave(if (dragged) null else pager.targetPage)
+            if (activity?.isChangingConfigurations == true) return@onStopOrDispose
+            val page = pager.targetPage
+            // The user may have turned guided view off only just now.
+            val panel = steps.savedStep(page) ?: if (isGuided) 0 else null
+            if (dragged) model.onLeave(null) else model.onLeave(page, panel)
         }
     }
     val scope = rememberCoroutineScope()
@@ -180,11 +193,7 @@ private fun Book(
             onBack = dropUnlessResumed(block = onBack),
         )
     }
-    var showBar by rememberSaveable { mutableStateOf(true) }
-    val isGuided by panels.isGuided.collectAsStateWithLifecycle()
-    val steps = rememberPanelSteps(pager, isLoaded = { it in loaded }) { index ->
-        panels.panelsOn(pages[index], rightToLeft).map { Rect(it.left, it.top, it.right, it.bottom) }
-    }
+    var showBar by rememberSaveable { mutableStateOf(!isGuided || book.panel == null) }
     val isAtPanels = isGuided && !showBar
     val panelSteps = steps.takeIf { isAtPanels }
     // Not while it fades out after the user went back. Then the next screen decides about the bars and the direction.

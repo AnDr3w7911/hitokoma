@@ -1018,7 +1018,7 @@ class AppTest : WholeAppTest() {
 
     /** The reader's view model without its screen. */
     private fun readerModel(bookId: String, savedState: SavedStateHandle = SavedStateHandle()): ReaderViewModel {
-        val model = GlobalContext.get().run { ReaderViewModel(bookId, incognito = false, get(), get(), savedState) }
+        val model = GlobalContext.get().run { ReaderViewModel(bookId, incognito = false, get(), get(), get(), savedState) }
         waitUntil { model.state.value is Load.Ready }
         return model
     }
@@ -1750,7 +1750,7 @@ class AppTest : WholeAppTest() {
     fun `no page undoes that the book was marked, whether it stops moving after that or wasn't saved before`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            val model = GlobalContext.get().run { ReaderViewModel("one", incognito = false, get(), get(), SavedStateHandle()) }
+            val model = GlobalContext.get().run { ReaderViewModel("one", incognito = false, get(), get(), get(), SavedStateHandle()) }
             waitUntil { model.state.value is Load.Ready }
             model.onPageShown(0)
             komga.savesProgress = false
@@ -1767,7 +1767,7 @@ class AppTest : WholeAppTest() {
     fun `no page undoes that the book was marked while Komga was asked how far it has`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            val model = GlobalContext.get().run { ReaderViewModel("one", incognito = false, get(), get(), SavedStateHandle()) }
+            val model = GlobalContext.get().run { ReaderViewModel("one", incognito = false, get(), get(), get(), SavedStateHandle()) }
             waitUntil { model.state.value is Load.Ready }
             model.onPageShown(0)
             model.onLeave(0)

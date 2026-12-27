@@ -1,7 +1,9 @@
 package io.github.andr3w7911.hitokoma.ui.read
 
 import androidx.lifecycle.SavedStateHandle
+import io.github.andr3w7911.hitokoma.NoPlaces
 import io.github.andr3w7911.hitokoma.ProgressSaver
+import io.github.andr3w7911.hitokoma.ReadingPlaces
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
@@ -46,9 +48,10 @@ class ReaderViewModelTest {
         )
         val server = KomgaServer("https://one.example.com", "key-one")
         val api = KomgaApi(komgaHttpClient(engine) { server }) { server }
-        val saver = ProgressSaver(api, { server }, backgroundScope)
+        val places = ReadingPlaces(NoPlaces, backgroundScope)
+        val saver = ProgressSaver(api, places, { server }, backgroundScope)
         saver.save("a", 3)
-        val model = ReaderViewModel("a", incognito = false, api, saver, SavedStateHandle())
+        val model = ReaderViewModel("a", incognito = false, api, saver, places, SavedStateHandle())
         advanceTimeBy(10.seconds)
         // Answers are decoded on another thread, which the test's clock doesn't wait for.
         repeat(1_000) {

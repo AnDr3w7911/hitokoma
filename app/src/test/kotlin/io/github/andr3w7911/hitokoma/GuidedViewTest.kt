@@ -47,16 +47,19 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.andr3w7911.hitokoma.data.local.ReadingSettings
 import io.github.andr3w7911.hitokoma.detection.Detection
 import io.github.andr3w7911.hitokoma.detection.PageBox
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.koin.core.context.GlobalContext
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.io.ByteArrayOutputStream
@@ -857,6 +860,323 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
+    fun `stays at the panel after Android closed the app in the background`() {
+        lateinit var state: Bundle
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            tapRight()
+            waitForPanel(1, topRight)
+            state = scenario.savedState()
+        }
+        restoreApp(state) { waitForPanel(1, topRight) }
+    }
+
+    /** The arrow is only there together with the whole page. */
+    private fun closeBook() {
+        tapCenter()
+        waitFor(hasTitle)
+        compose.onNodeWithContentDescription("Back").performClick()
+    }
+
+    private fun leaveIssue1AtTopRight() {
+        openIssue1()
+        turnOn()
+        waitForPanel(1, topLeft)
+        tapRight()
+        waitForPanel(1, topRight)
+        closeBook()
+    }
+
+    private fun waitForWholePageWithTitle(number: Int) {
+        waitForPanel(number, wholePage)
+        waitFor("$number of 3")
+    }
+
+    @Test
+    fun `opens a book again at the panel it was left at`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            leaveIssue1AtTopRight()
+            tap("Issue 1")
+            waitForPanel(1, topRight)
+            assertTitle(isShown = false)
+            repeat(4) { tapRight() }
+            waitForPanel(2, bottom)
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor("Issue 1")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            tap("Comics")
+            tap("Space / Patrol?")
+            tap("Issue 1")
+            waitForPanel(2, bottom)
+            tapLeft()
+            waitForPanel(2, topRight)
+        }
+    }
+
+    @Test
+    fun `opens a book at the last panel of a page the user went back to, also if they left before it was found`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            komga.progress["one"] = FakeKomga.Progress(2)
+            ready = CompletableDeferred()
+            openIssue1()
+            turnOn()
+            waitForPanel(2, wholePage)
+            tapLeft()
+            waitForPanel(1, wholePage)
+            assertEquals("one" to 1, sentProgress("one").last())
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            ready.complete(Unit)
+            tap("Issue 1")
+            waitForPanel(1, bottom)
+        }
+    }
+
+    @Test
+    fun `opens a book at the first panel if another device got further`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            komga.progress["one"] = FakeKomga.Progress(2)
+            tap("Issue 1")
+            waitForWholePageWithTitle(2)
+            tapCenter()
+            waitForPanel(2, topLeft)
+        }
+    }
+
+    @Test
+    fun `starts a book over at the first panel if another device finished it`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            komga.progress["one"] = FakeKomga.Progress(3, completed = true)
+            tap("Issue 1")
+            waitForWholePageWithTitle(1)
+        }
+    }
+
+    @Test
+    fun `starts a book that was read over at the first panel, also if it has only one page`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("Comics")
+            tap("Zebra")
+            tap("Strip")
+            turnOn()
+            waitForPanel(1, topLeft)
+            repeat(2) { tapRight() }
+            waitForPanel(1, bottom)
+            closeBook()
+            assertEquals("strip" to 1, sentProgress("strip").last())
+            komga.progress.clear() // Also if it's marked as unread on another device.
+            tap("Strip")
+            waitForPanel(1, wholePage)
+            waitFor("1 of 1")
+            tapCenter()
+            waitForPanel(1, topLeft)
+        }
+    }
+
+    @Test
+    fun `zooming before the panels are found again doesn't lose the saved one`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            runBlocking { GlobalContext.get().get<PageDetections>().clear() }
+            ready = CompletableDeferred()
+            tap("Issue 1")
+            waitForPanel(1, wholePage)
+            repeat(2) { touch { doubleClick(center) } }
+            ready.complete(Unit)
+            waitABit()
+            assertTrue("Didn't wait", shows(1, wholePage))
+            tapLeft()
+            waitForPanel(1, topRight)
+            closeBook()
+            tap("Issue 1")
+            waitForPanel(1, topRight)
+        }
+    }
+
+    @Test
+    fun `a book that was read without guided view opens with its title once that's on`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            waitForWholePageWithTitle(1)
+            touch { swipeLeft() }
+            waitForWholePageWithTitle(2)
+            compose.onNodeWithContentDescription("Back").performClick()
+            GlobalContext.get().get<ReadingSettings>().setGuided(true)
+            tap("Issue 1")
+            waitForWholePageWithTitle(2)
+        }
+    }
+
+    @Test
+    fun `opens a book once its panels are found again, at the last one if there are fewer`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            repeat(2) { tapRight() }
+            waitForPanel(1, bottom)
+            closeBook()
+            runBlocking { GlobalContext.get().get<PageDetections>().clear() }
+            found = Detection.Found(listOf(topRight, topLeft), emptyList())
+            ready = CompletableDeferred()
+            tap("Issue 1")
+            waitForPanel(1, wholePage)
+            assertTitle(isShown = false)
+            ready.complete(Unit)
+            waitForPanel(1, topRight)
+            tapLeft()
+            waitForPanel(1, topLeft)
+        }
+    }
+
+    private fun stepBeforeThePageIsThere(step: () -> Unit) {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            images.memoryCache!!.clear()
+            images.diskCache!!.clear()
+            val image = CompletableDeferred<Unit>()
+            komga.slowImages["/api/v1/books/one/pages/1"] = image
+            komga.images.clear()
+            tap("Issue 1")
+            waitUntil { "/api/v1/books/one/pages/1" in komga.images }
+            waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
+            step()
+            image.complete(Unit)
+            waitForPanel(1, topRight)
+            assertEquals(emptyList<Pair<String, Int?>>(), sentProgress("one"))
+            tapRight()
+            waitForPanel(1, bottom)
+        }
+    }
+
+    @Test
+    fun `a tap before the page is there doesn't skip the rest of it`() = stepBeforeThePageIsThere { tapRight() }
+
+    @Test
+    fun `a swipe before the page is there doesn't skip the rest of it`() =
+        stepBeforeThePageIsThere { touch { swipeLeft() } }
+
+    @Test
+    fun `a tap before the panels are found again doesn't skip the rest of the page`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            runBlocking { GlobalContext.get().get<PageDetections>().clear() }
+            ready = CompletableDeferred()
+            tap("Issue 1")
+            waitForPanel(1, wholePage)
+            tapRight()
+            ready.complete(Unit)
+            waitForPanel(1, topRight)
+            assertEquals(emptyList<Pair<String, Int?>>(), sentProgress("one"))
+        }
+    }
+
+    @Test
+    fun `a page that can't load when a book opens can be skipped`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            images.memoryCache!!.clear()
+            images.diskCache!!.clear()
+            komga.imageFailure = IOException()
+            tap("Issue 1")
+            waitFor("Couldn’t load page 1")
+            repeat(2) { tapRight() }
+            waitUntil { sentProgress("one") == listOf("one" to 2) }
+        }
+    }
+
+    @Test
+    fun `keeps the panel if the book couldn't be marked`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            komga.savesProgress = false
+            holdAndTap("Issue 1", "Mark as read")
+            tap("OK")
+            tap("Issue 1")
+            waitForPanel(1, topRight)
+        }
+    }
+
+    @Test
+    fun `reading incognito starts at the saved panel, but doesn't change it`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            holdAndTap("Issue 1", "Read incognito")
+            waitForPanel(1, topRight)
+            tapRight()
+            waitForPanel(1, bottom)
+            closeBook()
+            tap("Issue 1")
+            waitForPanel(1, topRight)
+        }
+    }
+
+    /** Marks the book with [mark] after it was left at the second panel. After that, no device has read it. */
+    private fun assertForgetsPanel(mark: () -> Unit) {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            komga.progress["one"] = FakeKomga.Progress(1)
+            leaveIssue1AtTopRight()
+            mark()
+            waitFor("Issue 1")
+            sentProgress("one")
+            komga.progress.clear()
+            tap("Issue 1")
+            waitForWholePageWithTitle(1)
+            tapCenter()
+            waitForPanel(1, topLeft)
+        }
+    }
+
+    private fun markInReader(action: String) {
+        tap("Issue 1")
+        waitForPanel(1, topRight)
+        tapCenter()
+        waitFor(hasTitle)
+        compose.onNodeWithContentDescription("More options").performClick()
+        tap(action)
+    }
+
+    @Test
+    fun `forgets the panel when the book is marked as unread in the list`() =
+        assertForgetsPanel { holdAndTap("Issue 1", "Reset progress") }
+
+    @Test
+    fun `forgets the panel when the book is marked as read in the list`() =
+        assertForgetsPanel { holdAndTap("Issue 1", "Mark as read") }
+
+    @Test
+    fun `forgets the panel when the book is marked as unread while it's open`() =
+        assertForgetsPanel { markInReader("Reset progress") }
+
+    @Test
+    fun `forgets the panel when the book is marked as read while it's open`() =
+        assertForgetsPanel { markInReader("Mark as read") }
+
+    @Test
+    fun `without guided view, a book opens as usual and only goes to its panel once that's turned on`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            tapRight()
+            waitForPanel(1, topRight)
+            tapCenter()
+            waitFor(hasTitle)
+            compose.onNodeWithContentDescription("Guided view").performClick()
+            compose.onNodeWithContentDescription("Back").performClick()
+            tap("Issue 1")
+            waitForWholePageWithTitle(1)
+            turnOn()
+            waitForPanel(1, topRight)
+        }
+    }
+
+    @Test
     fun `stays on for other books, and shows whole pages again when it's turned off`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
@@ -865,11 +1185,14 @@ class GuidedViewTest : WholeAppTest() {
             tapCenter()
             waitFor(hasTitle)
             compose.onNodeWithContentDescription("Back").performClick()
-            tap("Issue 1")
+            waitFor("Issue 1")
+            compose.onNodeWithContentDescription("Back").performClick()
+            tap("Manga")
+            tap("Volume 1")
             waitForPanel(1, wholePage)
             assertTitle(isShown = true)
             tapRight()
-            waitForPanel(1, topLeft)
+            waitForPanel(1, topRight)
             tapCenter()
             waitFor(hasTitle)
             compose.onNodeWithContentDescription("Guided view").performClick()
@@ -1082,8 +1405,6 @@ class GuidedViewTest : WholeAppTest() {
             RuntimeEnvironment.setQualifiers("w360dp-h740dp-port")
             scenario.recreate()
             tap("Issue 1")
-            waitForPanel(1, wholePage)
-            tapCenter()
             waitForPanel(1, topLeft)
             scenario.assertOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
             scenario.turnScreen()
@@ -1230,7 +1551,6 @@ class GuidedViewTest : WholeAppTest() {
             komga.imageFailure = IOException()
             tap("Issue 1")
             waitFor("Couldn’t load page 1")
-            tapRight()
             komga.imageFailure = null
             compose.onAllNodesWithText("Try again").onFirst().performClick() // Page 2 has one too.
             waitForPanel(1, topLeft)

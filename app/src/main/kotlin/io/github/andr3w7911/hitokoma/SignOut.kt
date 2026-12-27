@@ -12,14 +12,15 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /**
- * Forgets the server, its key, every image saved from it and what was found on its pages. Komga forgets the key too, if
- * the app made it.
+ * Forgets the server, its key, every image saved from it, what was found on its pages and where the user was in its books.
+ * Komga forgets the key too, if the app made it.
  */
 class SignOut(
     private val context: Context,
     private val store: ServerStore,
     private val api: KomgaApi,
     private val detections: PageDetections,
+    private val places: ReadingPlaces,
 ) {
     /** Once started, this finishes even if the screen it was started from closes. False if the key is still saved. */
     suspend operator fun invoke(): Boolean = withContext(NonCancellable + Dispatchers.IO) {
@@ -39,6 +40,7 @@ class SignOut(
             }
         }
         detections.clear()
+        places.clear()
         val images = SingletonImageLoader.get(context)
         images.memoryCache?.clear()
         try {

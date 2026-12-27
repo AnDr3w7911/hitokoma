@@ -19,7 +19,8 @@ right side of the screen for the next panel, and swipe right or tap the left sid
 the other way around. Tap the center to see the whole page, and again to go back to the panel. While you see the whole
 page, swiping goes to another page, and you can zoom in by hand. When the app hasn't found the panels on a page or isn't
 sure of them, it shows that page whole. On a phone, the button in the corner turns the screen for the panels, even if
-your phone is locked to portrait.
+your phone is locked to portrait. A book you left in guided view opens at the same panel next time, unless you got
+further on another device or finished it.
 
 ## What it will do
 
@@ -116,9 +117,9 @@ CI runs the same command on every push.
 
 | Module | Holds |
 | --- | --- |
-| `:app` | Screens and navigation. Also saving progress, signing out, downloading the models, looking for panels on the next pages, saving what was found, and the rules for saved images and the home network |
+| `:app` | Screens and navigation. Also saving progress, signing out, downloading the models, looking for panels on the next pages, saving what was found and the panel you left a book at, and the rules for saved images and the home network |
 | `:data:komga` | Komga API client |
-| `:data:local` | The saved server and its encrypted API key, whether guided view is on, and the database with what was found on each page. Later also downloads |
+| `:data:local` | The saved server and its encrypted API key, whether guided view is on, and the database with what was found on each page and the panel you left each book at. Later also downloads |
 | `:reader` | Page renderer and guided view. Later also bubble zoom |
 | `:detection` | Runs the models to find panels and balloons, and decides which panels to show in which order |
 

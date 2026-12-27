@@ -90,15 +90,18 @@ class PageDetections(
             if (clears == clearsBefore) ifPossible { saved.save(SavedDetection(page, version, panels, balloons)) }
         }
     }
+}
 
-    /** Nothing depends on the database. Without it, for example when the phone is full, pages are looked at again. */
-    private suspend fun <T> ifPossible(use: suspend () -> T): T? = try {
-        use()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Throwable) { // Room doesn't only throw SQLExceptions, for example when it can't open the file.
-        null
-    }
+/**
+ * Nothing depends on the database. Without it, for example when the phone is full, pages are looked at again, and books
+ * open at the first panel of the page.
+ */
+internal suspend fun <T> ifPossible(use: suspend () -> T): T? = try {
+    use()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Throwable) { // Room doesn't only throw SQLExceptions, for example when it can't open the file.
+    null
 }
 
 private fun SavedBox.toPageBox() = PageBox(left, top, right, bottom, score)

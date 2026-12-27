@@ -21,6 +21,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
 import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
 import io.github.andr3w7911.hitokoma.data.local.SavedDetection
+import io.github.andr3w7911.hitokoma.data.local.SavedPlace
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.detection.Detection
@@ -86,7 +87,9 @@ class SignOutTest {
     private val detector = object : PanelDetector {
         override suspend fun detect(page: PagePixels) = Detection.ModelsMissing
     }
-    private val signOut = SignOut(app, store, api, PageDetections(detector, database.detections(), "version"))
+    private val detections = PageDetections(detector, database.detections(), "version")
+    private val places = ReadingPlaces(database.places(), scope)
+    private val signOut = SignOut(app, store, api, detections, places)
 
     @OptIn(DelicateCoilApi::class)
     @After
@@ -149,11 +152,13 @@ class SignOutTest {
     }
 
     @Test
-    fun `forgets what was found on the pages`() = runBlocking {
+    fun `forgets what was found on the pages, and where the user was`() = runBlocking {
         store.save(server)
         database.detections().save(SavedDetection("page", "version", emptyList(), emptyList()))
+        places.save(SavedPlace("book", page = 3, panel = 1))
         assertTrue(signOut())
         assertEquals(null, database.detections().find("page", "version"))
+        assertEquals(null, database.places().find("book"))
     }
 
     @OptIn(DelicateCoilApi::class)
