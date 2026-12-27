@@ -247,6 +247,7 @@ class BooksTest : WholeAppTest() {
         komga.progress["one"] = FakeKomga.Progress(1)
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
+            waitFor("Issue 1") // Home has to be there before the lists get slow.
             openTab("Books")
             waitFor("Comics")
             val slow = CompletableDeferred<Unit>()
@@ -259,6 +260,52 @@ class BooksTest : WholeAppTest() {
             waitABit()
             slow.complete(Unit)
             waitFor(cover("Issue 1") and cover("Read"))
+        }
+    }
+
+    @Test
+    fun `a book that's marked after it was opened, while the list is loading, isn't shown as it was before`() {
+        komga.progress["one"] = FakeKomga.Progress(1)
+        komga.progress["volume"] = FakeKomga.Progress(1)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitFor("Issue 1") // Home has to be there before the lists get slow.
+            openTab("Books")
+            waitFor("Comics")
+            val slow = CompletableDeferred<Unit>()
+            komga.readyToListBooks = slow
+            tap("Comics")
+            openFromHome("Issue 1")
+            waitFor("1 of 3")
+            goBack()
+            openTab("Books")
+            waitABit() // Now the list wants to ask about the book once it has loaded.
+            komga.readyToSave = CompletableDeferred()
+            markAsReadFromHome("Issue 1")
+            slow.complete(Unit)
+            waitABit()
+            markAsReadFromHome("Volume 1") // The list always asks about the last one, so that can't be Issue 1.
+            komga.readyToSave.complete(Unit)
+            waitUntil { komga.progress["one"]?.completed == true }
+            openTab("Books")
+            waitFor(cover("Issue 1") and cover("Read"))
+        }
+    }
+
+    @Test
+    fun `a book that's marked shows that right away, also while more books are loading`() {
+        komga.fillLibrary("usb", count = 60)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openTabOf("USB stick", tab = "Books")
+            waitFor(cover("Book 1"))
+            val slow = CompletableDeferred<Unit>()
+            komga.readyToListBooks = slow
+            scrollTo("Book 50")
+            holdAndTapCover("Book 50", "Mark as read")
+            waitFor(cover("Book 50") and cover("Read"))
+            slow.complete(Unit)
+            scrollTo("Book 60")
         }
     }
 
@@ -299,7 +346,7 @@ class BooksTest : WholeAppTest() {
     @Test
     fun `shows more read lists, and more books in one, than Komga sends at a time`() {
         komga.fillLibrary("usb", count = 60)
-        for (number in 11..70) komga.readLists["List $number"] = (60 downTo 1).map { "book in usb$it" }
+        for (number in 11..70) komga.readLists["List $number"] = (60 downTo 1).map { "usb$it-book" }
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             openTabOf("Comics", tab = "Read lists")

@@ -16,6 +16,7 @@ import io.github.andr3w7911.hitokoma.data.local.PickedLibrary
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.ui.ListLoader
 import io.github.andr3w7911.hitokoma.ui.Load
+import io.github.andr3w7911.hitokoma.ui.LoadedList
 import io.github.andr3w7911.hitokoma.ui.Loader
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -154,11 +155,12 @@ class BooksViewModel(
     private fun refresh(id: String) {
         refreshes[id]?.cancel() // Its answer would be older.
         refreshes[id] = viewModelScope.launch {
-            progress.awaitSent(id)
-            state.first { !it.loading } // What's still on its way may have the book as it was.
+            do {
+                progress.awaitSent(id)
+                state.first { id in it || !it.loading } // What's still on its way may have the book as it was.
+            } while (id in progress.unsentBooks) // It may have changed again meanwhile.
             changed -= id // Before asking, because the user may read on before the answer is there.
-            // A book that's loaded later comes with the change.
-            if (state.value.items.none { it.item.id == id }) return@launch
+            if (id !in state.value) return@launch // If it's loaded later, it comes with the change.
             try {
                 loader.replace(Covered(api.book(id), api.bookCoverUrl(id)))
             } catch (_: KomgaException) {
@@ -166,4 +168,6 @@ class BooksViewModel(
             }
         }
     }
+
+    private operator fun LoadedList<Covered<KomgaBook>>.contains(id: String) = items.any { it.item.id == id }
 }
