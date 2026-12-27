@@ -18,7 +18,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.net.SocketTimeoutException
@@ -57,6 +59,20 @@ class BooksTest : WholeAppTest() {
 
     private fun scrollTo(line: String) =
         waitUntil { runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(cover(line)) }.isSuccess }
+
+    /** The same book can be in several of Home's rows. */
+    private fun openFromHome(book: String) {
+        openTab("Home")
+        waitFor(hasText(book) and hasClickAction())
+        compose.onAllNodes(hasText(book) and hasClickAction())[0].performClick()
+    }
+
+    private fun markAsReadFromHome(book: String) {
+        openTab("Home")
+        waitFor(hasText(book) and hasClickAction())
+        compose.onAllNodes(hasText(book) and hasClickAction())[0].performTouchInput { longClick() }
+        tap("Mark as read")
+    }
 
     private fun goBack() {
         compose.waitForIdle()
@@ -183,15 +199,117 @@ class BooksTest : WholeAppTest() {
             signIn()
             openTabOf("Comics", tab = "Books")
             waitFor(cover("Issue 1") and cover("Page 1 of 3"))
-            openTab("Home")
-            waitFor(hasText("Issue 1") and hasClickAction())
-            compose.onAllNodes(hasText("Issue 1") and hasClickAction())[0].performClick()
+            openFromHome("Issue 1")
             waitFor(hasContentDescription("Page 1"))
             compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
             waitFor("2 of 3")
             goBack()
             openTab("Books")
             waitFor(cover("Issue 1") and cover("Page 2 of 3"))
+        }
+    }
+
+    @Test
+    fun `the books show how far another device got in a book that was only opened, from Home`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openTabOf("Comics", tab = "Books")
+            waitFor(cover("Volume 2") and cover("Page 42 of 180"))
+            komga.progress["volume2"] = FakeKomga.Progress(100)
+            openFromHome("Volume 2")
+            waitFor("100 of 180")
+            goBack()
+            openTab("Books")
+            waitFor(cover("Volume 2") and cover("Page 100 of 180"))
+        }
+    }
+
+    @Test
+    fun `the books show how far another device got while the app was in the background`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            openFromHome("Volume 2")
+            waitFor("42 of 180")
+            goBack()
+            openTabOf("Comics", tab = "Books") // The list is made after the book was opened.
+            waitFor(cover("Volume 2") and cover("Page 42 of 180"))
+            for (page in listOf(100, 120)) {
+                scenario.moveToState(Lifecycle.State.CREATED)
+                komga.progress["volume2"] = FakeKomga.Progress(page)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                waitFor(cover("Volume 2") and cover("Page $page of 180"))
+            }
+        }
+    }
+
+    @Test
+    fun `a book that's marked while the list is loading isn't shown as it was before`() {
+        komga.progress["one"] = FakeKomga.Progress(1)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openTab("Books")
+            waitFor("Comics")
+            val slow = CompletableDeferred<Unit>()
+            komga.readyToListBooks = slow
+            tap("Comics")
+            waitABit() // Komga looks the books up.
+            markAsReadFromHome("Issue 1")
+            waitUntil { komga.progress["one"]?.completed == true }
+            openTab("Books")
+            waitABit()
+            slow.complete(Unit)
+            waitFor(cover("Issue 1") and cover("Read"))
+        }
+    }
+
+    @Test
+    fun `a new list shows every change that Komga was slow to save`() {
+        komga.readLists["Crossover"] = listOf("one", "volume")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openTabOf("Comics", tab = "Books")
+            komga.readyToSave = CompletableDeferred()
+            holdAndTapCover("Issue 1", "Mark as read")
+            holdAndTapCover("Volume 1", "Mark as read")
+            openTab("Read lists")
+            tapCover("Crossover")
+            waitForCovers(listOf("Space / Patrol?", "Issue 1", "3 pages"), listOf("Manga", "Volume 1", "3 pages"))
+            komga.readyToSave.complete(Unit)
+            waitForCovers(listOf("Space / Patrol?", "Issue 1", "Read"), listOf("Manga", "Volume 1", "Read"))
+        }
+    }
+
+    @Test
+    fun `a list doesn't ask about a book it doesn't have`() {
+        komga.moveSeries("zebra", libraryId = "usb")
+        komga.progress["one"] = FakeKomga.Progress(1)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openTabOf("USB stick", tab = "Books")
+            waitFor(cover("Strip"))
+            markAsReadFromHome("Issue 1")
+            waitUntil { komga.progress["one"]?.completed == true }
+            openTab("Books")
+            waitFor(cover("Strip"))
+            waitABit()
+            assertEquals(emptyList<String>(), komga.toldAbout)
+        }
+    }
+
+    @Test
+    fun `shows more read lists, and more books in one, than Komga sends at a time`() {
+        komga.fillLibrary("usb", count = 60)
+        for (number in 11..70) komga.readLists["List $number"] = (60 downTo 1).map { "book in usb$it" }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openTabOf("Comics", tab = "Read lists")
+            waitFor("No read list has a book in this library.")
+            tap("Comics")
+            tap("USB stick")
+            scrollTo("List 70")
+            tapCover("List 70")
+            waitForCovers(listOf("Series 60", "Book 60", "1 page"), listOf("Series 59", "Book 59", "1 page"))
+            scrollTo("Book 1")
         }
     }
 

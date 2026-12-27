@@ -21,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -69,7 +70,7 @@ class LibrariesViewModel(api: KomgaApi, private val store: ServerStore) : ViewMo
     override fun onCleared() = viewModelStore.clear()
 }
 
-/** Something with a cover: a series or a book. */
+/** Something with a cover: a series, a book or a read list. */
 data class Covered<T>(val item: T, val coverUrl: String)
 
 private fun <T> KomgaSlice<T>.withCovers(coverUrl: (T) -> String) =
@@ -114,10 +115,18 @@ class BooksViewModel(
 
     /** The books that may have been read further since they were listed, from this list or from anywhere else. */
     private val changed = progress.unsentBooks.toMutableSet()
+
+    /** The one the user opened or marked last. It's always asked about: another device may get further in it. */
+    private var last: String? = null
     private val refreshes = mutableMapOf<String, Job>()
 
     init {
-        viewModelScope.launch { progress.changes.collect { changed += it } }
+        viewModelScope.launch {
+            progress.touchedBooks.collect {
+                changed += it
+                last = it
+            }
+        }
     }
 
     private suspend fun load(index: Int) = when (list) {
@@ -128,13 +137,8 @@ class BooksViewModel(
 
     fun loadMore() = loader.loadMore()
 
-    /** The reader may find out that another device got further, so the book is asked about again after that. */
-    fun onOpen(book: KomgaBook) {
-        changed += book.id
-    }
-
     /** Shows how far the user got in the books they come back from. */
-    fun onShown() = changed.toList().forEach { refresh(it) }
+    fun onShown() = (changed + setOfNotNull(last)).forEach { refresh(it) }
 
     fun markRead(book: KomgaBook) {
         progress.markRead(book.id)
@@ -151,7 +155,10 @@ class BooksViewModel(
         refreshes[id]?.cancel() // Its answer would be older.
         refreshes[id] = viewModelScope.launch {
             progress.awaitSent(id)
+            state.first { !it.loading } // What's still on its way may have the book as it was.
             changed -= id // Before asking, because the user may read on before the answer is there.
+            // A book that's loaded later comes with the change.
+            if (state.value.items.none { it.item.id == id }) return@launch
             try {
                 loader.replace(Covered(api.book(id), api.bookCoverUrl(id)))
             } catch (_: KomgaException) {

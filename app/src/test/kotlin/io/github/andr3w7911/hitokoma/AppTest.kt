@@ -1912,6 +1912,8 @@ class AppTest : WholeAppTest() {
             tap("Volume 2")
             waitFor("100 of 180")
             assertEquals("Opening a book isn't reading it", emptyList<Any>(), sentProgress("volume2"))
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("Page 100 of 180")
         }
     }
 

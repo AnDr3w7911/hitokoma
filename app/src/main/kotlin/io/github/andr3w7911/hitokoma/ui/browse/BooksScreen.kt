@@ -59,10 +59,7 @@ fun BookGrid(
         id = { it.id },
         caption = caption,
         emptyText = emptyText,
-        onOpen = {
-            model.onOpen(it)
-            onOpen(it, false)
-        },
+        onOpen = { onOpen(it, false) },
         onLoadMore = model::loadMore,
         insets = insets,
         rightToLeft = rightToLeft,

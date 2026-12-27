@@ -58,6 +58,7 @@ class ReaderViewModel(
     val state = loader.state
 
     init {
+        progress.onOpened(bookId)
         viewModelScope.launch {
             progress.savedPages.collect { (id, page) ->
                 if (id != bookId) return@collect

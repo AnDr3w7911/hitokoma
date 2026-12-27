@@ -213,6 +213,10 @@ class FakeKomga(apiKey: String) {
     @Volatile
     var readyToTell = CompletableDeferred(Unit)
 
+    /** Komga looks up a list of books right away, but answers only once this completes. */
+    @Volatile
+    var readyToListBooks = CompletableDeferred(Unit)
+
     /** What every request fails with, if set. */
     @Volatile
     var failure: IOException? = null
@@ -291,7 +295,11 @@ class FakeKomga(apiKey: String) {
                 if (ids != null) respondJson(findBooksInReadList(request, ids)) else respondError(HttpStatusCode.NotFound)
             }
             path == "$SERIES/list" -> respondJson(findSeries(request))
-            path == "$BOOKS/list" -> respondJson(findBooks(request))
+            path == "$BOOKS/list" -> {
+                val answer = findBooks(request)
+                readyToListBooks.await()
+                respondJson(answer)
+            }
             path == "$BOOKS/ondeck" -> respondJson(slice(request, booksOnDeck().map { it.toJson() }))
             path.startsWith("$BOOKS/") -> answerAboutBook(request)
             else -> {
