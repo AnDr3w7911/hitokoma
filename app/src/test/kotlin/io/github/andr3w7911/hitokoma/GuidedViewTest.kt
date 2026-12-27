@@ -1035,6 +1035,53 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
+    fun `a tap before the page is there doesn't skip the rest of it`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            images.memoryCache!!.clear()
+            images.diskCache!!.clear()
+            val image = CompletableDeferred<Unit>()
+            komga.slowImages["/api/v1/books/one/pages/1"] = image
+            komga.images.clear()
+            tap("Issue 1")
+            waitUntil { "/api/v1/books/one/pages/1" in komga.images }
+            waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
+            tapRight()
+            image.complete(Unit)
+            waitForPanel(1, topRight)
+            assertEquals(emptyList<Pair<String, Int?>>(), sentProgress("one"))
+            tapRight()
+            waitForPanel(1, bottom)
+        }
+    }
+
+    @Test
+    fun `a page that can't load when a book opens can be skipped`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            images.memoryCache!!.clear()
+            images.diskCache!!.clear()
+            komga.imageFailure = IOException()
+            tap("Issue 1")
+            waitFor("Couldn’t load page 1")
+            repeat(2) { tapRight() }
+            waitUntil { sentProgress("one") == listOf("one" to 2) }
+        }
+    }
+
+    @Test
+    fun `keeps the panel if the book couldn't be marked`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            komga.savesProgress = false
+            holdAndTap("Issue 1", "Mark as read")
+            tap("OK")
+            tap("Issue 1")
+            waitForPanel(1, topRight)
+        }
+    }
+
+    @Test
     fun `reading incognito starts at the saved panel, but doesn't change it`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             leaveIssue1AtTopRight()

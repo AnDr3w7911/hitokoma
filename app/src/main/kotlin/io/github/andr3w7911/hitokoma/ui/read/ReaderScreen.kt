@@ -160,7 +160,7 @@ private fun Book(
     val isGuided by panels.isGuided.collectAsStateWithLifecycle()
     val steps = rememberPanelSteps(
         pager = pager,
-        initialSteps = book.panel?.let { mapOf(book.start to it) }.orEmpty(),
+        start = book.panel?.let { book.start to it },
         isLoaded = { it in loaded },
     ) { index ->
         panels.panelsOn(pages[index], rightToLeft).map { Rect(it.left, it.top, it.right, it.bottom) }

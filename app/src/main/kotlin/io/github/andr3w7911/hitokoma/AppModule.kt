@@ -66,7 +66,7 @@ val appModule = module {
     single { SignOut(androidContext(), get(), get(), get(), get()) }
     single {
         val store = get<ServerStore>()
-        ProgressSaver(get(), { store.current }, CoroutineScope(SupervisorJob() + Dispatchers.IO))
+        ProgressSaver(get(), get(), { store.current }, CoroutineScope(SupervisorJob() + Dispatchers.IO))
     }
     single {
         val folder = File(androidContext().filesDir, "models")
@@ -79,7 +79,7 @@ val appModule = module {
     viewModelOf(::ConnectViewModel)
     viewModelOf(::LibrariesViewModel)
     viewModel { (libraryId: String) -> SeriesViewModel(libraryId, get()) }
-    viewModel { (seriesId: String) -> BooksViewModel(seriesId, get(), get(), get(), get()) }
+    viewModel { (seriesId: String) -> BooksViewModel(seriesId, get(), get(), get()) }
     viewModel { (bookId: String, incognito: Boolean) ->
         ReaderViewModel(bookId, incognito, get(), get(), get(), get())
     }

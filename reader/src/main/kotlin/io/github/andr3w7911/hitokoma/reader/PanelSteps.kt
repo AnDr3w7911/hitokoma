@@ -29,6 +29,7 @@ class PanelSteps internal constructor(
     private val panelsOn: (page: Int) -> List<Rect>,
     steps: MutableState<Map<Int, Int>>,
     whole: MutableState<Set<Int>>,
+    private var openedAt: Int?,
 ) {
     /** The panel the user got to on each page. One that's not in here starts at the first. */
     private var steps by steps
@@ -71,6 +72,10 @@ class PanelSteps internal constructor(
     internal fun step(forward: Boolean) {
         scope.launch {
             val page = currentPage
+            // The user can't see yet where they are, and would skip the rest of the page. The next step goes on.
+            val isOpening = page == openedAt && !isLoaded(page)
+            openedAt = null
+            if (isOpening) return@launch
             val next = if (page in whole) stepOn(page) else stepOn(page) + if (forward) 1 else -1
             val nextPage = if (forward) page + 1 else page - 1
             if (isLoaded(page) && next in panelsOn(page).indices) {
@@ -107,20 +112,23 @@ class PanelSteps internal constructor(
 
 /**
  * [panelsOn] gives the panels of a page in reading order. Their sides are fractions of the page's width and height.
- * While a page isn't loaded, a step goes to the next page, because the panels can't be seen. [initialSteps] has the panel
- * to start at for some pages. If a page has fewer panels by now, that's its last one.
+ * While a page isn't loaded, a step goes to the next page, because the panels can't be seen. [start] is the page and
+ * panel that a book opens at, or the last panel if there are fewer by now. Until that page is loaded, the first step
+ * does nothing.
  */
 @Composable
 fun rememberPanelSteps(
     pager: PagerState,
-    initialSteps: Map<Int, Int>,
+    start: Pair<Int, Int>?,
     isLoaded: (page: Int) -> Boolean,
     panelsOn: (page: Int) -> List<Rect>,
 ): PanelSteps {
     val scope = rememberCoroutineScope()
     val latestIsLoaded by rememberUpdatedState(isLoaded)
     val latestPanelsOn by rememberUpdatedState(panelsOn)
-    val steps = rememberSaveable { mutableStateOf(initialSteps) }
+    val steps = rememberSaveable { mutableStateOf(listOfNotNull(start).toMap()) }
     val whole = rememberSaveable { mutableStateOf(emptySet<Int>()) }
-    return remember(pager) { PanelSteps(scope, pager, { latestIsLoaded(it) }, { latestPanelsOn(it) }, steps, whole) }
+    return remember(pager) {
+        PanelSteps(scope, pager, { latestIsLoaded(it) }, { latestPanelsOn(it) }, steps, whole, openedAt = start?.first)
+    }
 }

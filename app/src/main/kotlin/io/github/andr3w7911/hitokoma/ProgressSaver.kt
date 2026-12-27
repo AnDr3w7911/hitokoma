@@ -21,11 +21,17 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Saves in Komga how far books were read. It sends one change at a time, and only the newest of each book, so that an
  * older page doesn't arrive after a newer one. That can still happen if the server only gets to a page after the app gave
- * up on it. A change that can't be sent is dropped, unless [save] was called again meanwhile.
+ * up on it. A change that can't be sent is dropped, unless [save] was called again meanwhile. Once Komga has marked a
+ * book as read or unread, [places] forgets its panel.
  *
  * [scope] has to outlive the reader, because the last page is sent after the user has left it.
  */
-class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaServer?, scope: CoroutineScope) {
+class ProgressSaver(
+    private val api: KomgaApi,
+    private val places: ReadingPlaces,
+    private val server: () -> KomgaServer?,
+    scope: CoroutineScope,
+) {
     private data class Book(val server: KomgaServer, val id: String)
 
     private sealed interface Change {
@@ -89,6 +95,7 @@ class ProgressSaver(private val api: KomgaApi, private val server: () -> KomgaSe
             Change.Read -> api.markRead(book.server, book.id)
             Change.Unread -> api.clearProgress(book.server, book.id)
         }
+        if (change !is Change.Page) places.forget(book.id)
     }
 
     /** Whether another device got further than [page] since the user left the book open. */

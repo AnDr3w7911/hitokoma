@@ -234,7 +234,6 @@ class ReaderViewModel(
     private fun stopSaving() {
         marked = true
         asking?.cancel()
-        places.forget(bookId)
     }
 }
 
