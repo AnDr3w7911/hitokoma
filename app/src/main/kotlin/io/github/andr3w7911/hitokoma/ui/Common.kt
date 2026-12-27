@@ -181,15 +181,15 @@ fun CenteredProgress(modifier: Modifier = Modifier) {
 }
 
 /**
- * How much of a book was read, to draw over a cover or a page. It fills in the direction the book is read, whatever the
- * phone's language. It's white with a dark edge in both themes, because the theme's own colors get lost on some pictures.
+ * How much of a book was read, to draw over a cover. It fills in the direction the book is read, whatever the phone's
+ * language. It's white with a dark edge in both themes, because the theme's own colors get lost on some pictures.
  */
 @Composable
-fun ReadBar(progress: () -> Float, rightToLeft: Boolean, modifier: Modifier = Modifier) {
+fun ReadBar(progress: Float, rightToLeft: Boolean, modifier: Modifier = Modifier) {
     val direction = if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalLayoutDirection provides direction) {
         LinearProgressIndicator(
-            progress,
+            { progress },
             modifier.background(Color.Black.copy(alpha = 0.75f)).padding(2.dp).fillMaxWidth(),
             color = Color.White,
             trackColor = Color.White.copy(alpha = 0.3f),
