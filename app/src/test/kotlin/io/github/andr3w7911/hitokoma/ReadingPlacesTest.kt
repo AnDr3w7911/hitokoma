@@ -3,9 +3,13 @@ package io.github.andr3w7911.hitokoma
 import android.database.SQLException
 import io.github.andr3w7911.hitokoma.data.local.PlaceDao
 import io.github.andr3w7911.hitokoma.data.local.SavedPlace
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class ReadingPlacesTest {
@@ -13,6 +17,7 @@ class ReadingPlacesTest {
     private class Places : PlaceDao {
         val saved = mutableMapOf<String, SavedPlace>()
         var failure: Exception? = null
+        var savedOn: Thread? = null
         private var pause = 1_000L
 
         private suspend fun <T> use(how: () -> T): T {
@@ -23,7 +28,11 @@ class ReadingPlacesTest {
         }
 
         override suspend fun find(book: String) = use { saved[book] }
-        override suspend fun save(place: SavedPlace) = use { saved[place.book] = place }
+        override suspend fun save(place: SavedPlace) {
+            savedOn = Thread.currentThread()
+            use { saved[place.book] = place }
+        }
+
         override suspend fun forget(book: String) = use { saved -= book }
         override suspend fun clear() = use { saved.clear() }
     }
@@ -39,6 +48,14 @@ class ReadingPlacesTest {
         places.save(SavedPlace("one", page = 2, panel = 1))
         places.forget("one")
         assertEquals(null, places.find("one"))
+    }
+
+    @Test
+    fun `doesn't keep the main thread waiting`() = runBlocking {
+        val places = ReadingPlaces(saved, CoroutineScope(Dispatchers.IO))
+        places.save(SavedPlace("one", page = 1, panel = 2))
+        assertEquals(SavedPlace("one", page = 1, panel = 2), places.find("one"))
+        assertNotEquals(Thread.currentThread(), saved.savedOn)
     }
 
     @Test

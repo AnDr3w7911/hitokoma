@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 /** A book's pages, and the index of the one to open it at. [panel] is the one the user left that page at, if they did. */
 data class OpenBook(val pages: List<ReaderPage>, val start: Int, val panel: Int? = null)
 
-/** When reading [incognito], nothing about it goes to Komga or is saved on the phone. */
+/** When reading [incognito], nothing about it goes to Komga, and the panel isn't saved either. */
 class ReaderViewModel(
     private val bookId: String,
     private val incognito: Boolean,
@@ -187,9 +187,9 @@ class ReaderViewModel(
     }
 
     /**
-     * Saves the page the user leaves at, which is null while they still hold it, and the [panel] on it. If Komga doesn't
-     * have the last page yet, it's sent once more, because no other may follow. From now on another device may get
-     * further, also before that page is sent, so [progress] asks Komga first.
+     * Saves the page the user leaves at, which is null while they still hold it, and the [panel] on it, which is null
+     * without guided view. If Komga doesn't have the last page yet, it's sent once more, because no other may follow. From
+     * now on another device may get further, also before that page is sent, so [progress] asks Komga first.
      *
      * It has to be called before the list is shown again. The list only waits for pages that are already on their way, and
      * would show an older one.
@@ -209,9 +209,10 @@ class ReaderViewModel(
     }
 
     private fun savePlace(index: Int, panel: Int?) {
-        if (incognito || marked || panel == null) return
+        if (incognito || marked) return
         val page = (state.value as? Load.Ready)?.value?.pages?.getOrNull(index)?.number ?: return
-        places.save(SavedPlace(bookId, page, panel))
+        // A finished book starts over, also if it's marked as unread on another device.
+        if (panel == null || finished) places.forget(bookId) else places.save(SavedPlace(bookId, page, panel))
     }
 
     /** Has to be called whenever the reader stops, also before the book is on screen. */

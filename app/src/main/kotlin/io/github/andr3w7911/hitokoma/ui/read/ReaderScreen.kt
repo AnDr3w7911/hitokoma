@@ -157,6 +157,7 @@ private fun Book(
             panels.lookAhead(pages, snapshotFlow { pager.currentPage.takeIf { pager.isAtRest && it in loaded } })
         }
     }
+    val isGuided by panels.isGuided.collectAsStateWithLifecycle()
     val steps = rememberPanelSteps(
         pager = pager,
         initialSteps = book.panel?.let { mapOf(book.start to it) }.orEmpty(),
@@ -173,7 +174,9 @@ private fun Book(
             // Android also stops the reader to turn the phone, and then starts it again at this page.
             if (activity?.isChangingConfigurations == true) return@onStopOrDispose
             val page = pager.targetPage
-            if (dragged) model.onLeave(null) else model.onLeave(page, steps.stepToSave(page))
+            // The user may have turned guided view off only just now.
+            val panel = steps.savedStep(page) ?: if (isGuided) 0 else null
+            if (dragged) model.onLeave(null) else model.onLeave(page, panel)
         }
     }
     val scope = rememberCoroutineScope()
@@ -190,7 +193,6 @@ private fun Book(
             onBack = dropUnlessResumed(block = onBack),
         )
     }
-    val isGuided by panels.isGuided.collectAsStateWithLifecycle()
     var showBar by rememberSaveable { mutableStateOf(!isGuided || book.panel == null) }
     val isAtPanels = isGuided && !showBar
     val panelSteps = steps.takeIf { isAtPanels }

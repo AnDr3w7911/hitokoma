@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.yield
 
 /**
  * Remembers the panel the user left each book at. [scope] has to outlive the reader, because the panel is saved after the
@@ -28,6 +29,11 @@ class ReadingPlaces(private val saved: PlaceDao, private val scope: CoroutineSco
 
     /** Undispatched, so that it gets in line before this returns. */
     private fun change(how: suspend () -> Unit) {
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { turn.withLock { ifPossible(how) } }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            turn.withLock {
+                yield() // From here on, it's on a thread of the scope. The caller's is the main one.
+                ifPossible(how)
+            }
+        }
     }
 }

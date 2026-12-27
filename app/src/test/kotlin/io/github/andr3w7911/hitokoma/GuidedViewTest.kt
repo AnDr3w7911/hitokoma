@@ -47,6 +47,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.andr3w7911.hitokoma.data.local.ReadingSettings
 import io.github.andr3w7911.hitokoma.detection.Detection
 import io.github.andr3w7911.hitokoma.detection.PageBox
 import kotlin.math.abs
@@ -946,6 +947,16 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
+    fun `starts a book over at the first panel if another device finished it`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            komga.progress["one"] = FakeKomga.Progress(3, completed = true)
+            tap("Issue 1")
+            waitForWholePageWithTitle(1)
+        }
+    }
+
+    @Test
     fun `starts a book that was read over at the first panel, also if it has only one page`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
@@ -958,11 +969,46 @@ class GuidedViewTest : WholeAppTest() {
             waitForPanel(1, bottom)
             closeBook()
             assertEquals("strip" to 1, sentProgress("strip").last())
+            komga.progress.clear() // Also if it's marked as unread on another device.
             tap("Strip")
             waitForPanel(1, wholePage)
             waitFor("1 of 1")
             tapCenter()
             waitForPanel(1, topLeft)
+        }
+    }
+
+    @Test
+    fun `zooming before the panels are found again doesn't lose the saved one`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            runBlocking { GlobalContext.get().get<PageDetections>().clear() }
+            ready = CompletableDeferred()
+            tap("Issue 1")
+            waitForPanel(1, wholePage)
+            repeat(2) { touch { doubleClick(center) } }
+            ready.complete(Unit)
+            waitABit()
+            assertTrue("Didn't wait", shows(1, wholePage))
+            tapLeft()
+            waitForPanel(1, topRight)
+            closeBook()
+            tap("Issue 1")
+            waitForPanel(1, topRight)
+        }
+    }
+
+    @Test
+    fun `a book that was read without guided view opens with its title once that's on`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            waitForWholePageWithTitle(1)
+            touch { swipeLeft() }
+            waitForWholePageWithTitle(2)
+            compose.onNodeWithContentDescription("Back").performClick()
+            GlobalContext.get().get<ReadingSettings>().setGuided(true)
+            tap("Issue 1")
+            waitForWholePageWithTitle(2)
         }
     }
 
