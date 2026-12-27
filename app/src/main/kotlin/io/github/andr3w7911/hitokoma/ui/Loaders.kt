@@ -48,11 +48,13 @@ data class LoadedList<T>(
 
 /**
  * Loads a long list one slice at a time, as the user scrolls towards the end of what's there. When the list changes on
- * the server between slices, an item can come back twice; [id] is used to keep only the first.
+ * the server between slices, an item can come back twice; [id] is used to keep only the first. What the list isn't
+ * supposed to [keep] is left out.
  */
 class ListLoader<T>(
     private val scope: CoroutineScope,
     private val id: (T) -> String,
+    private val keep: (T) -> Boolean = { true },
     private val fetch: suspend (index: Int) -> KomgaSlice<T>,
 ) {
     private val _state = MutableStateFlow(LoadedList<T>())
@@ -74,7 +76,7 @@ class ListLoader<T>(
                     val slice = fetch(nextIndex)
                     nextIndex++
                     val before = _state.value.items
-                    val items = (before + slice.content).distinctBy(id)
+                    val items = (before + slice.content.filter(keep)).distinctBy(id)
                     val complete = slice.last || slice.content.isEmpty()
                     // The user can't scroll any further if nothing was added, so nothing else would ask for the next slice.
                     val goOn = !complete && items.size == before.size

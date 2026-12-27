@@ -56,9 +56,15 @@ import kotlin.math.ceil
 
 /**
  * What a cell shows under its cover, and with [progress] a bar on it, from 0 to 1. A cell that isn't [enabled] is dimmed.
- * It can't be opened, and offers no actions.
+ * It can't be opened, and offers no actions. The [note] is one more line, which is there however long the [detail] is.
  */
-data class Caption(val title: String, val detail: String, val enabled: Boolean = true, val progress: Float? = null)
+data class Caption(
+    val title: String,
+    val detail: String,
+    val enabled: Boolean = true,
+    val progress: Float? = null,
+    val note: String? = null,
+)
 
 /**
  * Covers in a grid that asks for more as the user scrolls. Their bars fill in the direction the books are read. Pressing
@@ -176,7 +182,7 @@ private fun Cell(
                 onClick = dropUnlessResumed(block = onClick),
             )
             .alpha(if (caption.enabled) 1f else 0.5f),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(SPACE),
     ) {
         Box(Modifier.clip(MaterialTheme.shapes.small)) {
             AsyncImage(
@@ -210,17 +216,32 @@ private fun Cell(
             maxLines = detailLines,
             overflow = TextOverflow.Ellipsis,
         )
+        caption.note?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
-/** How high a cell of this [width] gets with a long title and one line of detail, however short the others are. */
+/**
+ * How high a cell of this [width] gets with a long title, this many lines of detail and maybe a note, however short the
+ * others are.
+ */
 @Composable
-fun coverCellHeight(width: Dp): Dp = with(LocalDensity.current) {
+fun coverCellHeight(width: Dp, detailLines: Int, hasNote: Boolean): Dp = with(LocalDensity.current) {
     // Android makes large text grow less than small text, but the space between lines grows like the text in them.
     fun lineOf(style: TextStyle) = ceil(style.fontSize.toPx() * (style.lineHeight.value / style.fontSize.value))
-    val lines = MaterialTheme.typography.run { lineOf(bodyMedium) * 2 + lineOf(bodySmall) }
-    width / COVER_RATIO + lines.toDp() + 4.dp // The last is the space between the cover and both texts.
+    val notes = if (hasNote) 1 else 0
+    val lines = MaterialTheme.typography.run { lineOf(bodyMedium) * 2 + lineOf(bodySmall) * (detailLines + notes) }
+    width / COVER_RATIO + lines.toDp() + SPACE * (2 + notes) // The space is between the cover and each of the texts.
 }
 
+/** How many covers before the last one a list asks for more. */
+const val LOAD_AHEAD = 15
 private const val COVER_RATIO = 0.65f
-private const val LOAD_AHEAD = 15
+private val SPACE = 2.dp
