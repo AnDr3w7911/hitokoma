@@ -1224,6 +1224,7 @@ class GuidedViewTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
             turnOn()
+            waitFor(hasContentDescription("Page 1"))
             waitUntil {
                 val pixels = page(1).captureToImage().toPixelMap()
                 fun isGreen(x: Int, y: Int) = pixels[x, y].run { green > 0.9f && red < 0.1f }
@@ -1258,6 +1259,7 @@ class GuidedViewTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
             turnOn()
+            waitFor(hasContentDescription("Page 1"))
             waitUntil { boundsOf(1).width > 2000 }
             repeat(2) { tapRight() }
             waitUntil { boundsOf(1).width < 1300 }
