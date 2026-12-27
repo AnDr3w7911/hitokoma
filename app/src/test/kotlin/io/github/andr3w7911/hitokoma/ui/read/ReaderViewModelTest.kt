@@ -2,9 +2,12 @@ package io.github.andr3w7911.hitokoma.ui.read
 
 import androidx.lifecycle.SavedStateHandle
 import io.github.andr3w7911.hitokoma.ProgressSaver
+import io.github.andr3w7911.hitokoma.ReadingPlaces
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
+import io.github.andr3w7911.hitokoma.data.local.PlaceDao
+import io.github.andr3w7911.hitokoma.data.local.SavedPlace
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -28,6 +31,13 @@ import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModelTest {
+    private object NoPlaces : PlaceDao {
+        override suspend fun find(book: String) = null
+        override suspend fun save(place: SavedPlace) = Unit
+        override suspend fun forget(book: String) = Unit
+        override suspend fun clear() = Unit
+    }
+
     @After fun tearDown() = Dispatchers.resetMain()
 
     @Test fun `a page can be saved late, when the book was opened again and its new file has no pages`() = runTest {
@@ -48,7 +58,8 @@ class ReaderViewModelTest {
         val api = KomgaApi(komgaHttpClient(engine) { server }) { server }
         val saver = ProgressSaver(api, { server }, backgroundScope)
         saver.save("a", 3)
-        val model = ReaderViewModel("a", incognito = false, api, saver, SavedStateHandle())
+        val places = ReadingPlaces(NoPlaces, backgroundScope)
+        val model = ReaderViewModel("a", incognito = false, api, saver, places, SavedStateHandle())
         advanceTimeBy(10.seconds)
         // Answers are decoded on another thread, which the test's clock doesn't wait for.
         repeat(1_000) {

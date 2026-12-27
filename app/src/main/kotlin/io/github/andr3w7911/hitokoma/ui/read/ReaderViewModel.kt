@@ -9,24 +9,27 @@ import androidx.lifecycle.serialization.saved
 import androidx.lifecycle.viewModelScope
 import io.github.andr3w7911.hitokoma.LeftAt
 import io.github.andr3w7911.hitokoma.ProgressSaver
+import io.github.andr3w7911.hitokoma.ReadingPlaces
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
+import io.github.andr3w7911.hitokoma.data.local.SavedPlace
 import io.github.andr3w7911.hitokoma.reader.ReaderPage
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.Loader
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** A book's pages, and the index of the one to open it at. */
-data class OpenBook(val pages: List<ReaderPage>, val start: Int)
+/** A book's pages, and the index of the one to open it at. [panel] is the one the user left that page at, if they did. */
+data class OpenBook(val pages: List<ReaderPage>, val start: Int, val panel: Int? = null)
 
-/** When reading [incognito], nothing about it goes to Komga. */
+/** When reading [incognito], nothing about it goes to Komga or is saved on the phone. */
 class ReaderViewModel(
     private val bookId: String,
     private val incognito: Boolean,
     private val api: KomgaApi,
     private val progress: ProgressSaver,
+    private val places: ReadingPlaces,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
     /** How far Komga has that the book was read. Only the first page the user turns to counts before it's saved. */
@@ -40,8 +43,10 @@ class ReaderViewModel(
         val pages = api.pages(bookId).map { ReaderPage(it.number, api.pageUrl(bookId, it)) }
         // A book that was read starts over.
         val start = if (saved == null || saved.completed) 0 else pages.indexAt(saved.page)
+        // Komga has another page if another device got further.
+        val place = places.find(bookId)?.takeIf { saved?.completed != true && it.page == pages.getOrNull(start)?.number }
         this.saved = saved
-        OpenBook(pages, start)
+        OpenBook(pages, start, place?.panel)
     }
     val state = loader.state
 
@@ -182,15 +187,18 @@ class ReaderViewModel(
     }
 
     /**
-     * Saves the page the user leaves at, which is null while they still hold it. If Komga doesn't have the last page yet,
-     * it's sent once more, because no other may follow. From now on another device may get further, also before that
-     * page is sent, so [progress] asks Komga first.
+     * Saves the page the user leaves at, which is null while they still hold it, and the [panel] on it. If Komga doesn't
+     * have the last page yet, it's sent once more, because no other may follow. From now on another device may get
+     * further, also before that page is sent, so [progress] asks Komga first.
      *
      * It has to be called before the list is shown again. The list only waits for pages that are already on their way, and
      * would show an older one.
      */
-    fun onLeave(index: Int?) {
-        index?.let { onPageShown(it) }
+    fun onLeave(index: Int?, panel: Int? = null) {
+        index?.let {
+            onPageShown(it)
+            savePlace(it, panel)
+        }
         // Another device may get further after that answer.
         asking?.cancel()
         newer = null
@@ -198,6 +206,12 @@ class ReaderViewModel(
         val before = leftAt ?: LeftAt(saved)
         leftAt = before.copy(sent = before.sent + listOfNotNull(progress.unconfirmed(bookId), page))
         page?.let { save(it) }
+    }
+
+    private fun savePlace(index: Int, panel: Int?) {
+        if (incognito || marked || panel == null) return
+        val page = (state.value as? Load.Ready)?.value?.pages?.getOrNull(index)?.number ?: return
+        places.save(SavedPlace(bookId, page, panel))
     }
 
     /** Has to be called whenever the reader stops, also before the book is on screen. */
@@ -219,6 +233,7 @@ class ReaderViewModel(
     private fun stopSaving() {
         marked = true
         asking?.cancel()
+        places.forget(bookId)
     }
 }
 

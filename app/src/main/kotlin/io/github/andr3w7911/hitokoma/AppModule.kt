@@ -36,7 +36,8 @@ val appModule = module {
             context.preferencesDataStoreFile("server")
         }
     }
-    single {
+    // Read when the app starts, because a book opens at a panel only if guided view is on.
+    single(createdAtStart = true) {
         val context = androidContext()
         ReadingSettings.open(CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
             context.preferencesDataStoreFile("reading")
@@ -60,7 +61,9 @@ val appModule = module {
     }
     single { HitokomaDatabase.open(androidContext()) }
     single { get<HitokomaDatabase>().detections() }
-    single { SignOut(androidContext(), get(), get(), get()) }
+    single { get<HitokomaDatabase>().places() }
+    single { ReadingPlaces(get(), CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
+    single { SignOut(androidContext(), get(), get(), get(), get()) }
     single {
         val store = get<ServerStore>()
         ProgressSaver(get(), { store.current }, CoroutineScope(SupervisorJob() + Dispatchers.IO))
@@ -76,7 +79,9 @@ val appModule = module {
     viewModelOf(::ConnectViewModel)
     viewModelOf(::LibrariesViewModel)
     viewModel { (libraryId: String) -> SeriesViewModel(libraryId, get()) }
-    viewModel { (seriesId: String) -> BooksViewModel(seriesId, get(), get(), get()) }
-    viewModel { (bookId: String, incognito: Boolean) -> ReaderViewModel(bookId, incognito, get(), get(), get()) }
+    viewModel { (seriesId: String) -> BooksViewModel(seriesId, get(), get(), get(), get()) }
+    viewModel { (bookId: String, incognito: Boolean) ->
+        ReaderViewModel(bookId, incognito, get(), get(), get(), get())
+    }
     viewModelOf(::PanelsViewModel)
 }

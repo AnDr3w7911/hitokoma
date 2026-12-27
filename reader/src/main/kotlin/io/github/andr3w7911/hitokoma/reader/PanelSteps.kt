@@ -60,6 +60,9 @@ class PanelSteps internal constructor(
         if (steps[page] == WHOLE_PAGE) steps -= page
     }
 
+    /** For [rememberPanelSteps], to go back to this panel later. Null if the user looks around on the page instead. */
+    fun stepToSave(page: Int): Int? = (steps[page] ?: 0).takeIf { it != WHOLE_PAGE }
+
     internal fun step(forward: Boolean) {
         scope.launch {
             val page = currentPage
@@ -99,17 +102,19 @@ class PanelSteps internal constructor(
 
 /**
  * [panelsOn] gives the panels of a page in reading order. Their sides are fractions of the page's width and height.
- * While a page isn't loaded, a step goes to the next page, because the panels can't be seen.
+ * While a page isn't loaded, a step goes to the next page, because the panels can't be seen. [initialSteps] has the panel
+ * to start at for some pages. If a page has fewer panels by now, that's its last one.
  */
 @Composable
 fun rememberPanelSteps(
     pager: PagerState,
+    initialSteps: Map<Int, Int>,
     isLoaded: (page: Int) -> Boolean,
     panelsOn: (page: Int) -> List<Rect>,
 ): PanelSteps {
     val scope = rememberCoroutineScope()
     val latestIsLoaded by rememberUpdatedState(isLoaded)
     val latestPanelsOn by rememberUpdatedState(panelsOn)
-    val steps = rememberSaveable { mutableStateOf(emptyMap<Int, Int>()) }
+    val steps = rememberSaveable { mutableStateOf(initialSteps) }
     return remember(pager) { PanelSteps(scope, pager, { latestIsLoaded(it) }, { latestPanelsOn(it) }, steps) }
 }

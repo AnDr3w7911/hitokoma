@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.andr3w7911.hitokoma.ProgressSaver
+import io.github.andr3w7911.hitokoma.ReadingPlaces
 import io.github.andr3w7911.hitokoma.SignOut
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
@@ -55,6 +56,7 @@ class BooksViewModel(
     seriesId: String,
     private val api: KomgaApi,
     private val progress: ProgressSaver,
+    private val places: ReadingPlaces,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
     private val loader = ListLoader<Covered<KomgaBook>>(viewModelScope, { it.item.id }) { index ->
@@ -85,12 +87,14 @@ class BooksViewModel(
 
     fun markRead(book: KomgaBook) {
         progress.markRead(book.id)
+        places.forget(book.id)
         changedId = book.id
         refresh(book.id)
     }
 
     fun markUnread(book: KomgaBook) {
         progress.markUnread(book.id)
+        places.forget(book.id)
         changedId = book.id
         refresh(book.id)
     }
