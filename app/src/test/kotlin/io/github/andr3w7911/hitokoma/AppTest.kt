@@ -402,6 +402,7 @@ class AppTest : WholeAppTest() {
             komga.failure = SocketTimeoutException()
             openTab("Series")
             waitFor(hasText("Can’t reach the server.", substring = true))
+            compose.onNodeWithText("Libraries").assertDoesNotExist() // That's the title of their list, which isn't there.
             komga.failure = null
             tap("Try again")
             waitFor("Comics")

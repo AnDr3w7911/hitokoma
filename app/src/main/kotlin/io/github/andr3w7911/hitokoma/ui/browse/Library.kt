@@ -1,36 +1,62 @@
 package io.github.andr3w7911.hitokoma.ui.browse
 
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.rememberLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.local.PickedLibrary
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
+import io.github.andr3w7911.hitokoma.ui.FADE_MILLIS
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.SignOutMenu
 import io.github.andr3w7911.hitokoma.ui.TitleBar
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
-/** The title of a tab that shows the picked library. Tapping its name is how the user gets to pick another one. */
+/**
+ * The title of a tab that shows the picked library. Tapping its name is how the user gets to pick another one. It's the
+ * [tabTitle] until the libraries have loaded.
+ */
 @Composable
-fun LibraryTitleBar(isPicking: Boolean, onPick: () -> Unit, model: LibrariesViewModel = koinViewModel()) {
+fun LibraryTitleBar(
+    tabTitle: String,
+    isPicking: Boolean,
+    onPick: () -> Unit,
+    model: LibrariesViewModel = koinViewModel(),
+) {
     val state by model.state.collectAsStateWithLifecycle()
     val libraries = (state as? Load.Ready)?.value
     val picked = libraries?.picked
     if (isPicking || picked == null) {
-        TitleBar(stringResource(R.string.libraries)) { SignOutMenu() }
+        TitleBar(if (libraries == null) tabTitle else stringResource(R.string.libraries)) { SignOutMenu() }
     } else {
         val name = picked.id?.let(libraries::nameOf) ?: stringResource(R.string.all_libraries)
         TitleBar(name, onTitle = onPick, titleAction = stringResource(R.string.pick_library)) { SignOutMenu() }
@@ -38,19 +64,23 @@ fun LibraryTitleBar(isPicking: Boolean, onPick: () -> Unit, model: LibrariesView
 }
 
 /**
- * Shows the [content] of the picked library, and keeps it as the user left it for when they come back to that library.
- * While the user [isPicking], or if there's no picked one, it's the list of libraries.
+ * Shows the [content] of the picked library, which stays as the user left it until they pick again. While the user
+ * [isPicking], or if there's no picked one, it's the list of libraries. [onDone] closes that list, if something's picked.
  */
 @Composable
 fun InLibrary(
     insets: PaddingValues,
     isPicking: Boolean,
-    onPicked: () -> Unit,
+    onDone: () -> Unit,
     model: LibrariesViewModel = koinViewModel(),
     content: @Composable (PickedLibrary, Libraries) -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val contents = rememberSaveableStateHolder()
+    // The content opens like a screen does. Otherwise, the second tap of a double tap on a library would count on it.
+    val opening = remember { Animatable(1f) }
+    val owner = rememberLifecycleOwner(if (opening.isRunning) Lifecycle.State.STARTED else Lifecycle.State.RESUMED)
+    val scope = rememberCoroutineScope()
     val modifier = Modifier.padding(insets)
     when (val now = state) {
         Load.Loading -> CenteredProgress(modifier)
@@ -60,11 +90,23 @@ fun InLibrary(
             when {
                 now.value.all.isEmpty() ->
                     CenteredMessage(stringResource(R.string.libraries_empty), modifier, onRetry = model::retry)
-                isPicking || picked == null -> LibraryList(now.value, insets) {
-                    model.pick(it)
-                    onPicked()
+                isPicking || picked == null -> {
+                    BackHandler(enabled = picked != null, onBack = onDone)
+                    LibraryList(now.value, insets) {
+                        contents.removeState(it.id.orEmpty())
+                        model.pick(it)
+                        scope.launch {
+                            opening.snapTo(0f)
+                            opening.animateTo(1f, tween(FADE_MILLIS))
+                        }
+                        onDone()
+                    }
                 }
-                else -> contents.SaveableStateProvider(picked.id.orEmpty()) { content(picked, now.value) }
+                else -> Box(Modifier.graphicsLayer { alpha = opening.value }) {
+                    CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalViewModelStoreOwner provides model) {
+                        contents.SaveableStateProvider(picked.id.orEmpty()) { content(picked, now.value) }
+                    }
+                }
             }
         }
     }
@@ -72,23 +114,30 @@ fun InLibrary(
 
 @Composable
 private fun LibraryList(libraries: Libraries, insets: PaddingValues, onPick: (PickedLibrary) -> Unit) {
-    LazyColumn(contentPadding = insets) {
+    LazyColumn(Modifier.selectableGroup(), contentPadding = insets) {
         item {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.all_libraries)) },
-                modifier = Modifier.clickable { onPick(PickedLibrary(null)) },
-            )
+            val all = PickedLibrary(null)
+            LibraryItem(stringResource(R.string.all_libraries), libraries.picked == all, onClick = { onPick(all) })
         }
-        items(libraries.all, key = { it.id }) { library ->
-            ListItem(
-                headlineContent = { Text(library.name) },
-                supportingContent = if (library.unavailable) {
-                    { Text(stringResource(R.string.library_unavailable)) }
-                } else {
-                    null
-                },
-                modifier = Modifier.clickable { onPick(PickedLibrary(library.id)) },
-            )
+        items(libraries.all, key = { it.id }) {
+            val library = PickedLibrary(it.id)
+            LibraryItem(it.name, libraries.picked == library, onClick = { onPick(library) }, it.unavailable)
         }
     }
 }
+
+@Composable
+private fun LibraryItem(name: String, isPicked: Boolean, onClick: () -> Unit, unavailable: Boolean = false) = ListItem(
+    headlineContent = { Text(name) },
+    supportingContent = if (unavailable) {
+        { Text(stringResource(R.string.library_unavailable)) }
+    } else {
+        null
+    },
+    trailingContent = if (isPicked) {
+        { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
+    } else {
+        null
+    },
+    modifier = Modifier.selectable(isPicked, role = Role.RadioButton, onClick = onClick),
+)

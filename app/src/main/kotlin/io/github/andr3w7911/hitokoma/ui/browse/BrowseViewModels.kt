@@ -2,6 +2,8 @@ package io.github.andr3w7911.hitokoma.ui.browse
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewModelScope
 import io.github.andr3w7911.hitokoma.ProgressSaver
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
@@ -28,7 +30,12 @@ data class Libraries(val all: List<KomgaLibrary>, val picked: PickedLibrary?) {
     fun nameOf(libraryId: String) = all.find { it.id == libraryId }?.name
 }
 
-class LibrariesViewModel(api: KomgaApi, private val store: ServerStore) : ViewModel() {
+/**
+ * The libraries, and which one is picked. It also owns the view models of what's shown of that one, because they start
+ * over whenever the user picks. That's how they get to see what's new in Komga.
+ */
+class LibrariesViewModel(api: KomgaApi, private val store: ServerStore) : ViewModel(), ViewModelStoreOwner {
+    override val viewModelStore = ViewModelStore()
     private val loader = Loader(viewModelScope) { api.libraries() }
     private val chosen = MutableStateFlow<PickedLibrary?>(null)
 
@@ -46,8 +53,9 @@ class LibrariesViewModel(api: KomgaApi, private val store: ServerStore) : ViewMo
 
     fun retry() = loader.load()
 
-    /** Takes effect at once, and is saved for the next time. */
+    /** Takes effect at once, and is saved for the next time. The library is loaded again, also if it was picked already. */
     fun pick(library: PickedLibrary) {
+        viewModelStore.clear()
         chosen.value = library
         viewModelScope.launch {
             try {
@@ -57,6 +65,8 @@ class LibrariesViewModel(api: KomgaApi, private val store: ServerStore) : ViewMo
             }
         }
     }
+
+    override fun onCleared() = viewModelStore.clear()
 }
 
 /** Something with a cover: a series or a book. */

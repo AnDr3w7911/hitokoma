@@ -33,13 +33,13 @@ fun TabsScreen(onOpenBook: (book: KomgaBook, incognito: Boolean) -> Unit, onOpen
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var isPicking by rememberSaveable { mutableStateOf(false) }
     val tabs = rememberSaveableStateHolder()
-    BackHandler(enabled = tab != Tab.Home) { if (isPicking) isPicking = false else tab = Tab.Home }
+    BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
     Scaffold(
         topBar = {
             if (tab == Tab.Home) {
                 TitleBar(stringResource(tab.title)) { SignOutMenu() }
             } else {
-                LibraryTitleBar(isPicking, onPick = { isPicking = true })
+                LibraryTitleBar(stringResource(tab.title), isPicking, onPick = { isPicking = true })
             }
         },
         bottomBar = {
@@ -62,7 +62,7 @@ fun TabsScreen(onOpenBook: (book: KomgaBook, incognito: Boolean) -> Unit, onOpen
         tabs.SaveableStateProvider(tab.name) {
             when (tab) {
                 Tab.Home -> HomeTab(insets, onOpenBook, onOpenSeries)
-                Tab.Series -> InLibrary(insets, isPicking, onPicked = { isPicking = false }) { library, libraries ->
+                Tab.Series -> InLibrary(insets, isPicking, onDone = { isPicking = false }) { library, libraries ->
                     SeriesTab(library, { libraries.nameOf(it.libraryId) }, insets, onOpenSeries)
                 }
             }

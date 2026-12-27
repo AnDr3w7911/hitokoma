@@ -18,7 +18,7 @@ books you're reading, the next book in a series once you've finished one, what's
 started, and the books you finished last. Home covers all your libraries.
 
 **Series** is the tab for browsing. It shows the series in one library, or in all of them, and the app remembers which you
-picked. Tap the library's name at the top to pick another one.
+picked. Tap the library's name at the top to pick another one, or the same one again to see what's new in it.
 
 **Guided view** shows one panel at a time, dims the rest of the page and hides the clock and Android's buttons. The
 button for it is at the top of an open book, and it stays on for all books until you turn it off. Swipe left or tap the

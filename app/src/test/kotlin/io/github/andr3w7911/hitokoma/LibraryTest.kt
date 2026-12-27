@@ -1,6 +1,13 @@
 package io.github.andr3w7911.hitokoma
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
@@ -59,8 +66,16 @@ class LibraryTest : WholeAppTest() {
             openComics()
             waitFor("Manga")
             compose.onNodeWithText("Zebra").assertDoesNotExist()
+            compose.onNodeWithText("Comics").assert(
+                SemanticsMatcher("says what a tap does") {
+                    it.config.getOrNull(SemanticsActions.OnClick)?.label == "Pick another library"
+                },
+            )
             tap("Comics")
             waitForList()
+            compose.onNodeWithText("Comics").assertIsSelected()
+            compose.onNodeWithText("USB stick").assertIsNotSelected()
+            compose.onNodeWithText("All libraries").assertIsNotSelected()
             tap("USB stick")
             waitFor("Zebra")
             waitUntilGone("Manga")
@@ -123,7 +138,64 @@ class LibraryTest : WholeAppTest() {
     }
 
     @Test
-    fun `each library stays as the user left it`() {
+    fun `picking a library again shows what's new in it`() {
+        val cover = "/api/v1/series/zebra/thumbnail"
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openTab("Series")
+            tap("USB stick")
+            waitFor("This library is empty.")
+            komga.moveSeries("zebra", libraryId = "usb")
+            tap("USB stick")
+            tap("USB stick")
+            waitFor("Zebra")
+            waitUntil { images.memoryCache!!.keys.any { cover in it.key } }
+            komga.imageVersions += cover to 1
+            komga.sentImages.clear()
+            tap("USB stick")
+            tap("USB stick")
+            waitUntil { cover in komga.sentImages }
+        }
+    }
+
+    @Test
+    fun `says so if no library has anything in it`() {
+        komga.deleted += listOf("ser", "manga", "zebra")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openTab("Series")
+            tap("All libraries")
+            waitFor("These libraries are empty.")
+        }
+    }
+
+    @Test
+    fun `the second tap of a double tap on a library doesn't open a series`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitForLibraries()
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithText("Comics").performClick()
+            // The clock may only move a little, however long the list takes to load.
+            var pause = 10L
+            while (compose.onAllNodes(hasText("Manga")).fetchSemanticsNodes().isEmpty()) {
+                check(pause < 10_000) { "The list didn't load" }
+                Thread.sleep(pause)
+                compose.mainClock.advanceTimeByFrame()
+                pause *= 2
+            }
+            compose.onNodeWithText("Manga").performClick()
+            compose.mainClock.autoAdvance = true
+            waitABit()
+            compose.onNodeWithText("Comics").assertIsDisplayed()
+            tap("Manga")
+            waitFor("Volume 1")
+        }
+    }
+
+    @Test
+    fun `the library stays as the user left it until they pick again`() {
         komga.fillLibrary("usb", count = 40)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
@@ -137,16 +209,17 @@ class LibraryTest : WholeAppTest() {
             waitForList()
             scenario.goBack()
             waitFor("Series 20")
-            tap("USB stick")
-            tap("Comics")
-            waitFor("Manga")
-            tap("Comics")
-            tap("USB stick")
-            waitFor("Series 20")
             openTab("Home")
             openTab("Series")
-            waitFor("Series 20")
+            tap("Series 20")
+            waitFor(hasContentDescription("Back"))
+            scenario.goBack()
+            waitFor(hasText("Series 20") and hasText("1 book"))
             compose.onNodeWithText("Series 20").assertIsDisplayed()
+            tap("USB stick")
+            tap("USB stick")
+            waitFor("Series 1")
+            compose.onNodeWithText("Series 1").assertIsDisplayed()
         }
     }
 
@@ -168,6 +241,24 @@ class LibraryTest : WholeAppTest() {
             waitFor("Manga")
             waitUntilGone("All libraries")
             scenario.goBack()
+            waitFor(isHeading() and hasText("Continue reading"))
+        }
+    }
+
+    @Test
+    fun `going back leads to Home right away if the picked library is gone`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            openComics()
+            tap("Comics")
+            waitForList()
+            scenario.savedState()
+        }
+        komga.libraries.remove("lib")
+        restoreApp(state) { activity ->
+            waitForList()
+            compose.waitForIdle()
+            activity.onBackPressedDispatcher.onBackPressed()
             waitFor(isHeading() and hasText("Continue reading"))
         }
     }

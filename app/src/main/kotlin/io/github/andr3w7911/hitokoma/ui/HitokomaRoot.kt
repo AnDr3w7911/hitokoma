@@ -68,7 +68,7 @@ fun HitokomaRoot(store: ServerStore = koinInject()) {
  * Taps are ignored while a screen opens, so this is much shorter than Navigation's own 700. It's still long enough for
  * the second tap of a double tap to be ignored, which would otherwise count on the next screen.
  */
-private const val FADE_MILLIS = 300
+const val FADE_MILLIS = 300
 
 @Composable
 private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownloads = koinInject()) {
