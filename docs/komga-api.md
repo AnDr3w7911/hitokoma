@@ -16,14 +16,16 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Libraries | `GET /api/v1/libraries` |
 | Series in one library or in all, recent ones, and random ones that weren't started | `POST /api/v1/series/list` |
 | One series, for its reading direction | `GET /api/v1/series/{id}` |
-| Books in a series, new ones, and those started or finished | `POST /api/v1/books/list` |
+| Books in a series, in one library or in all, new ones, and those started or finished | `POST /api/v1/books/list` |
 | The next book in each series with a finished one | `GET /api/v1/books/ondeck` |
+| Read lists with a book in one library, or all of them | `GET /api/v1/readlists` |
+| The books in a read list | `GET /api/v1/readlists/{id}/books` |
 | How far a book was read | `GET /api/v1/books/{id}` |
 | Saving how far a book was read, or marking it as read | `PATCH /api/v1/books/{id}/read-progress` |
 | Marking a book as unread, or resetting its progress | `DELETE /api/v1/books/{id}/read-progress` |
 | A book's page list | `GET /api/v1/books/{id}/pages` |
 | A page image | `GET /api/v1/books/{id}/pages/{number}` |
-| Covers | `GET /api/v1/series/{id}/thumbnail`, `GET /api/v1/books/{id}/thumbnail` |
+| Covers | `GET /api/v1/series/{id}/thumbnail`, `GET /api/v1/books/{id}/thumbnail`, `GET /api/v1/readlists/{id}/thumbnail` |
 
 Every request carries the API key in the `X-API-Key` header, except the one that makes a key, and the one that removes
 it again when signing in fails. Those use the email and password. A bad key gives 401. A user without the
@@ -106,6 +108,8 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   an ebook made of images has the same profile. So the app drops the others itself, and asks for more if few are left.
 - **Series can be sorted at random,** with `sort=random,asc`. The API description doesn't say so. Every request gives
   another order, so it only works for a list that's loaded in one go. Books can't be sorted that way.
+- **Books can be sorted by their series,** with `sort=series,metadata.numberSort,asc`, where `asc` counts for both. The
+  API description doesn't mention `series` either, but Komga's web page uses it. It's the sort title of the series.
 - **An unknown sort order isn't an error.** Komga leaves it out and answers in whatever order it likes.
 - **Not every book is ready.** Only `media.status` of `READY` can be opened. The others are `UNKNOWN` (not analyzed
   yet), `OUTDATED`, `ERROR` and `UNSUPPORTED`.
@@ -129,6 +133,19 @@ A search body looks like this. `seriesId` works the same way for books, and so d
   }
 }
 ```
+
+## Read lists
+
+- **A read list has its own order, and Komga applies it.** `/readlists/{id}/books` sorts by the place in the list, or by
+  release date if the list's `ordered` is false. It ignores `sort`, and only a book search can use another order.
+- **A read list belongs to no library.** With `library_id`, `/readlists` has the lists with at least one book in that
+  library. They still come with the `bookIds` of all their books that the user may see, also in other libraries. With
+  the same parameter, `/readlists/{id}/books` leaves the others out. The app doesn't use it there, because the order
+  wouldn't make sense with gaps.
+- **Deleted books stay in the list too.** `deleted=false` leaves them out of `/readlists/{id}/books`, but `bookIds` still
+  has them. So a list can say it has more books than it shows.
+- **A cover is made of the first four books,** unless someone uploaded one. Komga makes it again for each request, so it's
+  never missing, but it takes longer than other covers.
 
 ## Staying ready for Komga 2.0
 
