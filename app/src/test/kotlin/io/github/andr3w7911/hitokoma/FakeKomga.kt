@@ -127,6 +127,10 @@ class FakeKomga(apiKey: String) {
     /** The libraries the user can see, by ID. */
     val libraries = ConcurrentSkipListMap(mapOf("lib" to "Comics", "usb" to "USB stick"))
 
+    /** Komga lists the libraries only once this completes. */
+    @Volatile
+    var readyToList = CompletableDeferred(Unit)
+
     /** Puts a series in another library. At first they're all in the one called Comics. */
     fun moveSeries(id: String, libraryId: String) {
         series.first { it.id == id }.libraryId = libraryId
@@ -270,9 +274,12 @@ class FakeKomga(apiKey: String) {
                     }
                 }
             }
-            path == "/api/v1/libraries" -> respondJson(
-                libraries.map { (id, name) -> """{"id":"$id","name":"$name","unavailable":${id == "usb"}}""" }.joinToString(",", "[", "]"),
-            )
+            path == "/api/v1/libraries" -> {
+                readyToList.await()
+                respondJson(
+                    libraries.map { (id, name) -> """{"id":"$id","name":"$name","unavailable":${id == "usb"}}""" }.joinToString(",", "[", "]"),
+                )
+            }
             path == "$SERIES/list" -> respondJson(findSeries(request))
             path == "$BOOKS/list" -> respondJson(findBooks(request))
             path == "$BOOKS/ondeck" -> respondJson(slice(request, booksOnDeck().map { it.toJson() }))

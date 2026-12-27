@@ -55,12 +55,16 @@ fun LibraryTitleBar(
     val state by model.state.collectAsStateWithLifecycle()
     val libraries = (state as? Load.Ready)?.value
     val picked = libraries?.picked
-    if (isPicking || picked == null) {
-        TitleBar(if (libraries == null) tabTitle else stringResource(R.string.libraries)) { SignOutMenu() }
-    } else {
-        val name = picked.id?.let(libraries::nameOf) ?: stringResource(R.string.all_libraries)
-        TitleBar(name, onTitle = onPick, titleAction = stringResource(R.string.pick_library)) { SignOutMenu() }
-    }
+    // One bar for all of them. With another one for each, an open menu would close when the libraries arrive.
+    TitleBar(
+        title = when {
+            libraries == null -> tabTitle
+            isPicking || picked == null -> stringResource(R.string.libraries)
+            else -> picked.id?.let(libraries::nameOf) ?: stringResource(R.string.all_libraries)
+        },
+        onTitle = onPick.takeIf { picked != null && !isPicking },
+        titleAction = stringResource(R.string.pick_library),
+    ) { SignOutMenu() }
 }
 
 /**

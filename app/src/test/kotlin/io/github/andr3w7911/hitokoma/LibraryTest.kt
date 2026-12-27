@@ -20,6 +20,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.core.app.ActivityScenario
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -260,6 +261,24 @@ class LibraryTest : WholeAppTest() {
             compose.waitForIdle()
             activity.onBackPressedDispatcher.onBackPressed()
             waitFor(isHeading() and hasText("Continue reading"))
+        }
+    }
+
+    @Test
+    fun `the menu stays open when the libraries arrive`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openComics()
+            waitFor("Manga")
+        }
+        komga.readyToList = CompletableDeferred()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openTab("Series")
+            compose.onNodeWithContentDescription("More options").performClick()
+            waitFor("Sign out")
+            komga.readyToList.complete(Unit)
+            waitFor("Manga")
+            compose.onNodeWithText("Sign out").assertIsDisplayed()
         }
     }
 
