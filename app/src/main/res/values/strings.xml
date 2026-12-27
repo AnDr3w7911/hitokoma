@@ -31,10 +31,14 @@
     <string name="home_discover">Discover</string>
     <string name="home_finished">Recently finished</string>
     <string name="home_empty">There’s nothing to read here yet.</string>
+    <string name="series">Series</string>
     <string name="libraries">Libraries</string>
+    <string name="all_libraries">All libraries</string>
+    <string name="pick_library">Pick another library</string>
     <string name="libraries_empty">This user can’t see any libraries.</string>
     <string name="library_unavailable">Unavailable</string>
     <string name="series_empty">This library is empty.</string>
+    <string name="all_series_empty">These libraries are empty.</string>
     <string name="books_empty">This series is empty.</string>
     <plurals name="series_books">
         <item quantity="one">%1$d book</item>

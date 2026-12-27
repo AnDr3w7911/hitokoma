@@ -5,6 +5,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.komgaHttpClient
 import io.github.andr3w7911.hitokoma.data.local.HitokomaDatabase
 import io.github.andr3w7911.hitokoma.data.local.KeystoreCipher
+import io.github.andr3w7911.hitokoma.data.local.PickedLibrary
 import io.github.andr3w7911.hitokoma.data.local.ReadingSettings
 import io.github.andr3w7911.hitokoma.data.local.SecretCipher
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
@@ -82,7 +83,7 @@ val appModule = module {
     viewModelOf(::SignOutViewModel)
     viewModelOf(::HomeViewModel)
     viewModelOf(::LibrariesViewModel)
-    viewModel { (libraryId: String) -> SeriesViewModel(libraryId, get()) }
+    viewModel { (library: PickedLibrary) -> SeriesViewModel(library, get()) }
     viewModel { (seriesId: String) -> BooksViewModel(seriesId, get(), get(), get()) }
     viewModel { (bookId: String, incognito: Boolean) ->
         ReaderViewModel(bookId, incognito, get(), get(), get(), get())

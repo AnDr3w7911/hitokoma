@@ -95,7 +95,7 @@ class AppTest : WholeAppTest() {
     }
 
     private fun signOut() {
-        waitFor("Libraries")
+        waitFor("Home")
         compose.onNodeWithContentDescription("More options").performClick()
         tap("Sign out")
         waitFor("Connect to Komga")
@@ -116,7 +116,7 @@ class AppTest : WholeAppTest() {
             signIn()
             waitUntil { downloads.requestCount == 2 }
             screen.recreate()
-            waitFor("Libraries")
+            waitFor("Home")
             waitABit()
             screen.moveToState(Lifecycle.State.CREATED)
             screen.moveToState(Lifecycle.State.RESUMED)
@@ -400,8 +400,9 @@ class AppTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             komga.failure = SocketTimeoutException()
-            openTab("Libraries")
+            openTab("Series")
             waitFor(hasText("Can’t reach the server.", substring = true))
+            compose.onNodeWithText("Libraries").assertDoesNotExist() // That's the title of their list, which isn't there.
             komga.failure = null
             tap("Try again")
             waitFor("Comics")
@@ -532,7 +533,7 @@ class AppTest : WholeAppTest() {
         images.memoryCache!!.clear() // As after an app restart.
         komga.imageFailure = SocketTimeoutException()
         ActivityScenario.launch(MainActivity::class.java).use {
-            openComics()
+            openTab("Series")
             tap("Space / Patrol?")
             tap("Issue 1")
             waitUntil { pagesInMemory() == 2 }
@@ -576,7 +577,7 @@ class AppTest : WholeAppTest() {
         images.memoryCache!!.clear() // As after an app restart.
         komga.imageVersions += mapOf(coverInList to 1, page to 1)
         ActivityScenario.launch(MainActivity::class.java).use {
-            openComics()
+            openTab("Series")
             tap("Space / Patrol?")
             tap("Issue 1")
             waitUntil { komga.images.count { it == unchanged } == 2 && komga.sentImages.count { it == page } == 2 }
@@ -632,7 +633,7 @@ class AppTest : WholeAppTest() {
     fun `shows what's unavailable and how far books were read`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            openTab("Libraries")
+            openTab("Series")
             waitFor("USB stick")
             compose.onNodeWithText("Unavailable").assertIsDisplayed()
             tap("Comics")
@@ -646,17 +647,18 @@ class AppTest : WholeAppTest() {
     fun `a screen can be used soon after it opens, but not by the second tap of a double tap`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            waitForLibraries()
+            openComics()
+            waitFor("Manga")
             compose.waitForIdle()
             compose.mainClock.autoAdvance = false
-            compose.onNodeWithText("Comics").performClick()
+            compose.onNodeWithText("Manga").performClick()
             compose.mainClock.advanceTimeBy(250)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.mainClock.advanceTimeBy(150)
-            compose.onNodeWithText("Libraries").assertDoesNotExist()
+            compose.onNodeWithText("Comics").assertDoesNotExist()
             compose.onNodeWithContentDescription("Back").performClick()
             compose.mainClock.autoAdvance = true
-            waitFor("Libraries")
+            waitFor("Comics")
         }
     }
 
@@ -2181,14 +2183,12 @@ class AppTest : WholeAppTest() {
             signIn()
             openComics()
             waitUntil { cover in komga.sentImages && images.diskCache!!.size > 0 && images.memoryCache!!.size > 0 }
-            compose.onNodeWithContentDescription("Back").performClick()
+            openTab("Home")
             // A saved image that Komga then fails to send has to go too.
             images.memoryCache!!.clear()
             komga.missingOnce += cover
-            openComics()
+            openTab("Series")
             waitUntil { cover !in komga.missingOnce && images.memoryCache!!.size > 0 }
-            compose.onNodeWithContentDescription("Back").performClick()
-            waitFor("Libraries")
             compose.onNodeWithContentDescription("More options").performClick()
             tap("Sign out")
             waitFor("Connect to Komga")

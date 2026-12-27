@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -111,7 +112,7 @@ class HomeTest : WholeAppTest() {
             waitFor(hasContentDescription("Page 1"))
             compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
             waitFor("2 of 3")
-            repeat(3) { goBack() }
+            repeat(2) { goBack() }
             openTab("Home")
             waitForRow("Continue reading", "Space / Patrol?: Issue 1", "Manga: Volume 2")
             tapInRow("Continue reading", "Volume 2")
@@ -268,19 +269,24 @@ class HomeTest : WholeAppTest() {
 
     @Test
     fun `asks about the covers again when the user comes back`() {
+        // Each is in one row only, so nothing else asks for it.
         val missing = "/api/v1/books/strip/thumbnail"
-        val changed = "/api/v1/books/volume3/thumbnail"
+        val changed = "/api/v1/series/manga/thumbnail"
+        val same = "/api/v1/series/ser/thumbnail"
+        komga.progress["novel"] = FakeKomga.Progress(42) // So Discover leaves out that series.
         komga.missingOnce += missing // As when Komga hasn't made it yet.
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
             waitUntil { missing in komga.images && changed in komga.sentImages }
+            waitUntil { images.memoryCache!!.keys.any { same in it.key } }
             komga.imageVersions += changed to 1
             komga.sentImages.clear()
             scenario.moveToState(Lifecycle.State.CREATED)
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitUntil { missing in komga.sentImages && changed in komga.sentImages }
+            waitUntil { komga.images.count { it == same } == 2 }
             waitABit()
-            assertEquals("Only what's new is sent", setOf(missing, changed), komga.sentImages.toSet())
+            assertFalse("Only what's new is sent", same in komga.sentImages)
         }
     }
 
@@ -401,7 +407,7 @@ class HomeTest : WholeAppTest() {
     fun `going back from the libraries leads to Home first`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
-            openTab("Libraries")
+            openTab("Series")
             waitFor("USB stick")
             scenario.recreate()
             waitFor("USB stick")

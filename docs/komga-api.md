@@ -14,7 +14,7 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Removing that key when signing out | `DELETE /api/v2/users/me/api-keys/{id}` |
 | Checking an address and key before saving them | `GET /api/v2/users/me` |
 | Libraries | `GET /api/v1/libraries` |
-| Series in a library, recent ones, and random ones that weren't started | `POST /api/v1/series/list` |
+| Series in one library or in all, recent ones, and random ones that weren't started | `POST /api/v1/series/list` |
 | One series, for its reading direction | `GET /api/v1/series/{id}` |
 | Books in a series, new ones, and those started or finished | `POST /api/v1/books/list` |
 | The next book in each series with a finished one | `GET /api/v1/books/ondeck` |

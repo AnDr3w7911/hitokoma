@@ -18,34 +18,39 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
-import io.github.andr3w7911.hitokoma.data.komga.KomgaLibrary
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.ui.SignOutMenu
 import io.github.andr3w7911.hitokoma.ui.TitleBar
 
 private enum class Tab(@StringRes val title: Int, @DrawableRes val icon: Int) {
     Home(R.string.home, R.drawable.ic_home),
-    Libraries(R.string.libraries, R.drawable.ic_libraries),
+    Series(R.string.series, R.drawable.ic_libraries),
 }
 
-/** Where the app opens. Each tab stays as the user left it. */
+/** Where the app opens. Each tab stays as the user left it. All but Home show the library the user picked. */
 @Composable
-fun TabsScreen(
-    onOpenBook: (book: KomgaBook, incognito: Boolean) -> Unit,
-    onOpenSeries: (KomgaSeries) -> Unit,
-    onOpenLibrary: (KomgaLibrary) -> Unit,
-) {
+fun TabsScreen(onOpenBook: (book: KomgaBook, incognito: Boolean) -> Unit, onOpenSeries: (KomgaSeries) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    var isPicking by rememberSaveable { mutableStateOf(false) }
     val tabs = rememberSaveableStateHolder()
     BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
     Scaffold(
-        topBar = { TitleBar(stringResource(tab.title)) { SignOutMenu() } },
+        topBar = {
+            if (tab == Tab.Home) {
+                TitleBar(stringResource(tab.title)) { SignOutMenu() }
+            } else {
+                LibraryTitleBar(stringResource(tab.title), isPicking, onPick = { isPicking = true })
+            }
+        },
         bottomBar = {
             NavigationBar {
                 for (entry in Tab.entries) {
                     NavigationBarItem(
                         selected = entry == tab,
-                        onClick = { tab = entry },
+                        onClick = {
+                            tab = entry
+                            isPicking = false
+                        },
                         icon = { Icon(painterResource(entry.icon), contentDescription = null) },
                         label = { Text(stringResource(entry.title)) },
                     )
@@ -53,10 +58,13 @@ fun TabsScreen(
             }
         },
     ) { insets ->
-        tabs.SaveableStateProvider(tab) {
+        // By name, because the hash of the enum itself changes when Android restarts the app. Nothing would be restored.
+        tabs.SaveableStateProvider(tab.name) {
             when (tab) {
                 Tab.Home -> HomeTab(insets, onOpenBook, onOpenSeries)
-                Tab.Libraries -> LibrariesTab(insets, onOpenLibrary)
+                Tab.Series -> InLibrary(insets, isPicking, onDone = { isPicking = false }) { library, libraries ->
+                    SeriesTab(library, { libraries.nameOf(it.libraryId) }, insets, onOpenSeries)
+                }
             }
         }
     }

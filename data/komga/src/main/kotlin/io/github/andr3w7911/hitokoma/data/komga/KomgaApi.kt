@@ -82,9 +82,11 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
 
     suspend fun libraries(): List<KomgaLibrary> = call("/api/v1/libraries")
 
-    /** The series in a library by title, [SLICE_SIZE] at a time. [index] starts at 0. */
-    suspend fun series(libraryId: String, index: Int): KomgaSlice<KomgaSeries> =
-        search(SERIES, "libraryId" to libraryId, sort = "metadata.titleSort,asc", index = index)
+    /** The series in a library by title, or in all of them if it's null, [SLICE_SIZE] at a time. [index] starts at 0. */
+    suspend fun series(libraryId: String?, index: Int): KomgaSlice<KomgaSeries> {
+        val where = if (libraryId == null) emptyArray() else arrayOf("libraryId" to libraryId)
+        return search(SERIES, *where, sort = "metadata.titleSort,asc", index = index)
+    }
 
     suspend fun seriesById(seriesId: String): KomgaSeries = call("/api/v1/series/${seriesId.encodeURLPathPart()}")
 

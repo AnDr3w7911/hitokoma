@@ -13,6 +13,7 @@ data class KomgaLibrary(val id: String, val name: String, val unavailable: Boole
 @Serializable
 data class KomgaSeries(
     val id: String,
+    val libraryId: String,
     val booksCount: Int,
     val metadata: Metadata,
 ) {
