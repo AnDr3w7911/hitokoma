@@ -53,7 +53,8 @@ fun TabsScreen(
             }
         },
     ) { insets ->
-        tabs.SaveableStateProvider(tab) {
+        // By name, because the hash of the enum itself changes when Android restarts the app. Nothing would be restored.
+        tabs.SaveableStateProvider(tab.name) {
             when (tab) {
                 Tab.Home -> HomeTab(insets, onOpenBook, onOpenSeries)
                 Tab.Libraries -> LibrariesTab(insets, onOpenLibrary)
