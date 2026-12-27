@@ -23,6 +23,14 @@
     <!-- The files are in ModelDownloads.kt. -->
     <string name="connect_download">The first time you connect, Hitokoma downloads 111 MB over Wi-Fi from GitHub and Hugging Face, to find panels and speech balloons.</string>
 
+    <string name="home">Home</string>
+    <string name="home_started">Continue reading</string>
+    <string name="home_next">Continue series</string>
+    <string name="home_added">Recently added</string>
+    <string name="home_recent_series">Recent series</string>
+    <string name="home_discover">Discover</string>
+    <string name="home_finished">Recently finished</string>
+    <string name="home_empty">There’s nothing to read here yet.</string>
     <string name="libraries">Libraries</string>
     <string name="libraries_empty">This user can’t see any libraries.</string>
     <string name="library_unavailable">Unavailable</string>

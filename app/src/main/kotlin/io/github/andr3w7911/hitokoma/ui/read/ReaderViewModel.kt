@@ -18,10 +18,12 @@ import io.github.andr3w7911.hitokoma.reader.ReaderPage
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.Loader
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** A book's pages, and the index of the one to open it at. [panel] is the one the user left that page at, if they did. */
-data class OpenBook(val pages: List<ReaderPage>, val start: Int, val panel: Int? = null)
+data class OpenBook(val pages: List<ReaderPage>, val start: Int, val rightToLeft: Boolean, val panel: Int? = null)
 
 /** When reading [incognito], nothing about it goes to Komga, and the panel isn't saved either. */
 class ReaderViewModel(
@@ -39,14 +41,19 @@ class ReaderViewModel(
     private val loader = Loader(viewModelScope) {
         // When a book is reopened right away, Komga may not have its last page yet.
         progress.awaitSent(bookId, limit = ProgressSaver.OPENING_LIMIT)
-        val saved = api.book(bookId).readProgress
-        val pages = api.pages(bookId).map { ReaderPage(it.number, api.pageUrl(bookId, it)) }
+        val book = api.book(bookId)
+        val saved = book.readProgress
+        val (pages, series) = coroutineScope {
+            // Only the series has the reading direction.
+            val series = async { api.seriesById(book.seriesId) }
+            api.pages(bookId).map { ReaderPage(it.number, api.pageUrl(bookId, it)) } to series.await()
+        }
         // A book that was read starts over.
         val start = if (saved == null || saved.completed) 0 else pages.indexAt(saved.page)
         // Komga has another page if another device got further.
         val place = places.find(bookId)?.takeIf { saved?.completed != true && it.page == pages.getOrNull(start)?.number }
         this.saved = saved
-        OpenBook(pages, start, place?.panel)
+        OpenBook(pages, start, series.rightToLeft, place?.panel)
     }
     val state = loader.state
 

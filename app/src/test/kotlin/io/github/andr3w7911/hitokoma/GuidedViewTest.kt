@@ -787,7 +787,7 @@ class GuidedViewTest : WholeAppTest() {
     fun `works in a book that's read incognito`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             tap("Space / Patrol?")
             holdAndTap("Issue 1", "Read incognito")
             turnOn()
@@ -907,7 +907,7 @@ class GuidedViewTest : WholeAppTest() {
             waitFor("Issue 1")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
-            tap("Comics")
+            openComics()
             tap("Space / Patrol?")
             tap("Issue 1")
             waitForPanel(2, bottom)
@@ -960,7 +960,7 @@ class GuidedViewTest : WholeAppTest() {
     fun `starts a book that was read over at the first panel, also if it has only one page`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             tap("Zebra")
             tap("Strip")
             turnOn()

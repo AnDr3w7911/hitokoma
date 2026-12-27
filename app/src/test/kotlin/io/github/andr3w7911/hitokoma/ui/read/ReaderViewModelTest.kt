@@ -40,8 +40,10 @@ class ReaderViewModelTest {
                 dispatcher = StandardTestDispatcher(testScheduler)
                 addHandler { request ->
                     if (request.method == HttpMethod.Patch) slow.await()
-                    val book = """{"id":"a","media":{"status":"READY"},"metadata":{"title":"A"}}"""
-                    val answer = if (request.url.encodedPath.endsWith("/pages")) "[]" else book
+                    val book = """{"id":"a","seriesId":"s","seriesTitle":"S","media":{"status":"READY"},"metadata":{"title":"A"}}"""
+                    val series = """{"id":"s","booksCount":1,"metadata":{"title":"S","readingDirection":"RIGHT_TO_LEFT"}}"""
+                    val path = request.url.encodedPath
+                    val answer = if (path.endsWith("/pages")) "[]" else if (path.endsWith("/series/s")) series else book
                     respond(answer, headers = headersOf(HttpHeaders.ContentType, "application/json"))
                 }
             },
@@ -59,7 +61,7 @@ class ReaderViewModelTest {
             Thread.sleep(10)
             runCurrent()
         }
-        assertEquals(Load.Ready(OpenBook(emptyList(), start = 0)), model.state.value)
+        assertEquals(Load.Ready(OpenBook(emptyList(), start = 0, rightToLeft = true)), model.state.value)
         slow.complete(Unit)
         runCurrent()
         assertEquals(3, model.saved?.page)

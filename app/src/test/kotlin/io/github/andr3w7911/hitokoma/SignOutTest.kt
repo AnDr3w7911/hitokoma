@@ -27,8 +27,8 @@ import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.detection.Detection
 import io.github.andr3w7911.hitokoma.detection.PagePixels
 import io.github.andr3w7911.hitokoma.detection.PanelDetector
-import io.github.andr3w7911.hitokoma.ui.browse.LibrariesScreen
-import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
+import io.github.andr3w7911.hitokoma.ui.SignOutMenu
+import io.github.andr3w7911.hitokoma.ui.SignOutViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,9 +104,9 @@ class SignOutTest {
     fun `says so when the key couldn't be removed`() {
         runBlocking { store.save(server) }
         storage.full = true
-        val model = LibrariesViewModel(api, signOut)
+        val model = SignOutViewModel(signOut)
         val activity = ActivityScenario.launch(MainActivity::class.java)
-        activity.onActivity { it.setContent { LibrariesScreen(onOpen = {}, model = model) } }
+        activity.onActivity { it.setContent { SignOutMenu(model) } }
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Sign out").performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
@@ -117,7 +117,7 @@ class SignOutTest {
         assertEquals("The phone still needs it", setOf(FakeKomga.OWN_KEY), komga.keyNames)
         compose.onNodeWithText("OK").performClick()
         compose.onNodeWithText("Couldn’t sign out").assertDoesNotExist()
-        compose.onNodeWithText("Libraries").assertIsDisplayed()
+        compose.onNodeWithContentDescription("More options").assertIsDisplayed()
         activity.close()
     }
 

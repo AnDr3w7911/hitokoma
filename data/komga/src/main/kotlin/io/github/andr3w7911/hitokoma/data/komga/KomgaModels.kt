@@ -25,9 +25,12 @@ data class KomgaSeries(
 @Serializable
 data class KomgaBook(
     val id: String,
+    val seriesId: String,
+    val seriesTitle: String,
     val media: Media,
     val metadata: Metadata,
     val readProgress: ReadProgress? = null,
+    val deleted: Boolean = false,
 ) {
     @Serializable
     data class Media(

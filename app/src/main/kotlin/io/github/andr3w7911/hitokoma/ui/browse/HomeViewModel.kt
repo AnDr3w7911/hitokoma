@@ -1,0 +1,83 @@
+package io.github.andr3w7911.hitokoma.ui.browse
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.andr3w7911.hitokoma.ProgressSaver
+import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
+import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
+import io.github.andr3w7911.hitokoma.data.komga.KomgaException
+import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
+import io.github.andr3w7911.hitokoma.ui.Load
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlin.time.Duration
+
+/** What's in the rows on Home, from every library. Books the app can't open are left out. */
+data class HomeRows(
+    val started: List<Covered<KomgaBook>>,
+    val next: List<Covered<KomgaBook>>,
+    val added: List<Covered<KomgaBook>>,
+    val recentSeries: List<Covered<KomgaSeries>>,
+    val discover: List<Covered<KomgaSeries>>,
+    val finished: List<Covered<KomgaBook>>,
+) {
+    val isEmpty get() = listOf(started, next, added, recentSeries, discover, finished).all { it.isEmpty() }
+}
+
+class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSaver) : ViewModel() {
+    private val _state = MutableStateFlow<Load<HomeRows>>(Load.Loading)
+    val state = _state.asStateFlow()
+    private var job: Job? = null
+
+    /** Kept, because Komga picks other ones each time. A cover the user has noticed should still be there later. */
+    private var discover: List<Covered<KomgaSeries>>? = null
+
+    /**
+     * Has to be called each time Home is shown, because the user may have read something, here or on another device. The
+     * rows stay as they were until the new ones are there, also if that fails.
+     */
+    fun load() {
+        val isFirst = _state.value !is Load.Ready
+        if (isFirst) _state.value = Load.Loading
+        job?.cancel() // Its answer would be older.
+        job = viewModelScope.launch {
+            // Komga may not have the last page yet of the book the user comes back from.
+            progress.awaitSent(limit = if (isFirst) ProgressSaver.OPENING_LIMIT else Duration.INFINITE)
+            try {
+                _state.value = Load.Ready(fetch())
+            } catch (e: KomgaException) {
+                if (isFirst) _state.value = Load.Failed(e)
+            }
+        }
+    }
+
+    private suspend fun fetch() = coroutineScope {
+        val started = async { api.startedBooks().withCovers() }
+        val next = async { api.nextBooks().withCovers() }
+        val added = async { api.newBooks().withCovers() }
+        val recentSeries = async { api.recentSeries().withCovers() }
+        val picked = async { discover ?: api.randomUnreadSeries().withCovers() }
+        val finished = async { api.finishedBooks().withCovers() }
+        discover = picked.await()
+        HomeRows(started.await(), next.await(), added.await(), recentSeries.await(), picked.await(), finished.await())
+    }
+
+    @JvmName("booksWithCovers")
+    private fun List<KomgaBook>.withCovers() = filter { it.hasPages }.map { Covered(it, api.bookCoverUrl(it.id)) }
+
+    private fun List<KomgaSeries>.withCovers() = map { Covered(it, api.seriesCoverUrl(it.id)) }
+
+    fun markRead(book: KomgaBook) {
+        progress.markRead(book.id)
+        load()
+    }
+
+    fun markUnread(book: KomgaBook) {
+        progress.markUnread(book.id)
+        load()
+    }
+}

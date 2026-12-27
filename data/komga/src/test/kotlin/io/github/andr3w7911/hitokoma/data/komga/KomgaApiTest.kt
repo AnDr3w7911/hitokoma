@@ -13,6 +13,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -129,9 +131,9 @@ class KomgaApiTest {
 
     @Test fun `reads books that are unread, unfinished or not ready`() = runTest {
         body = """{"content":[
-            {"id":"a","seriesId":"s","media":{"status":"READY","pagesCount":24},"metadata":{"title":"One","number":"1"}},
-            {"id":"b","seriesId":"s","media":{"status":"READY","pagesCount":312,"mediaProfile":"EPUB","epubDivinaCompatible":false},"metadata":{"title":"Novel","number":"2"},"readProgress":null},
-            {"id":"c","seriesId":"s","media":{"status":"ERROR","pagesCount":9},"metadata":{"title":"Three","number":"3"},"readProgress":{"page":4,"completed":false}}
+            {"id":"a","seriesId":"s","seriesTitle":"S","media":{"status":"READY","pagesCount":24},"metadata":{"title":"One","number":"1"}},
+            {"id":"b","seriesId":"s","seriesTitle":"S","media":{"status":"READY","pagesCount":312,"mediaProfile":"EPUB","epubDivinaCompatible":false},"metadata":{"title":"Novel","number":"2"},"readProgress":null},
+            {"id":"c","seriesId":"s","seriesTitle":"S","media":{"status":"ERROR","pagesCount":9},"metadata":{"title":"Three","number":"3"},"readProgress":{"page":4,"completed":false}}
         ],"last":false}"""
         val books = api.books("s", index = 0).content
         assertEquals(listOf(true, false, false), books.map { it.hasPages })
@@ -154,8 +156,52 @@ class KomgaApiTest {
         )
     }
 
+    /** What the app asked for: the sort order, how many, and the conditions besides that nothing is deleted. */
+    private suspend fun HttpRequestData.search(): String {
+        assertEquals(HttpMethod.Post, method)
+        assertEquals("0", url.parameters["page"])
+        val conditions = Json.parseToJsonElement(body.toByteArray().decodeToString()).jsonObject.getValue("condition")
+            .jsonObject.getValue("allOf").jsonArray.map { it.toString() }
+        val notDeleted = """{"deleted":{"operator":"isFalse"}}"""
+        assertTrue(notDeleted in conditions)
+        return "${url.encodedPath} ${url.parameters["sort"]} ${url.parameters["size"]} ${conditions - notDeleted}"
+    }
+
+    @Test fun `asks for the books and series on Home, from every library`() = runTest {
+        body = """{"content":[],"last":true}"""
+        api.startedBooks()
+        api.finishedBooks()
+        api.newBooks()
+        api.recentSeries()
+        api.randomUnreadSeries()
+        assertEquals(
+            listOf(
+                """/komga/api/v1/books/list readProgress.readDate,desc 20 [{"readStatus":{"operator":"is","value":"IN_PROGRESS"}}]""",
+                """/komga/api/v1/books/list readProgress.readDate,desc 20 [{"readStatus":{"operator":"is","value":"READ"}}]""",
+                "/komga/api/v1/books/list createdDate,desc 20 []",
+                "/komga/api/v1/series/list lastModified,desc 20 []",
+                """/komga/api/v1/series/list random,asc 20 [{"readStatus":{"operator":"is","value":"UNREAD"}}]""",
+            ),
+            requests.map { it.search() },
+        )
+    }
+
+    @Test fun `leaves out deleted books from the next ones, because Komga doesn't`() = runTest {
+        fun book(id: String, deleted: Boolean) =
+            """{"id":"$id","seriesId":"s","seriesTitle":"S","media":{"status":"READY"},"metadata":{"title":"$id"},"deleted":$deleted}"""
+        body = """{"content":[${book("a", deleted = true)},${book("b", deleted = false)}],"last":true}"""
+        assertEquals(listOf("b"), api.nextBooks().map { it.id })
+        assertEquals("https://example.com/komga/api/v1/books/ondeck?size=20", requests.single().url.toString())
+    }
+
+    @Test fun `finds the reading direction of one series`() = runTest {
+        body = """{"id":"s/1","booksCount":3,"metadata":{"title":"Manga","readingDirection":"RIGHT_TO_LEFT"}}"""
+        assertTrue(api.seriesById("s/1").rightToLeft)
+        assertEquals("https://example.com/komga/api/v1/series/s%2F1", requests.single().url.toString())
+    }
+
     @Test fun `asks how far a book was read`() = runTest {
-        body = """{"id":"b/1","media":{"status":"READY","pagesCount":9},"metadata":{"title":"One"},"readProgress":{"page":4,"completed":false,"deviceId":""}}"""
+        body = """{"id":"b/1","seriesId":"s","seriesTitle":"S","media":{"status":"READY","pagesCount":9},"metadata":{"title":"One"},"readProgress":{"page":4,"completed":false,"deviceId":""}}"""
         assertEquals(KomgaBook.ReadProgress(page = 4, completed = false), api.book("b/1").readProgress)
         assertEquals("https://example.com/komga/api/v1/books/b%2F1", requests.single().url.toString())
     }
@@ -203,7 +249,7 @@ class KomgaApiTest {
 
     @Test fun `reads ebooks made of images`() = runTest {
         body = """{"content":[
-            {"id":"a","seriesId":"s","media":{"status":"READY","pagesCount":24,"mediaProfile":"EPUB","epubDivinaCompatible":true},"metadata":{"title":"One"}}
+            {"id":"a","seriesId":"s","seriesTitle":"S","media":{"status":"READY","pagesCount":24,"mediaProfile":"EPUB","epubDivinaCompatible":true},"metadata":{"title":"One"}}
         ],"last":true}"""
         assertTrue(api.books("s", index = 0).content.single().hasPages)
     }

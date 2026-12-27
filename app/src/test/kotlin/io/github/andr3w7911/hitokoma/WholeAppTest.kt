@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -77,7 +78,7 @@ abstract class WholeAppTest {
         loadKoinModules(
             module {
                 single<HttpClientEngine> { komga.engine }
-                viewModel { LibrariesViewModel(get(), get()).apply { addCloseable { librariesClosed = true } } }
+                viewModel { LibrariesViewModel(get()).apply { addCloseable { librariesClosed = true } } }
                 single<SecretCipher> {
                     object : SecretCipher {
                         override fun encrypt(plain: String) = plain.reversed()
@@ -146,7 +147,19 @@ abstract class WholeAppTest {
         type("Email", FakeKomga.EMAIL)
         type("Password", FakeKomga.PASSWORD)
         tap("Connect")
-        waitFor("Comics")
+        waitFor("Libraries")
+    }
+
+    protected fun openTab(name: String) {
+        val tab = hasText(name) and isSelectable()
+        waitFor(tab)
+        compose.onNode(tab).performClick()
+    }
+
+    /** Opens the list of series in the library called Comics. */
+    protected fun openComics() {
+        openTab("Libraries")
+        tap("Comics")
     }
 
     /** Where a page is, including what doesn't fit on the screen. */
@@ -165,14 +178,14 @@ abstract class WholeAppTest {
 
     protected fun openIssue1() {
         signIn()
-        tap("Comics")
+        openComics()
         tap("Space / Patrol?")
         tap("Issue 1")
     }
 
     protected fun openManga(volume: String) {
         signIn()
-        tap("Comics")
+        openComics()
         tap("Manga")
         tap(volume)
     }

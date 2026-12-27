@@ -58,7 +58,7 @@ class ProgressSaverTest {
                     ready.await()
                     failure?.let { throw it }
                     if (!asks) return@addHandler respond("", HttpStatusCode.NoContent)
-                    val json = """{"id":"$book","media":{"status":"READY"},"metadata":{"title":""},
+                    val json = """{"id":"$book","seriesId":"s","seriesTitle":"S","media":{"status":"READY"},"metadata":{"title":""},
                         "readProgress":{"page":$pageInKomga,"completed":false}}"""
                     respond(json, headers = headersOf(HttpHeaders.ContentType, "application/json"))
                 }
