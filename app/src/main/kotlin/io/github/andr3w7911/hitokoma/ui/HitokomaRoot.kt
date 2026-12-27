@@ -25,18 +25,20 @@ import androidx.navigation.toRoute
 import io.github.andr3w7911.hitokoma.ModelDownloads
 import io.github.andr3w7911.hitokoma.ProgressSaver
 import io.github.andr3w7911.hitokoma.R
+import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
+import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.data.local.SavedServer
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.ui.browse.BooksScreen
-import io.github.andr3w7911.hitokoma.ui.browse.LibrariesScreen
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesScreen
+import io.github.andr3w7911.hitokoma.ui.browse.TabsScreen
 import io.github.andr3w7911.hitokoma.ui.connect.ConnectScreen
 import io.github.andr3w7911.hitokoma.ui.read.ReaderScreen
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 
 @Serializable
-internal data object LibrariesRoute
+internal data object TabsRoute
 
 // Not private: Navigation looks the routes up by reflection.
 // Titles have a default so Navigation passes them as optional values, which may hold any text.
@@ -47,12 +49,7 @@ internal data class SeriesRoute(val libraryId: String, val title: String = "")
 internal data class BooksRoute(val seriesId: String, val rightToLeft: Boolean, val title: String = "")
 
 @Serializable
-internal data class ReaderRoute(
-    val bookId: String,
-    val rightToLeft: Boolean,
-    val incognito: Boolean,
-    val title: String = "",
-)
+internal data class ReaderRoute(val bookId: String, val incognito: Boolean, val title: String = "")
 
 /** Shows the sign-in screen until a server is saved, then the comics on it. */
 @Composable
@@ -92,21 +89,27 @@ private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownload
             onDismiss = progress::onMarkFailureSeen,
         )
     }
+    val openSeries = { series: KomgaSeries ->
+        nav.navigate(BooksRoute(series.id, series.rightToLeft, series.metadata.title))
+    }
+    val openBook = { book: KomgaBook, incognito: Boolean ->
+        nav.navigate(ReaderRoute(book.id, incognito, book.metadata.title))
+    }
     NavHost(
         nav,
-        startDestination = LibrariesRoute,
+        startDestination = TabsRoute,
         enterTransition = { fadeIn(tween(FADE_MILLIS)) },
         exitTransition = { fadeOut(tween(FADE_MILLIS)) },
     ) {
-        composable<LibrariesRoute> {
-            LibrariesScreen(onOpen = { nav.navigate(SeriesRoute(it.id, it.name)) })
+        composable<TabsRoute> {
+            TabsScreen(openBook, openSeries, onOpenLibrary = { nav.navigate(SeriesRoute(it.id, it.name)) })
         }
         composable<SeriesRoute> { entry ->
             val route = entry.toRoute<SeriesRoute>()
             SeriesScreen(
                 libraryId = route.libraryId,
                 title = route.title,
-                onOpen = { nav.navigate(BooksRoute(it.id, it.rightToLeft, it.metadata.title)) },
+                onOpen = openSeries,
                 onBack = nav::navigateUp,
             )
         }
@@ -116,15 +119,13 @@ private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownload
                 seriesId = route.seriesId,
                 title = route.title,
                 rightToLeft = route.rightToLeft,
-                onOpen = { book, incognito ->
-                    nav.navigate(ReaderRoute(book.id, route.rightToLeft, incognito, book.metadata.title))
-                },
+                onOpen = openBook,
                 onBack = nav::navigateUp,
             )
         }
         composable<ReaderRoute> { entry ->
             val route = entry.toRoute<ReaderRoute>()
-            ReaderScreen(route.bookId, route.title, route.rightToLeft, route.incognito, onBack = nav::navigateUp)
+            ReaderScreen(route.bookId, route.title, route.incognito, onBack = nav::navigateUp)
         }
     }
 }

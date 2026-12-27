@@ -136,11 +136,10 @@ class ProgressSaver(
 
     /**
      * Waits until Komga has the last change to this book, or to every book, or it couldn't be sent. Something the user
-     * waits for needs a [limit], because finding out that a server can't be reached takes long.
+     * waits for needs a [limit], because finding out that a server can't be reached takes long. False if that was reached.
      */
-    suspend fun awaitSent(bookId: String? = null, limit: Duration = Duration.INFINITE) {
-        withTimeoutOrNull(limit) { unsent.first { books -> books.keys.none { bookId == null || it.id == bookId } } }
-    }
+    suspend fun awaitSent(bookId: String? = null, limit: Duration = Duration.INFINITE): Boolean =
+        withTimeoutOrNull(limit) { unsent.first { books -> books.keys.none { bookId == null || it.id == bookId } } } != null
 
     companion object {
         /** Turning pages quickly makes one request in this time, not one for each page. */

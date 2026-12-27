@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -74,7 +73,6 @@ import java.net.SocketTimeoutException
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
-import kotlin.math.abs
 
 /** Walks through the real app. */
 class AppTest : WholeAppTest() {
@@ -93,7 +91,7 @@ class AppTest : WholeAppTest() {
         type("Server address", "komga.example.com")
         type("API key", "good-key")
         tap("Connect")
-        waitFor("Comics")
+        waitForLibraries()
     }
 
     private fun signOut() {
@@ -118,7 +116,7 @@ class AppTest : WholeAppTest() {
             signIn()
             waitUntil { downloads.requestCount == 2 }
             screen.recreate()
-            waitFor("Comics")
+            waitFor("Libraries")
             waitABit()
             screen.moveToState(Lifecycle.State.CREATED)
             screen.moveToState(Lifecycle.State.RESUMED)
@@ -135,7 +133,7 @@ class AppTest : WholeAppTest() {
             compose.onNodeWithText("https://komga.example.com").assertIsDisplayed()
             type("API key", "good-key\nMade for the phone.")
             tap("Connect")
-            waitFor("Comics")
+            waitForLibraries()
         }
     }
 
@@ -147,7 +145,7 @@ class AppTest : WholeAppTest() {
             type("Email", " \u200B${FakeKomga.EMAIL}\u200E \nMy account") // Copied text can bring invisible characters.
             type("Password", "\n${FakeKomga.PASSWORD}\n")
             tap("Connect")
-            waitFor("Comics")
+            waitForLibraries()
         }
     }
 
@@ -325,7 +323,7 @@ class AppTest : WholeAppTest() {
             komga.isKomga = true
             type("Server address", "https://komga.example.com")
             tap("Connect")
-            waitFor("Comics")
+            waitForLibraries()
         }
     }
 
@@ -402,6 +400,12 @@ class AppTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             komga.failure = SocketTimeoutException()
+            openTab("Libraries")
+            waitFor(hasText("Can’t reach the server.", substring = true))
+            komga.failure = null
+            tap("Try again")
+            waitFor("Comics")
+            komga.failure = SocketTimeoutException()
             tap("Comics")
             waitFor(hasText("Can’t reach the server.", substring = true))
             komga.failure = null
@@ -422,6 +426,7 @@ class AppTest : WholeAppTest() {
     fun `offers to allow the local network while browsing`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
+            waitForLibraries()
             komga.failure = LocalNetworkException(SocketTimeoutException())
             tap("Comics")
             waitFor("Allow access")
@@ -446,6 +451,7 @@ class AppTest : WholeAppTest() {
     fun `tries again after the local network was declined`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
+            waitForLibraries()
             komga.failure = LocalNetworkException(SocketTimeoutException())
             tap("Comics")
             waitFor("Allow access")
@@ -526,7 +532,7 @@ class AppTest : WholeAppTest() {
         images.memoryCache!!.clear() // As after an app restart.
         komga.imageFailure = SocketTimeoutException()
         ActivityScenario.launch(MainActivity::class.java).use {
-            tap("Comics")
+            openComics()
             tap("Space / Patrol?")
             tap("Issue 1")
             waitUntil { pagesInMemory() == 2 }
@@ -534,21 +540,23 @@ class AppTest : WholeAppTest() {
         }
     }
 
+    /** The cover of a book Komga couldn't read. Home leaves those out, so only the list of books asks for it. */
+    private val coverInList = "/api/v1/books/two/thumbnail"
+
     @Test
     fun `asks about images again each time a book is opened`() {
-        val cover = "/api/v1/series/ser/thumbnail"
         val page = "/api/v1/books/one/pages/1"
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
             waitUntil { pagesInMemory() == 2 }
-            komga.imageVersions += mapOf(cover to 1, page to 1)
-            repeat(2) { compose.onNodeWithContentDescription("Back").performClick(); compose.waitForIdle() }
-            waitFor("Manga")
-            assertEquals("Going back needs no new cover", 1, komga.images.count { it == cover })
+            komga.imageVersions += mapOf(coverInList to 1, page to 1)
             compose.onNodeWithContentDescription("Back").performClick()
-            tap("Comics")
-            waitUntil { komga.sentImages.count { it == cover } == 2 }
+            waitFor("Issue 2")
+            compose.waitForIdle()
+            assertEquals("Going back needs no new cover", 1, komga.images.count { it == coverInList })
+            compose.onNodeWithContentDescription("Back").performClick()
             tap("Space / Patrol?")
+            waitUntil { komga.sentImages.count { it == coverInList } == 2 }
             tap("Issue 1")
             waitUntil { komga.sentImages.count { it == page } == 2 }
         }
@@ -558,7 +566,6 @@ class AppTest : WholeAppTest() {
 
     @Test
     fun `shows images that changed on the server, and only downloads those again`() {
-        val cover = "/api/v1/series/ser/thumbnail"
         val page = "/api/v1/books/one/pages/1"
         val unchanged = "/api/v1/books/one/pages/2"
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -567,14 +574,14 @@ class AppTest : WholeAppTest() {
             waitFor(hasContentDescription("Page 1"))
         }
         images.memoryCache!!.clear() // As after an app restart.
-        komga.imageVersions += mapOf(cover to 1, page to 1)
+        komga.imageVersions += mapOf(coverInList to 1, page to 1)
         ActivityScenario.launch(MainActivity::class.java).use {
-            tap("Comics")
+            openComics()
             tap("Space / Patrol?")
             tap("Issue 1")
             waitUntil { komga.images.count { it == unchanged } == 2 && komga.sentImages.count { it == page } == 2 }
             waitUntil { pagesInMemory() == 2 }
-            assertEquals(2, komga.sentImages.count { it == cover })
+            assertEquals(2, komga.sentImages.count { it == coverInList })
             assertEquals(1, komga.sentImages.count { it == unchanged })
             assertEquals("Komga fails if it only gets the date", emptyList<String>(), komga.pagesSavedSince)
             val shown = images.memoryCache!!.keys.filter { it.key.endsWith(page) }.map { images.memoryCache!![it]!!.image.width }
@@ -603,7 +610,7 @@ class AppTest : WholeAppTest() {
     fun `opens a book from the library and pages through it`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             waitFor("2 books")
             tap("Space / Patrol?")
             waitFor("3 pages")
@@ -625,7 +632,8 @@ class AppTest : WholeAppTest() {
     fun `shows what's unavailable and how far books were read`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            compose.onNodeWithText("USB stick").assertIsDisplayed()
+            openTab("Libraries")
+            waitFor("USB stick")
             compose.onNodeWithText("Unavailable").assertIsDisplayed()
             tap("Comics")
             tap("Manga")
@@ -638,6 +646,7 @@ class AppTest : WholeAppTest() {
     fun `a screen can be used soon after it opens, but not by the second tap of a double tap`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
+            waitForLibraries()
             compose.waitForIdle()
             compose.mainClock.autoAdvance = false
             compose.onNodeWithText("Comics").performClick()
@@ -655,7 +664,7 @@ class AppTest : WholeAppTest() {
     fun `turns the pages of manga the other way`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             tap("Manga")
             tap("Volume 1")
             waitFor(hasContentDescription("Page 1"))
@@ -1551,18 +1560,13 @@ class AppTest : WholeAppTest() {
         }
     }
 
-    private fun hasReadBar(part: Float) = SemanticsMatcher("has a bar at $part") {
-        val bar = it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
-        bar != null && bar.range == 0f..1f && abs(bar.current - part) < 0.001f
-    }
-
     private val anyReadBar = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
     @Test
     fun `a bar shows how much was read, on the page and on the covers of started books`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             tap("Manga")
             waitFor(hasReadBar(42 / 180f)) // Not one for each book: the others weren't started, or are finished.
             assertEquals(1, compose.onAllNodes(anyReadBar).fetchSemanticsNodes().size)
@@ -1583,7 +1587,7 @@ class AppTest : WholeAppTest() {
         komga.progress["novel"] = FakeKomga.Progress(42)
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             tap("Space / Patrol?")
             waitFor("Novel")
             compose.onNode(anyReadBar).assertDoesNotExist()
@@ -1619,7 +1623,7 @@ class AppTest : WholeAppTest() {
     fun `marks a finished book as unread, and forgets the page of a started one`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             tap("Manga")
             holdAndTap("Volume 3", "Mark as unread")
             waitFor("190 pages")
@@ -1793,7 +1797,7 @@ class AppTest : WholeAppTest() {
         }
         val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
-            tap("Comics")
+            openComics()
             tap("Manga")
             holdAndTap("Volume 2", "Read incognito")
             waitFor("42 of 180")
@@ -1813,7 +1817,7 @@ class AppTest : WholeAppTest() {
     fun `a finished book stays read when it's read again incognito`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             tap("Manga")
             holdAndTap("Volume 3", "Read incognito")
             waitFor(hasContentDescription("Page 1"))
@@ -1829,7 +1833,7 @@ class AppTest : WholeAppTest() {
     fun `marks a book as read, whether it was started or not`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             tap("Manga")
             holdAndTap("Volume 1", "Mark as read")
             waitUntil { compose.onAllNodesWithText("Read").fetchSemanticsNodes().size == 2 } // Volume 3 was read before.
@@ -1881,7 +1885,7 @@ class AppTest : WholeAppTest() {
     fun `leaves the list as it was when Komga can't say how far a book was read, until it's shown again`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
-            tap("Comics")
+            openComics()
             tap("Manga")
             komga.knowsProgress = false
             holdAndTap("Volume 2", "Reset progress")
@@ -1899,7 +1903,7 @@ class AppTest : WholeAppTest() {
     fun `opens a book where another device left it, although the list is older`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             tap("Manga")
             waitFor("Page 42 of 180")
             komga.progress["volume2"] = FakeKomga.Progress(100)
@@ -1991,7 +1995,7 @@ class AppTest : WholeAppTest() {
     fun `a book with one page is read once it's open`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             tap("Zebra")
             tap("Strip")
             waitFor("1 of 1")
@@ -2091,15 +2095,16 @@ class AppTest : WholeAppTest() {
 
     @Test
     fun `asks again for a cover that wasn't there yet`() {
-        val cover = "/api/v1/series/ser/thumbnail"
-        komga.missingOnce += cover
+        komga.missingOnce += coverInList
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
-            waitUntil { komga.images.count { it == cover } == 1 }
+            openComics()
+            tap("Space / Patrol?")
+            waitUntil { komga.images.count { it == coverInList } == 1 }
             compose.onNodeWithContentDescription("Back").performClick()
-            tap("Comics")
-            waitUntil { komga.images.count { it == cover } == 2 }
+            tap("Space / Patrol?")
+            waitUntil { komga.sentImages.count { it == coverInList } == 1 }
+            assertEquals(2, komga.images.count { it == coverInList })
         }
     }
 
@@ -2139,7 +2144,7 @@ class AppTest : WholeAppTest() {
             shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(LOCAL_NETWORK_PERMISSION)
             komga.failure = null
             tap("Allow access")
-            waitFor("Comics")
+            waitForLibraries()
         }
     }
 
@@ -2148,7 +2153,7 @@ class AppTest : WholeAppTest() {
         komga.damagedOnce += "/api/v1/books/one/pages/1"
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             tap("Space / Patrol?")
             tap("Issue 1")
             waitFor("Couldn’t load page 1")
@@ -2161,7 +2166,7 @@ class AppTest : WholeAppTest() {
     fun `stays signed in when reopened, until signing out`() {
         ActivityScenario.launch(MainActivity::class.java).use { signIn() }
         ActivityScenario.launch(MainActivity::class.java).use {
-            waitFor("Comics")
+            waitForLibraries()
             compose.onNodeWithContentDescription("More options").performClick()
             tap("Sign out")
             waitFor("Connect to Komga")
@@ -2174,13 +2179,13 @@ class AppTest : WholeAppTest() {
         val cover = "/api/v1/series/ser/thumbnail"
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            tap("Comics")
+            openComics()
             waitUntil { cover in komga.sentImages && images.diskCache!!.size > 0 && images.memoryCache!!.size > 0 }
             compose.onNodeWithContentDescription("Back").performClick()
             // A saved image that Komga then fails to send has to go too.
             images.memoryCache!!.clear()
             komga.missingOnce += cover
-            tap("Comics")
+            openComics()
             waitUntil { cover !in komga.missingOnce && images.memoryCache!!.size > 0 }
             compose.onNodeWithContentDescription("Back").performClick()
             waitFor("Libraries")

@@ -13,6 +13,11 @@ book there next time. If you left a book open and got further on another device,
 hold a book to mark it as read or unread, or use the menu while it's open. You can also read a book incognito, which
 doesn't save your progress. There's no webtoon mode yet.
 
+**Home** is where the app opens, so you can carry on reading right away. It has rows of covers that scroll sideways: the
+books you're reading, the next book in a series once you've finished one, what's new in Komga, a few series you haven't
+started, and the books you finished last. Home covers all your libraries. The other tab lists them, to browse one at a
+time.
+
 **Guided view** shows one panel at a time, dims the rest of the page and hides the clock and Android's buttons. The
 button for it is at the top of an open book, and it stays on for all books until you turn it off. Swipe left or tap the
 right side of the screen for the next panel, and swipe right or tap the left side for the previous one. For manga, it's
@@ -26,6 +31,7 @@ further on another device or finished it.
 
 Browsing, paged reading with zoom, stepping through panels and saving your progress already work. The rest is planned.
 
+- Home: carry on with what you're reading, and see what's new
 - Browse the libraries, series and books on one Komga server
 - Guided view: step through a page panel by panel, zooming in on balloons when the text is too small
 - Bubble zoom: keep the whole page on screen and tap a balloon to enlarge it

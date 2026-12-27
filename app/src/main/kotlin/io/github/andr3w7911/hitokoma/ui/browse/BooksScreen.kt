@@ -42,16 +42,19 @@ fun BooksScreen(
             onLoadMore = model::loadMore,
             insets = insets,
             rightToLeft = rightToLeft,
-            actions = {
-                listOf(Action(stringResource(R.string.read_incognito), dropUnlessResumed { onOpen(it, true) })) +
-                    markActions(it.readProgress, { model.markRead(it) }, { model.markUnread(it) })
-            },
+            actions = { bookActions(it, { onOpen(it, true) }, { model.markRead(it) }, { model.markUnread(it) }) },
         )
     }
 }
 
+/** What the user can do with a book that isn't open, other than reading it. */
+@Composable
+fun bookActions(book: KomgaBook, onReadIncognito: () -> Unit, onMarkRead: () -> Unit, onMarkUnread: () -> Unit) =
+    listOf(Action(stringResource(R.string.read_incognito), dropUnlessResumed(block = onReadIncognito))) +
+        markActions(book.readProgress, onMarkRead, onMarkUnread)
+
 /** How much was read of a book that's started but not finished. */
-private fun readPart(book: KomgaBook): Float? {
+fun readPart(book: KomgaBook): Float? {
     val saved = book.readProgress ?: return null
     return if (saved.completed || !book.hasPages) null else saved.page.toFloat() / book.media.pagesCount
 }

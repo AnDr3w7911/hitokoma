@@ -1,6 +1,7 @@
 package io.github.andr3w7911.hitokoma
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -17,6 +18,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
@@ -104,7 +106,7 @@ class FakeKomga(apiKey: String) {
     private class Book(
         val id: String,
         val seriesId: String,
-        val title: String,
+        @Volatile var title: String,
         @Volatile var pages: Int,
         val status: String = "READY",
         val profile: String = "DIVINA",
@@ -112,6 +114,19 @@ class FakeKomga(apiKey: String) {
         /** An ebook made of text has none, although Komga estimates a number. */
         val pagesToShow get() = if (profile == "EPUB") 0 else pages
     }
+
+    private class Series(val id: String, val title: String, val booksCount: Int, val direction: String = "")
+
+    private val series = listOf(
+        Series("ser", "Space / Patrol?", booksCount = 2, direction = "LEFT_TO_RIGHT"),
+        Series("manga", "Manga", booksCount = 3, direction = "RIGHT_TO_LEFT"),
+        Series("zebra", "Zebra", booksCount = 1),
+    )
+
+    /** How often the app asked for random series. */
+    @Volatile
+    var randomPicks = 0
+        private set
 
     private val books = listOf(
         Book("one", "ser", "Issue 1", pages = 3),
@@ -122,6 +137,13 @@ class FakeKomga(apiKey: String) {
         Book("volume3", "manga", "Volume 3", pages = 190),
         Book("strip", "zebra", "Strip", pages = 1),
     )
+
+    /** Books and series whose files are gone. Komga keeps them until its trash is emptied. */
+    val deleted = CopyOnWriteArrayList<String>()
+
+    fun rename(bookId: String, title: String) {
+        books.first { it.id == bookId }.title = title
+    }
 
     /** Puts a file with another number of [pages] in a book's place. Komga then moves the saved page. */
     fun replaceFile(bookId: String, pages: Int) {
@@ -170,6 +192,9 @@ class FakeKomga(apiKey: String) {
     @Volatile
     var isKomga = true
 
+    /** The paths Komga has a problem with. */
+    val broken = CopyOnWriteArrayList<String>()
+
     /** What every request for an image fails with, if set. */
     @Volatile
     var imageFailure: IOException? = null
@@ -191,6 +216,7 @@ class FakeKomga(apiKey: String) {
                 respond("<!doctype html><title>Komga</title>", headers = headersOf(HttpHeaders.ContentType, "text/html;charset=UTF-8"))
             !path.startsWith("/api/") -> respondError(HttpStatusCode.MethodNotAllowed)
             !signedIn -> respondError(HttpStatusCode.Unauthorized)
+            path in broken -> respondError(HttpStatusCode.InternalServerError)
             path == KEYS -> makeKey(request)
             path.startsWith("$KEYS/") && request.method == HttpMethod.Delete -> when {
                 !mayRemoveKeys -> respondError(HttpStatusCode.InternalServerError)
@@ -214,7 +240,7 @@ class FakeKomga(apiKey: String) {
                     else -> {
                         sentImages += path
                         respond(
-                            pageImage?.takeIf { isPage } ?: png(width = 20 + (imageVersions[path] ?: 0)),
+                            pageImage?.takeIf { isPage } ?: png(20 + (imageVersions[path] ?: 0), if (isPage) Color.TRANSPARENT else Color.BLUE),
                             headers = headers {
                                 append(HttpHeaders.ContentType, "image/png")
                                 append(HttpHeaders.ETag, etag)
@@ -224,22 +250,83 @@ class FakeKomga(apiKey: String) {
                     }
                 }
             }
-            path.startsWith("$BOOKS/") && path != "$BOOKS/list" -> answerAboutBook(request)
+            path == "$SERIES/list" -> respondJson(findSeries(request))
+            path == "$BOOKS/list" -> respondJson(findBooks(request))
+            path == "$BOOKS/ondeck" -> respondJson(slice(request, booksOnDeck().map { it.toJson() }))
+            path.startsWith("$BOOKS/") -> answerAboutBook(request)
             else -> {
-                // Searches say what they're looking for in the body.
-                val id = Regex(""""(?:libraryId|seriesId)":\{"operator":"is","value":"(\w+)"""")
-                    .find(request.body.toByteArray().decodeToString())
-                val question = listOfNotNull(path, id?.value?.substringBefore(':')?.trim('"'), id?.groupValues?.get(1), request.url.parameters["page"])
-                val answer = if (path == "$BOOKS/list") booksIn(id!!.groupValues[1]) else answers[question.joinToString(" ")]
-                when {
-                    answer != null -> respond(answer, headers = headersOf(HttpHeaders.ContentType, "application/json"))
-                    path.endsWith("/list") ->
-                        respond("""{"content":[],"last":true}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
-                    else -> respondError(HttpStatusCode.NotFound)
-                }
+                val answer = answers[path] ?: series.find { path == "$SERIES/${it.id}" }?.toJson()
+                if (answer != null) respondJson(answer) else respondError(HttpStatusCode.NotFound)
             }
         }
     }
+
+    private fun MockRequestHandleScope.respondJson(answer: String) =
+        respond(answer, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+
+    /** The part of these [items] that the app asked for, or one of another [size]. */
+    private fun slice(request: HttpRequestData, items: List<String>, size: Int? = null): String {
+        val slices = items.chunked(size ?: request.url.parameters["size"]!!.toInt())
+        val index = request.url.parameters["page"]?.toInt() ?: 0
+        val content = slices.getOrNull(index).orEmpty().joinToString(",", "[", "]")
+        return """{"content":$content,"last":${index >= slices.lastIndex}}"""
+    }
+
+    /** The values a search asks for, by field. All of them leave out what's deleted. */
+    private suspend fun HttpRequestData.where(): Map<String, String> {
+        val condition = Json.parseToJsonElement(body.toByteArray().decodeToString()).jsonObject.getValue("condition")
+        val fields = condition.jsonObject.getValue("allOf").jsonArray.flatMap { it.jsonObject.entries }
+        check(fields.any { it.key == "deleted" })
+        return fields.mapNotNull { (field, how) -> how.jsonObject["value"]?.let { field to it.jsonPrimitive.content } }.toMap()
+    }
+
+    private suspend fun findSeries(request: HttpRequestData): String {
+        val where = request.where()
+        val started = books.filter { progress[it.id] != null }.map { it.seriesId }
+        val found = series.filter {
+            it.id !in deleted && where["libraryId"] in listOf(null, "lib") &&
+                (where["readStatus"] == null || where["readStatus"] == "UNREAD" && it.id !in started)
+        }
+        val sorted = when (val sort = request.url.parameters["sort"]) {
+            "metadata.titleSort,asc" -> found
+            "lastModified,desc" -> found.reversed()
+            "random,asc" -> found.also { randomPicks++ }
+            else -> error("Can't sort by $sort")
+        }
+        // The list of a library comes in two slices.
+        return slice(request, sorted.map { it.toJson() }, size = if ("libraryId" in where) 2 else null)
+    }
+
+    private fun Series.toJson() =
+        """{"id":"$id","booksCount":$booksCount,"metadata":{"title":"$title","readingDirection":"$direction"}}"""
+
+    private suspend fun findBooks(request: HttpRequestData): String {
+        val where = request.where()
+        val found = books.filter { book ->
+            book.id !in deleted &&
+                where["seriesId"] in listOf(null, book.seriesId) &&
+                where["mediaStatus"] in listOf(null, book.status) &&
+                when (where["readStatus"]) {
+                    null -> true
+                    "UNREAD" -> progress[book.id] == null
+                    "IN_PROGRESS" -> progress[book.id]?.completed == false
+                    "READ" -> progress[book.id]?.completed == true
+                    else -> false
+                }
+        }
+        val sorted = when (val sort = request.url.parameters["sort"]) {
+            "metadata.numberSort,asc" -> found
+            "createdDate,desc" -> found.reversed()
+            "readProgress.readDate,desc" -> found.sortedByDescending { progress.getValue(it.id).lastModified }
+            else -> error("Can't sort by $sort")
+        }
+        return slice(request, sorted.map { it.toJson() })
+    }
+
+    /** The first unread book of each series with a finished book and none in progress. That can be a deleted one. */
+    private fun booksOnDeck() = books.groupBy { it.seriesId }.values
+        .filter { series -> series.any { progress[it.id]?.completed == true } && series.none { progress[it.id]?.completed == false } }
+        .mapNotNull { series -> series.find { progress[it.id] == null } }
 
     private suspend fun MockRequestHandleScope.makeKey(request: HttpRequestData): HttpResponseData {
         askedForKey.complete(Unit)
@@ -297,26 +384,18 @@ class FakeKomga(apiKey: String) {
         val saved = progress[id]?.let {
             """{"page":${it.page},"completed":${it.completed},"lastModified":"${it.lastModified}"}"""
         }
-        return """{"id":"$id","seriesId":"$seriesId","media":$media,"metadata":{"title":"$title"},"readProgress":$saved}"""
+        val series = """"seriesId":"$seriesId","seriesTitle":"${series.first { it.id == seriesId }.title}""""
+        return """{"id":"$id",$series,"media":$media,"metadata":{"title":"$title"},"readProgress":$saved,"deleted":${id in deleted}}"""
     }
-
-    private fun booksIn(seriesId: String) =
-        books.filter { it.seriesId == seriesId }.joinToString(",", """{"content":[""", """],"last":true}""") { it.toJson() }
 
     private val answers = mapOf(
         "/api/v2/users/me" to """{"id":"1","email":"me@example.com","roles":["USER"]}""",
         "/api/v1/libraries" to """[{"id":"lib","name":"Comics","unavailable":false},{"id":"usb","name":"USB stick","unavailable":true}]""",
-        "/api/v1/series/list libraryId lib 0" to
-            """{"content":[
-                {"id":"ser","booksCount":2,"metadata":{"title":"Space / Patrol?","readingDirection":"LEFT_TO_RIGHT"}},
-                {"id":"manga","booksCount":3,"metadata":{"title":"Manga","readingDirection":"RIGHT_TO_LEFT"}}
-            ],"last":false}""",
-        "/api/v1/series/list libraryId lib 1" to
-            """{"content":[{"id":"zebra","booksCount":1,"metadata":{"title":"Zebra","readingDirection":""}}],"last":true}""",
     )
 
-    private fun png(width: Int): ByteArray = ByteArrayOutputStream().use { out ->
-        Bitmap.createBitmap(width, 30, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
+    private fun png(width: Int, color: Int): ByteArray = ByteArrayOutputStream().use { out ->
+        val image = Bitmap.createBitmap(width, 30, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        image.compress(Bitmap.CompressFormat.PNG, 100, out)
         out.toByteArray()
     }
 
@@ -326,6 +405,7 @@ class FakeKomga(apiKey: String) {
         const val OWN_KEY = "Made by the user"
         private const val KEYS = "/api/v2/users/me/api-keys"
         private const val BOOKS = "/api/v1/books"
+        private const val SERIES = "/api/v1/series"
         private val BASIC_LOGIN = "Basic " + Base64.getEncoder().encodeToString("$EMAIL:$PASSWORD".encodeToByteArray())
         private val saves = AtomicLong()
         const val LAST_MODIFIED = "Mon, 21 Dec 2026 08:00:00 GMT"

@@ -11,7 +11,9 @@ import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.detection.ModelFiles
 import io.github.andr3w7911.hitokoma.detection.OnnxPanelDetector
 import io.github.andr3w7911.hitokoma.detection.PanelDetector
+import io.github.andr3w7911.hitokoma.ui.SignOutViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.BooksViewModel
+import io.github.andr3w7911.hitokoma.ui.browse.HomeViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
 import io.github.andr3w7911.hitokoma.ui.connect.ConnectViewModel
@@ -77,6 +79,8 @@ val appModule = module {
     single { PageDetections(get(), get(), detectionVersion(modelSources(get()))) }
 
     viewModelOf(::ConnectViewModel)
+    viewModelOf(::SignOutViewModel)
+    viewModelOf(::HomeViewModel)
     viewModelOf(::LibrariesViewModel)
     viewModel { (libraryId: String) -> SeriesViewModel(libraryId, get()) }
     viewModel { (seriesId: String) -> BooksViewModel(seriesId, get(), get(), get()) }

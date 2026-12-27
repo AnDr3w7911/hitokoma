@@ -90,7 +90,6 @@ private const val BARS_MILLIS = 3_000L
 fun ReaderScreen(
     bookId: String,
     title: String,
-    rightToLeft: Boolean,
     incognito: Boolean,
     onBack: () -> Unit,
     model: ReaderViewModel = koinViewModel { parametersOf(bookId, incognito) },
@@ -108,7 +107,7 @@ fun ReaderScreen(
             onMarkRead = dropUnlessResumed { model.markRead(); onBack() },
             onMarkUnread = dropUnlessResumed { model.markUnread(); onBack() },
         )
-        Book(book, title, rightToLeft, incognito, actions, onBack, model, panels)
+        Book(book, title, incognito, actions, onBack, model, panels)
         return
     }
     if (state !is Load.Loading) ScreenDirection() // Meanwhile, it stays as it was when Android stopped the app.
@@ -131,7 +130,6 @@ fun ReaderScreen(
 private fun Book(
     book: OpenBook,
     title: String,
-    rightToLeft: Boolean,
     incognito: Boolean,
     actions: List<Action>,
     onBack: () -> Unit,
@@ -139,6 +137,7 @@ private fun Book(
     panels: PanelsViewModel,
 ) {
     val pages = book.pages
+    val rightToLeft = book.rightToLeft
     val pager = rememberPagerState(initialPage = book.start) { pages.size }
     // A page that's still moving may go back, so it doesn't count yet, unless the user let go of it and leaves meanwhile.
     // This starts with the page the book opens at, as `onPageShown` needs.

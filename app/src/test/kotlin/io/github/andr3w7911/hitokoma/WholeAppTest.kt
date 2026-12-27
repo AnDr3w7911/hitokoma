@@ -7,8 +7,11 @@ import android.os.Bundle
 import android.os.Parcel
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -47,6 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.nio.ByteBuffer
+import kotlin.math.abs
 
 /** For tests that use the real app, with only the server and the Android Keystore replaced. */
 @RunWith(RobolectricTestRunner::class)
@@ -77,7 +81,7 @@ abstract class WholeAppTest {
         loadKoinModules(
             module {
                 single<HttpClientEngine> { komga.engine }
-                viewModel { LibrariesViewModel(get(), get()).apply { addCloseable { librariesClosed = true } } }
+                viewModel { LibrariesViewModel(get()).apply { addCloseable { librariesClosed = true } } }
                 single<SecretCipher> {
                     object : SecretCipher {
                         override fun encrypt(plain: String) = plain.reversed()
@@ -146,7 +150,25 @@ abstract class WholeAppTest {
         type("Email", FakeKomga.EMAIL)
         type("Password", FakeKomga.PASSWORD)
         tap("Connect")
+        waitFor("Libraries")
+    }
+
+    protected fun openTab(name: String) {
+        val tab = hasText(name) and isSelectable()
+        waitFor(tab)
+        compose.onNode(tab).performClick()
+    }
+
+    /** The tabs are there right after signing in. The libraries only are if the saved address and key work. */
+    protected fun waitForLibraries() {
+        openTab("Libraries")
         waitFor("Comics")
+    }
+
+    /** Opens the list of series in the library called Comics. */
+    protected fun openComics() {
+        waitForLibraries()
+        tap("Comics")
     }
 
     /** Where a page is, including what doesn't fit on the screen. */
@@ -157,6 +179,11 @@ abstract class WholeAppTest {
     }
 
     /** Presses and holds a book in the list, then taps what that offers. */
+    protected fun hasReadBar(part: Float) = SemanticsMatcher("has a bar at $part") {
+        val bar = it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
+        bar != null && bar.range == 0f..1f && abs(bar.current - part) < 0.001f
+    }
+
     protected fun holdAndTap(book: String, action: String) {
         waitFor(book)
         compose.onNodeWithText(book).performTouchInput { longClick() }
@@ -165,14 +192,14 @@ abstract class WholeAppTest {
 
     protected fun openIssue1() {
         signIn()
-        tap("Comics")
+        openComics()
         tap("Space / Patrol?")
         tap("Issue 1")
     }
 
     protected fun openManga(volume: String) {
         signIn()
-        tap("Comics")
+        openComics()
         tap("Manga")
         tap(volume)
     }

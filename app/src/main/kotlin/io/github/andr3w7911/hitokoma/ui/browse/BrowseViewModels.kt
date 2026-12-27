@@ -1,13 +1,9 @@
 package io.github.andr3w7911.hitokoma.ui.browse
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.andr3w7911.hitokoma.ProgressSaver
-import io.github.andr3w7911.hitokoma.SignOut
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
@@ -18,22 +14,11 @@ import io.github.andr3w7911.hitokoma.ui.Loader
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-class LibrariesViewModel(api: KomgaApi, private val signOut: SignOut) : ViewModel() {
+class LibrariesViewModel(api: KomgaApi) : ViewModel() {
     private val loader = Loader(viewModelScope) { api.libraries() }
     val state = loader.state
 
     fun retry() = loader.load()
-
-    var signOutFailed by mutableStateOf(false)
-        private set
-
-    fun signOut() {
-        viewModelScope.launch { signOutFailed = !signOut.invoke() }
-    }
-
-    fun onSignOutFailureSeen() {
-        signOutFailed = false
-    }
 }
 
 /** Something with a cover: a series or a book. */

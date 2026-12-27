@@ -14,8 +14,10 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Removing that key when signing out | `DELETE /api/v2/users/me/api-keys/{id}` |
 | Checking an address and key before saving them | `GET /api/v2/users/me` |
 | Libraries | `GET /api/v1/libraries` |
-| Series in a library | `POST /api/v1/series/list` |
-| Books in a series | `POST /api/v1/books/list` |
+| Series in a library, recent ones, and random ones that weren't started | `POST /api/v1/series/list` |
+| One series, for its reading direction | `GET /api/v1/series/{id}` |
+| Books in a series, new ones, and those started or finished | `POST /api/v1/books/list` |
+| The next book in each series with a finished one | `GET /api/v1/books/ondeck` |
 | How far a book was read | `GET /api/v1/books/{id}` |
 | Saving how far a book was read, or marking it as read | `PATCH /api/v1/books/{id}/read-progress` |
 | Marking a book as unread, or resetting its progress | `DELETE /api/v1/books/{id}/read-progress` |
@@ -97,16 +99,25 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
 - **Lists can shift.** If something is added while the user scrolls, an item can come back in the next part.
 - **Deleted items are still listed.** Files that went missing stay in Komga until its trash is emptied. The searches
   leave them out with a `deleted` condition.
+- **The next book can be a deleted one,** or one without pages. `/books/ondeck` has the first unread book of each series,
+  whatever its state, and no second choice. If the app can't open it, it searches that series for the next one it can.
+  A series that's in the middle of a book isn't in `/books/ondeck` at all.
+- **Komga can't leave out ebooks made of text.** A search can ask for `mediaStatus` `READY` and for a `mediaProfile`, but
+  an ebook made of images has the same profile. So the app drops the others itself, and asks for more if few are left.
+- **Series can be sorted at random,** with `sort=random,asc`. The API description doesn't say so. Every request gives
+  another order, so it only works for a list that's loaded in one go. Books can't be sorted that way.
+- **An unknown sort order isn't an error.** Komga leaves it out and answers in whatever order it likes.
 - **Not every book is ready.** Only `media.status` of `READY` can be opened. The others are `UNKNOWN` (not analyzed
   yet), `OUTDATED`, `ERROR` and `UNSUPPORTED`.
 - **Some formats need converting.** Pages are sent as they're stored. Add `?convert=jpeg` for a format Android 10 can't
   show, such as JPEG XL.
 - **Reading direction belongs to the series,** not the book: `LEFT_TO_RIGHT`, `RIGHT_TO_LEFT`, `VERTICAL`, `WEBTOON` or
-  empty.
+  empty. A book only has its `seriesId`, so the reader asks for the series too.
 - **Komga itself speaks plain HTTP,** on port 25600 unless changed. HTTPS usually comes from a reverse proxy in front of
   it. The address can also have a base path, such as `https://example.com/komga`.
 
-A search body looks like this, with `seriesId` in place of `libraryId` for books:
+A search body looks like this. `seriesId` works the same way for books, and so does `readStatus`, which is `UNREAD`,
+`IN_PROGRESS` or `READ`:
 
 ```json
 {

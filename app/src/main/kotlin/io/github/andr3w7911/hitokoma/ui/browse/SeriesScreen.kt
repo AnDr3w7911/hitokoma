@@ -25,9 +25,7 @@ fun SeriesScreen(
         CoverGrid(
             list = list,
             id = { it.id },
-            caption = {
-                Caption(it.metadata.title, pluralStringResource(R.plurals.series_books, it.booksCount, it.booksCount))
-            },
+            caption = { seriesCaption(it) },
             emptyText = stringResource(R.string.series_empty),
             onOpen = onOpen,
             onLoadMore = model::loadMore,
@@ -35,3 +33,7 @@ fun SeriesScreen(
         )
     }
 }
+
+@Composable
+fun seriesCaption(series: KomgaSeries) =
+    Caption(series.metadata.title, pluralStringResource(R.plurals.series_books, series.booksCount, series.booksCount))

@@ -97,7 +97,7 @@ class ConnectViewModel(
         error = null
     }
 
-    /** Signs in to Komga and saves the address and API key. Saving opens the libraries. */
+    /** Signs in to Komga and saves the address and API key. Saving opens Home. */
     fun connect() {
         if (connecting) return
         tries++

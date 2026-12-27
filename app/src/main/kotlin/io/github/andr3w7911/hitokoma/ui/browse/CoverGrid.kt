@@ -31,12 +31,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.dropUnlessResumed
 import coil3.compose.AsyncImage
+import coil3.memory.MemoryCache
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import io.github.andr3w7911.hitokoma.R
@@ -48,6 +52,7 @@ import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.LoadedList
 import io.github.andr3w7911.hitokoma.ui.ReadBar
 import java.util.UUID
+import kotlin.math.ceil
 
 /**
  * What a cell shows under its cover, and with [progress] a bar on it, from 0 to 1. A cell that isn't [enabled] is dimmed.
@@ -99,19 +104,14 @@ fun <T> CoverGrid(
             if (index >= list.items.size - LOAD_AHEAD && error == null) {
                 LaunchedEffect(list.items.size) { onLoadMore() }
             }
-            Box {
-                val offered = actions(covered.item)
-                var menuOpen by remember { mutableStateOf(false) }
-                Cell(
-                    covered.coverUrl,
-                    visit,
-                    caption(covered.item),
-                    rightToLeft,
-                    onClick = { onOpen(covered.item) },
-                    onLongClick = if (offered.isNotEmpty()) ({ menuOpen = true }) else null,
-                )
-                ActionMenu(menuOpen, offered, onDismiss = { menuOpen = false })
-            }
+            CoverCell(
+                covered.coverUrl,
+                visit,
+                caption(covered.item),
+                onClick = { onOpen(covered.item) },
+                rightToLeft = rightToLeft,
+                actions = actions(covered.item),
+            )
         }
         if (error != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -123,16 +123,49 @@ fun <T> CoverGrid(
     }
 }
 
+/**
+ * One cover. Pressing and holding it offers its [actions], if it has any. A cover in memory is used without asking the
+ * server for the rest of the [visit].
+ */
+@Composable
+fun CoverCell(
+    coverUrl: String,
+    visit: String,
+    caption: Caption,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    rightToLeft: Boolean = false,
+    detailLines: Int = Int.MAX_VALUE,
+    actions: List<Action> = emptyList(),
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Cell(
+            coverUrl,
+            visit,
+            caption,
+            rightToLeft,
+            detailLines,
+            onClick,
+            onLongClick = if (actions.isNotEmpty()) ({ menuOpen = true }) else null,
+        )
+        ActionMenu(menuOpen, actions, onDismiss = { menuOpen = false })
+    }
+}
+
 @Composable
 private fun Cell(
     coverUrl: String,
     visit: String,
     caption: Caption,
     rightToLeft: Boolean,
+    detailLines: Int,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
 ) {
     val context = LocalPlatformContext.current
+    // Stays on screen while the server is asked about it again on another visit.
+    var shown by remember(coverUrl) { mutableStateOf<MemoryCache.Key?>(null) }
     Column(
         Modifier
             .clip(MaterialTheme.shapes.small)
@@ -148,8 +181,13 @@ private fun Cell(
         Box(Modifier.clip(MaterialTheme.shapes.small)) {
             AsyncImage(
                 model = remember(coverUrl, visit) {
-                    ImageRequest.Builder(context).data(coverUrl).memoryCacheKeyExtra("visit", visit).build()
+                    ImageRequest.Builder(context)
+                        .data(coverUrl)
+                        .memoryCacheKeyExtra("visit", visit)
+                        .placeholderMemoryCacheKey(shown)
+                        .build()
                 },
+                onSuccess = { shown = it.result.memoryCacheKey },
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -169,8 +207,19 @@ private fun Cell(
             caption.detail,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = detailLines,
+            overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/** How high a cell of this [width] gets with a long title and one line of detail, however short the others are. */
+@Composable
+fun coverCellHeight(width: Dp): Dp = with(LocalDensity.current) {
+    // Android makes large text grow less than small text, but the space between lines grows like the text in them.
+    fun lineOf(style: TextStyle) = ceil(style.fontSize.toPx() * (style.lineHeight.value / style.fontSize.value))
+    val lines = MaterialTheme.typography.run { lineOf(bodyMedium) * 2 + lineOf(bodySmall) }
+    width / COVER_RATIO + lines.toDp() + 4.dp // The last is the space between the cover and both texts.
 }
 
 private const val COVER_RATIO = 0.65f
