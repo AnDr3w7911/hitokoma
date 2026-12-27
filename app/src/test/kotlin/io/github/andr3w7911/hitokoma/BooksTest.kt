@@ -22,6 +22,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.net.SocketTimeoutException
 
@@ -141,6 +142,24 @@ class BooksTest : WholeAppTest() {
             compose.onNodeWithText("Crossover / 1").assertIsDisplayed()
             goBack()
             waitForCovers(listOf("Crossover / 1", "4 books"))
+        }
+    }
+
+    @Test
+    fun `never asks for the cover of a read list without books, because Komga wouldn't stop making it`() {
+        komga.readLists["Empty"] = emptyList()
+        komga.readLists["Full"] = listOf("one")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openTabOf("All libraries", tab = "Read lists")
+            waitForCovers(listOf("Empty", "0 books"), listOf("Full", "1 book"))
+            waitUntil { "/api/v1/readlists/Full/thumbnail" in komga.sentImages }
+            tapCover("Empty")
+            waitFor("This read list is empty.")
+            goBack()
+            waitFor(cover("Empty"))
+            waitABit()
+            assertFalse("/api/v1/readlists/Empty/thumbnail" in komga.images)
         }
     }
 

@@ -183,7 +183,9 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
 
     fun seriesCoverUrl(seriesId: String) = url("/api/v1/series/${seriesId.encodeURLPathPart()}/thumbnail")
 
-    fun readListCoverUrl(readListId: String) = url("$READ_LISTS/${readListId.encodeURLPathPart()}/thumbnail")
+    /** Null for a list without books. Komga would never stop making that cover, even after the app has given up. */
+    fun readListCoverUrl(list: KomgaReadList): String? =
+        if (list.bookIds.isEmpty()) null else url("$READ_LISTS/${list.id.encodeURLPathPart()}/thumbnail")
 
     fun bookCoverUrl(bookId: String) = url("/api/v1/books/${bookId.encodeURLPathPart()}/thumbnail")
 

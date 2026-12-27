@@ -194,6 +194,12 @@ class KomgaApiTest {
         )
     }
 
+    @Test fun `has no cover for a read list without books`() {
+        val list = KomgaReadList("r/1", "Crossover", listOf("a"))
+        assertEquals("https://example.com/komga/api/v1/readlists/r%2F1/thumbnail", api.readListCoverUrl(list))
+        assertNull(api.readListCoverUrl(list.copy(bookIds = emptyList())))
+    }
+
     @Test fun `lists the books of a read list that aren't deleted, in the order Komga sends them`() = runTest {
         body = slice(listOf(book("b"), book("a")), last = true)
         assertEquals(listOf("b", "a"), api.readListBooks("r/1", index = 1).content.map { it.id })

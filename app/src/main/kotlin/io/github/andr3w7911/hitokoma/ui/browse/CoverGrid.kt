@@ -129,7 +129,7 @@ fun <T> CoverGrid(
  */
 @Composable
 fun CoverCell(
-    coverUrl: String,
+    coverUrl: String?,
     visit: String,
     caption: Caption,
     onClick: () -> Unit,
@@ -155,7 +155,7 @@ fun CoverCell(
 
 @Composable
 private fun Cell(
-    coverUrl: String,
+    coverUrl: String?,
     visit: String,
     caption: Caption,
     rightToLeft: Boolean,

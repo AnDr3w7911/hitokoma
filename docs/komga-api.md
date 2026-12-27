@@ -144,8 +144,11 @@ A search body looks like this. `seriesId` works the same way for books, and so d
   wouldn't make sense with gaps.
 - **Deleted books stay in the list too.** `deleted=false` leaves them out of `/readlists/{id}/books`, but `bookIds` still
   has them. So a list can say it has more books than it shows.
-- **A cover is made of the first four books,** unless someone uploaded one. Komga makes it again for each request, so it's
-  never missing, but it takes longer than other covers.
+- **A cover is made of the first four books,** unless someone uploaded one. Komga makes it again for each request, so it
+  takes longer than other covers.
+- **Never ask for the cover of a list without books.** Komga (1.30.3) then looks for four books forever. That keeps a
+  CPU core busy until Komga is restarted, even after the app has given up. Such lists only exist if "Delete empty read
+  lists after scan" is off in Komga's settings, and `/readlists` only has them without `library_id`.
 
 ## Staying ready for Komga 2.0
 

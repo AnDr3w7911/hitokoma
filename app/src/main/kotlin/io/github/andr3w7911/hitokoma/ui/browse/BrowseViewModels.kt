@@ -71,10 +71,10 @@ class LibrariesViewModel(api: KomgaApi, private val store: ServerStore) : ViewMo
     override fun onCleared() = viewModelStore.clear()
 }
 
-/** Something with a cover: a series, a book or a read list. */
-data class Covered<T>(val item: T, val coverUrl: String)
+/** Something with a cover: a series, a book or a read list. Its place stays blank if [coverUrl] is null. */
+data class Covered<T>(val item: T, val coverUrl: String?)
 
-private fun <T> KomgaSlice<T>.withCovers(coverUrl: (T) -> String) =
+private fun <T> KomgaSlice<T>.withCovers(coverUrl: (T) -> String?) =
     KomgaSlice(content.map { Covered(it, coverUrl(it)) }, last)
 
 class SeriesViewModel(library: PickedLibrary, api: KomgaApi) : ViewModel() {
@@ -88,7 +88,7 @@ class SeriesViewModel(library: PickedLibrary, api: KomgaApi) : ViewModel() {
 
 class ReadListsViewModel(library: PickedLibrary, api: KomgaApi) : ViewModel() {
     private val loader = ListLoader<Covered<KomgaReadList>>(viewModelScope, { it.item.id }) { index ->
-        api.readLists(library.id, index).withCovers { api.readListCoverUrl(it.id) }
+        api.readLists(library.id, index).withCovers { api.readListCoverUrl(it) }
     }
     val state = loader.state
 

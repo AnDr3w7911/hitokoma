@@ -16,6 +16,7 @@ import io.ktor.http.decodeURLPart
 import io.ktor.http.headers
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
@@ -259,6 +260,8 @@ class FakeKomga(apiKey: String) {
             path.endsWith("/thumbnail") || isPage -> {
                 images += path
                 slowImages[path]?.await()
+                // Komga never gets done with the cover of a read list without books.
+                if (readLists.any { (name, ids) -> ids.isEmpty() && path == "$READ_LISTS/$name/thumbnail" }) awaitCancellation()
                 imageFailure?.let { throw it }
                 if (isPage) request.headers[HttpHeaders.IfModifiedSince]?.let { pagesSavedSince += it }
                 val etag = "\"${imageVersions[path] ?: 0}\""
