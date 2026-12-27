@@ -3,6 +3,7 @@ package io.github.andr3w7911.hitokoma.ui.browse
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -38,6 +39,7 @@ fun TabsScreen(
     onOpenBook: (book: KomgaBook, incognito: Boolean) -> Unit,
     onOpenSeries: (KomgaSeries) -> Unit,
     onOpenReadList: (KomgaReadList) -> Unit,
+    onSearch: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var isPicking by rememberSaveable { mutableStateOf(false) }
@@ -45,10 +47,14 @@ fun TabsScreen(
     BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
     Scaffold(
         topBar = {
+            val actions: @Composable RowScope.() -> Unit = {
+                SearchButton(onSearch)
+                SignOutMenu()
+            }
             if (tab == Tab.Home) {
-                TitleBar(stringResource(tab.title)) { SignOutMenu() }
+                TitleBar(stringResource(tab.title), actions = actions)
             } else {
-                LibraryTitleBar(stringResource(tab.title), isPicking, onPick = { isPicking = true })
+                LibraryTitleBar(stringResource(tab.title), isPicking, onPick = { isPicking = true }, actions)
             }
         },
         bottomBar = {

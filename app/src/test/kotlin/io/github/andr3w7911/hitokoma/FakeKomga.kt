@@ -218,6 +218,12 @@ class FakeKomga(apiKey: String) {
     @Volatile
     var readyToListBooks = CompletableDeferred(Unit)
 
+    /** Every search for a text that the app asked for, as it was sent. There's one for each kind of result. */
+    val searches = CopyOnWriteArrayList<String>()
+
+    /** Searches that Komga looks up right away, but answers only once this completes. */
+    val slowSearches = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
     /** What every request fails with, if set. */
     @Volatile
     var failure: IOException? = null
@@ -331,11 +337,25 @@ class FakeKomga(apiKey: String) {
         return fields.mapNotNull { (field, how) -> how.jsonObject["value"]?.let { field to it.jsonPrimitive.content } }.toMap()
     }
 
+    /** The text a search is for, if any, or else null. */
+    private suspend fun HttpRequestData.text(): String? =
+        Json.parseToJsonElement(body.toByteArray().decodeToString()).jsonObject["fullTextSearch"]?.jsonPrimitive?.content
+
+    /** Gives this [answer] to a search for a [text] as soon as Komga is ready for that. */
+    private suspend fun answerSearch(text: String?, answer: String): String {
+        if (text == null) return answer
+        searches += text
+        slowSearches[text]?.await()
+        return answer
+    }
+
     private suspend fun findSeries(request: HttpRequestData): String {
         val where = request.where()
+        val text = request.text()
+        val search = text?.let { FakeSearch(it, field = "title") }
         val started = books.filter { progress[it.id] != null }.map { it.seriesId }
         val found = series.filter {
-            it.id !in deleted && where["libraryId"] in listOf(null, it.libraryId) &&
+            it.id !in deleted && where["libraryId"] in listOf(null, it.libraryId) && search?.finds(it.title) != false &&
                 (where["readStatus"] == null || where["readStatus"] == "UNREAD" && it.id !in started)
         }
         val sort = request.url.parameters["sort"]
@@ -343,10 +363,11 @@ class FakeKomga(apiKey: String) {
             "metadata.titleSort,asc" -> found
             "lastModified,desc" -> found.reversed()
             "random,asc" -> found.also { randomPicks++ }
+            null if search != null -> found
             else -> error("Can't sort by $sort")
         }
         // The list by title comes in two slices.
-        return slice(request, sorted.map { it.toJson() }, size = if (sort == "metadata.titleSort,asc") 2 else null)
+        return answerSearch(text, slice(request, sorted.map { it.toJson() }, size = if (sort == "metadata.titleSort,asc") 2 else null))
     }
 
     private fun Series.toJson() =
@@ -354,8 +375,10 @@ class FakeKomga(apiKey: String) {
 
     private suspend fun findBooks(request: HttpRequestData): String {
         val where = request.where()
+        val text = request.text()
+        val search = text?.let { FakeSearch(it, field = "title") }
         val found = books.filter { book ->
-            book.id !in deleted &&
+            book.id !in deleted && search?.finds(book.title) != false &&
                 where["libraryId"] in listOf(null, book.libraryId) &&
                 where["seriesId"] in listOf(null, book.seriesId) &&
                 where["mediaStatus"] in listOf(null, book.status) &&
@@ -371,21 +394,26 @@ class FakeKomga(apiKey: String) {
             "metadata.numberSort,asc", "series,metadata.numberSort,asc" -> found
             "createdDate,desc" -> found.reversed()
             "readProgress.readDate,desc" -> found.sortedByDescending { progress.getValue(it.id).lastModified }
+            null if search != null -> found
             else -> error("Can't sort by $sort")
         }
-        return slice(request, sorted.map { it.toJson() })
+        return answerSearch(text, slice(request, sorted.map { it.toJson() }))
     }
 
     private val Book.libraryId get() = series.first { it.id == seriesId }.libraryId
 
     /** With a library, only those that have a book in it. They still have the IDs of all their books. */
-    private fun findReadLists(request: HttpRequestData): String {
-        check(request.url.parameters["sort"] == "name,asc")
+    private suspend fun findReadLists(request: HttpRequestData): String {
+        val text = request.url.parameters["search"]
+        val search = text?.let { FakeSearch(it, field = "name") }
+        check(request.url.parameters["sort"] == if (search == null) "name,asc" else null)
         val library = request.url.parameters["library_id"]
-        val found = readLists.filterValues { ids -> library == null || books.any { it.id in ids && it.libraryId == library } }
-        return slice(request, found.map { (name, ids) ->
+        val found = readLists.filter { (name, ids) ->
+            search?.finds(name) != false && (library == null || books.any { it.id in ids && it.libraryId == library })
+        }
+        return answerSearch(text, slice(request, found.map { (name, ids) ->
             """{"id":"$name","name":"$name","bookIds":${ids.joinToString(",", "[", "]") { "\"$it\"" }}}"""
-        })
+        }))
     }
 
     /** In the order of the read list, whatever the app asks for. */

@@ -1,0 +1,105 @@
+package io.github.andr3w7911.hitokoma.ui.browse
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.andr3w7911.hitokoma.ProgressSaver
+import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
+import io.github.andr3w7911.hitokoma.data.komga.KomgaException
+import io.github.andr3w7911.hitokoma.data.komga.KomgaReadList
+import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
+import io.github.andr3w7911.hitokoma.ui.ListLoader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
+
+/** What has this [text] in its title, in every library. Each list loads more as the user scrolls. */
+class Found(val text: String, scope: CoroutineScope, api: KomgaApi, progress: ProgressSaver) {
+    val series = ListLoader<Covered<KomgaSeries>>(scope, { it.item.id }) { index ->
+        api.findSeries(text, index).withCovers { api.seriesCoverUrl(it.id) }
+    }
+    val books = BookLoader(scope, api, progress, keep = { it.hasPages }) { index -> api.findBooks(text, index) }
+    val readLists = ListLoader<Covered<KomgaReadList>>(scope, { it.item.id }) { index ->
+        api.findReadLists(text, index).withCovers { api.readListCoverUrl(it) }
+    }
+
+    /** Waits until Komga has answered for each list, or that failed. */
+    suspend fun awaitAnswers() {
+        series.state.first { !it.loading }
+        books.state.first { !it.loading }
+        readLists.state.first { !it.loading }
+    }
+
+    fun retry() {
+        series.loadMore()
+        books.loadMore()
+        readLists.loadMore()
+    }
+}
+
+/**
+ * What was [found] for the last text that Komga has answered, or null without a text. The names of the [libraries] are by
+ * ID. It [isSearching] if the user has typed something else since.
+ */
+data class SearchState(
+    val found: Found? = null,
+    val libraries: Map<String, String> = emptyMap(),
+    val isSearching: Boolean = false,
+)
+
+class SearchViewModel(private val api: KomgaApi, private val progress: ProgressSaver) : ViewModel() {
+    private val text = MutableStateFlow("")
+    private val _state = MutableStateFlow(SearchState())
+    val state = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch { text.collectLatest { show(it) } }
+    }
+
+    /** Searches once the user stops typing for a moment. What was found before stays until then. */
+    fun search(text: String) {
+        this.text.value = text.trim()
+    }
+
+    /** Runs until the user types something else, because the lists load more until then. */
+    private suspend fun show(text: String) = coroutineScope {
+        if (text.isEmpty()) {
+            _state.update { SearchState(libraries = it.libraries) }
+            return@coroutineScope
+        }
+        _state.update { it.copy(isSearching = true) }
+        delay(PAUSE)
+        val libraries = async { libraryNames() }
+        val found = Found(text, this, api, progress)
+        found.awaitAnswers()
+        _state.value = SearchState(found, libraries.await())
+        onShown()
+        awaitCancellation()
+    }
+
+    /** Asks only until it works. If it doesn't, the results are still useful without the names. */
+    private suspend fun libraryNames(): Map<String, String> = _state.value.libraries.ifEmpty {
+        try {
+            api.libraries().associate { it.id to it.name }
+        } catch (_: KomgaException) {
+            emptyMap()
+        }
+    }
+
+    /** Has to be called each time the user gets to see the results, because they may have read one of the books. */
+    fun onShown() {
+        _state.value.found?.books?.onShown()
+    }
+
+    private companion object {
+        val PAUSE = 300.milliseconds
+    }
+}

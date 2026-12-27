@@ -127,15 +127,16 @@ fun TitleBar(
                 }
             }
         },
-        navigationIcon = {
-            if (onBack != null) {
-                IconButton(onClick = dropUnlessResumed(block = onBack)) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
-                }
-            }
-        },
+        navigationIcon = { if (onBack != null) BackButton(onBack) },
         actions = actions,
     )
+}
+
+@Composable
+fun BackButton(onBack: () -> Unit) {
+    IconButton(onClick = dropUnlessResumed(block = onBack)) {
+        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
+    }
 }
 
 /** Something the user can choose in a menu. */

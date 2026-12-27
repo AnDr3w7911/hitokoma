@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,7 +37,6 @@ import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.FADE_MILLIS
 import io.github.andr3w7911.hitokoma.ui.Load
-import io.github.andr3w7911.hitokoma.ui.SignOutMenu
 import io.github.andr3w7911.hitokoma.ui.TitleBar
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
@@ -50,6 +50,7 @@ fun LibraryTitleBar(
     tabTitle: String,
     isPicking: Boolean,
     onPick: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
     model: LibrariesViewModel = koinViewModel(),
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -64,7 +65,8 @@ fun LibraryTitleBar(
         },
         onTitle = onPick.takeIf { picked != null && !isPicking },
         titleAction = stringResource(R.string.pick_library),
-    ) { SignOutMenu() }
+        actions = actions,
+    )
 }
 
 /**
