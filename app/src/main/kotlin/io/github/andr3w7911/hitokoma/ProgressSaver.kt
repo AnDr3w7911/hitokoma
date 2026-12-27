@@ -48,6 +48,14 @@ class ProgressSaver(
     /** The last change to each book, until Komga has it. */
     private val unsent = MutableStateFlow(emptyMap<Book, Change>())
 
+    private val _changes = MutableSharedFlow<String>(extraBufferCapacity = 64, onBufferOverflow = DROP_OLDEST)
+
+    /** The ID of a book each time the app changes how far it was read. Komga doesn't have the change yet by then. */
+    val changes = _changes.asSharedFlow()
+
+    /** The books with a change that Komga doesn't have yet. */
+    val unsentBooks get() = unsent.value.keys.map { it.id }.toSet()
+
     private val _markFailure = MutableStateFlow<KomgaException?>(null)
 
     private val _savedPages = MutableSharedFlow<Pair<String, Int>>(extraBufferCapacity = 1, onBufferOverflow = DROP_OLDEST)
@@ -132,6 +140,7 @@ class ProgressSaver(
     private fun change(bookId: String, change: Change) {
         val book = Book(server() ?: return, bookId)
         unsent.update { it + (book to change) }
+        _changes.tryEmit(bookId)
     }
 
     /**

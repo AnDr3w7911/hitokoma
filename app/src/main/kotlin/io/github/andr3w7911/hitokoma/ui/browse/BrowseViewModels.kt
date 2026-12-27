@@ -1,6 +1,5 @@
 package io.github.andr3w7911.hitokoma.ui.browse
 
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -10,6 +9,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.komga.KomgaLibrary
+import io.github.andr3w7911.hitokoma.data.komga.KomgaReadList
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSlice
 import io.github.andr3w7911.hitokoma.data.local.PickedLibrary
@@ -84,47 +84,65 @@ class SeriesViewModel(library: PickedLibrary, api: KomgaApi) : ViewModel() {
     fun loadMore() = loader.loadMore()
 }
 
+class ReadListsViewModel(library: PickedLibrary, api: KomgaApi) : ViewModel() {
+    private val loader = ListLoader<Covered<KomgaReadList>>(viewModelScope, { it.item.id }) { index ->
+        api.readLists(library.id, index).withCovers { api.readListCoverUrl(it.id) }
+    }
+    val state = loader.state
+
+    fun loadMore() = loader.loadMore()
+}
+
+/** Which books a list has. */
+sealed interface BookList {
+    data class InSeries(val id: String) : BookList
+    data class InLibrary(val library: PickedLibrary) : BookList
+    data class InReadList(val id: String) : BookList
+}
+
 class BooksViewModel(
-    seriesId: String,
+    private val list: BookList,
     private val api: KomgaApi,
     private val progress: ProgressSaver,
-    private val savedState: SavedStateHandle,
 ) : ViewModel() {
     private val loader = ListLoader<Covered<KomgaBook>>(viewModelScope, { it.item.id }) { index ->
         // When Android restored the app in the reader, this list is only made once the user goes back.
         progress.awaitSent(limit = ProgressSaver.OPENING_LIMIT)
-        api.books(seriesId, index).withCovers { api.bookCoverUrl(it.id) }
+        load(index).withCovers { api.bookCoverUrl(it.id) }
     }
     val state = loader.state
 
-    /** The book that may have changed since it was listed. It outlives the app, like the reader the user comes back from. */
-    private var changedId: String?
-        get() = savedState["changed"]
-        set(value) {
-            savedState["changed"] = value
-        }
+    /** The books that may have been read further since they were listed, from this list or from anywhere else. */
+    private val changed = progress.unsentBooks.toMutableSet()
     private val refreshes = mutableMapOf<String, Job>()
+
+    init {
+        viewModelScope.launch { progress.changes.collect { changed += it } }
+    }
+
+    private suspend fun load(index: Int) = when (list) {
+        is BookList.InSeries -> api.books(list.id, index)
+        is BookList.InLibrary -> api.libraryBooks(list.library.id, index)
+        is BookList.InReadList -> api.readListBooks(list.id, index)
+    }
 
     fun loadMore() = loader.loadMore()
 
+    /** The reader may find out that another device got further, so the book is asked about again after that. */
     fun onOpen(book: KomgaBook) {
-        changedId = book.id
+        changed += book.id
     }
 
-    /** Shows how far the user got in the book they come back from. */
-    fun onShown() {
-        changedId?.let { refresh(it) }
-    }
+    /** Shows how far the user got in the books they come back from. */
+    fun onShown() = changed.toList().forEach { refresh(it) }
 
     fun markRead(book: KomgaBook) {
         progress.markRead(book.id)
-        changedId = book.id
         refresh(book.id)
     }
 
     fun markUnread(book: KomgaBook) {
         progress.markUnread(book.id)
-        changedId = book.id
         refresh(book.id)
     }
 
@@ -133,10 +151,11 @@ class BooksViewModel(
         refreshes[id]?.cancel() // Its answer would be older.
         refreshes[id] = viewModelScope.launch {
             progress.awaitSent(id)
+            changed -= id // Before asking, because the user may read on before the answer is there.
             try {
                 loader.replace(Covered(api.book(id), api.bookCoverUrl(id)))
             } catch (_: KomgaException) {
-                // The list stays as it was, until it's shown again.
+                changed += id // The list stays as it was, until it's shown again.
             }
         }
     }

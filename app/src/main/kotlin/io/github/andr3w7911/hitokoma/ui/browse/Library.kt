@@ -70,12 +70,14 @@ fun LibraryTitleBar(
 /**
  * Shows the [content] of the picked library, which stays as the user left it until they pick again. While the user
  * [isPicking], or if there's no picked one, it's the list of libraries. [onDone] closes that list, if something's picked.
+ * [onPicked] is for what else has to start over then.
  */
 @Composable
 fun InLibrary(
     insets: PaddingValues,
     isPicking: Boolean,
     onDone: () -> Unit,
+    onPicked: () -> Unit,
     model: LibrariesViewModel = koinViewModel(),
     content: @Composable (PickedLibrary, Libraries) -> Unit,
 ) {
@@ -99,6 +101,7 @@ fun InLibrary(
                     LibraryList(now.value, insets) {
                         contents.removeState(it.id.orEmpty())
                         model.pick(it)
+                        onPicked()
                         scope.launch {
                             opening.snapTo(0f)
                             opening.animateTo(1f, tween(FADE_MILLIS))

@@ -12,6 +12,7 @@ import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.decodeURLPart
 import io.ktor.http.headers
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
@@ -142,17 +143,21 @@ class FakeKomga(apiKey: String) {
         Series("zebra", "Zebra", booksCount = 1),
     ))
 
-    /** Adds many series to a library, called "Series 1" and so on. */
+    /** Adds many series to a library, called "Series 1" and so on, with a book in each that's called "Book 1" and so on. */
     fun fillLibrary(id: String, count: Int) {
         series += (1..count).map { Series("$id$it", "Series $it", booksCount = 1, libraryId = id) }
+        books += (1..count).map { Book("book in $id$it", "$id$it", "Book $it", pages = 1) }
     }
+
+    /** The IDs of the books in each read list, by its name, which is also its ID. */
+    val readLists = ConcurrentSkipListMap<String, List<String>>()
 
     /** How often the app asked for random series. */
     @Volatile
     var randomPicks = 0
         private set
 
-    private val books = listOf(
+    private val books = CopyOnWriteArrayList(listOf(
         Book("one", "ser", "Issue 1", pages = 3),
         Book("two", "ser", "Issue 2", pages = 0, status = "ERROR"),
         Book("novel", "ser", "Novel", pages = 312, profile = "EPUB"),
@@ -160,7 +165,7 @@ class FakeKomga(apiKey: String) {
         Book("volume2", "manga", "Volume 2", pages = 180),
         Book("volume3", "manga", "Volume 3", pages = 190),
         Book("strip", "zebra", "Strip", pages = 1),
-    )
+    ))
 
     /** Books and series whose files are gone. Komga keeps them until its trash is emptied. */
     val deleted = CopyOnWriteArrayList<String>()
@@ -280,6 +285,11 @@ class FakeKomga(apiKey: String) {
                     libraries.map { (id, name) -> """{"id":"$id","name":"$name","unavailable":${id == "usb"}}""" }.joinToString(",", "[", "]"),
                 )
             }
+            path == READ_LISTS -> respondJson(findReadLists(request))
+            path.startsWith("$READ_LISTS/") -> {
+                val ids = readLists[path.removeSurrounding("$READ_LISTS/", "/books").decodeURLPart()]
+                if (ids != null) respondJson(findBooksInReadList(request, ids)) else respondError(HttpStatusCode.NotFound)
+            }
             path == "$SERIES/list" -> respondJson(findSeries(request))
             path == "$BOOKS/list" -> respondJson(findBooks(request))
             path == "$BOOKS/ondeck" -> respondJson(slice(request, booksOnDeck().map { it.toJson() }))
@@ -335,6 +345,7 @@ class FakeKomga(apiKey: String) {
         val where = request.where()
         val found = books.filter { book ->
             book.id !in deleted &&
+                where["libraryId"] in listOf(null, book.libraryId) &&
                 where["seriesId"] in listOf(null, book.seriesId) &&
                 where["mediaStatus"] in listOf(null, book.status) &&
                 when (where["readStatus"]) {
@@ -346,12 +357,30 @@ class FakeKomga(apiKey: String) {
                 }
         }
         val sorted = when (val sort = request.url.parameters["sort"]) {
-            "metadata.numberSort,asc" -> found
+            "metadata.numberSort,asc", "series,metadata.numberSort,asc" -> found
             "createdDate,desc" -> found.reversed()
             "readProgress.readDate,desc" -> found.sortedByDescending { progress.getValue(it.id).lastModified }
             else -> error("Can't sort by $sort")
         }
         return slice(request, sorted.map { it.toJson() })
+    }
+
+    private val Book.libraryId get() = series.first { it.id == seriesId }.libraryId
+
+    /** With a library, only those that have a book in it. They still have the IDs of all their books. */
+    private fun findReadLists(request: HttpRequestData): String {
+        check(request.url.parameters["sort"] == "name,asc")
+        val library = request.url.parameters["library_id"]
+        val found = readLists.filterValues { ids -> library == null || books.any { it.id in ids && it.libraryId == library } }
+        return slice(request, found.map { (name, ids) ->
+            """{"id":"$name","name":"$name","bookIds":${ids.joinToString(",", "[", "]") { "\"$it\"" }}}"""
+        })
+    }
+
+    /** In the order of the read list, whatever the app asks for. */
+    private fun findBooksInReadList(request: HttpRequestData, ids: List<String>): String {
+        check(request.url.parameters["deleted"] == "false")
+        return slice(request, (ids - deleted.toSet()).map { id -> books.first { it.id == id }.toJson() })
     }
 
     /** The first unread book of each series with a finished book and none in progress. That can be a deleted one. */
@@ -415,7 +444,7 @@ class FakeKomga(apiKey: String) {
         val saved = progress[id]?.let {
             """{"page":${it.page},"completed":${it.completed},"lastModified":"${it.lastModified}"}"""
         }
-        val series = """"seriesId":"$seriesId","seriesTitle":"${series.first { it.id == seriesId }.title}""""
+        val series = """"libraryId":"$libraryId","seriesId":"$seriesId","seriesTitle":"${series.first { it.id == seriesId }.title}""""
         return """{"id":"$id",$series,"media":$media,"metadata":{"title":"$title"},"readProgress":$saved,"deleted":${id in deleted}}"""
     }
 
@@ -436,6 +465,7 @@ class FakeKomga(apiKey: String) {
         private const val KEYS = "/api/v2/users/me/api-keys"
         private const val BOOKS = "/api/v1/books"
         private const val SERIES = "/api/v1/series"
+        private const val READ_LISTS = "/api/v1/readlists"
         private val BASIC_LOGIN = "Basic " + Base64.getEncoder().encodeToString("$EMAIL:$PASSWORD".encodeToByteArray())
         private val saves = AtomicLong()
         const val LAST_MODIFIED = "Mon, 21 Dec 2026 08:00:00 GMT"

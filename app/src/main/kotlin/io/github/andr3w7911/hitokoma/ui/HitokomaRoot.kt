@@ -26,10 +26,12 @@ import io.github.andr3w7911.hitokoma.ModelDownloads
 import io.github.andr3w7911.hitokoma.ProgressSaver
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
+import io.github.andr3w7911.hitokoma.data.komga.KomgaReadList
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.data.local.SavedServer
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.ui.browse.BooksScreen
+import io.github.andr3w7911.hitokoma.ui.browse.ReadListScreen
 import io.github.andr3w7911.hitokoma.ui.browse.TabsScreen
 import io.github.andr3w7911.hitokoma.ui.connect.ConnectScreen
 import io.github.andr3w7911.hitokoma.ui.read.ReaderScreen
@@ -43,6 +45,9 @@ internal data object TabsRoute
 // Titles have a default so Navigation passes them as optional values, which may hold any text.
 @Serializable
 internal data class BooksRoute(val seriesId: String, val rightToLeft: Boolean, val title: String = "")
+
+@Serializable
+internal data class ReadListRoute(val readListId: String, val title: String = "")
 
 @Serializable
 internal data class ReaderRoute(val bookId: String, val incognito: Boolean, val title: String = "")
@@ -88,6 +93,7 @@ private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownload
     val openSeries = { series: KomgaSeries ->
         nav.navigate(BooksRoute(series.id, series.rightToLeft, series.metadata.title))
     }
+    val openReadList = { list: KomgaReadList -> nav.navigate(ReadListRoute(list.id, list.name)) }
     val openBook = { book: KomgaBook, incognito: Boolean ->
         nav.navigate(ReaderRoute(book.id, incognito, book.metadata.title))
     }
@@ -98,7 +104,7 @@ private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownload
         exitTransition = { fadeOut(tween(FADE_MILLIS)) },
     ) {
         composable<TabsRoute> {
-            TabsScreen(openBook, openSeries)
+            TabsScreen(openBook, openSeries, openReadList)
         }
         composable<BooksRoute> { entry ->
             val route = entry.toRoute<BooksRoute>()
@@ -109,6 +115,10 @@ private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownload
                 onOpen = openBook,
                 onBack = nav::navigateUp,
             )
+        }
+        composable<ReadListRoute> { entry ->
+            val route = entry.toRoute<ReadListRoute>()
+            ReadListScreen(route.readListId, route.title, onOpen = openBook, onBack = nav::navigateUp)
         }
         composable<ReaderRoute> { entry ->
             val route = entry.toRoute<ReaderRoute>()

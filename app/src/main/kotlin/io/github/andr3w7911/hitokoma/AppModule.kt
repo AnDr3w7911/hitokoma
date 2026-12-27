@@ -13,9 +13,11 @@ import io.github.andr3w7911.hitokoma.detection.ModelFiles
 import io.github.andr3w7911.hitokoma.detection.OnnxPanelDetector
 import io.github.andr3w7911.hitokoma.detection.PanelDetector
 import io.github.andr3w7911.hitokoma.ui.SignOutViewModel
+import io.github.andr3w7911.hitokoma.ui.browse.BookList
 import io.github.andr3w7911.hitokoma.ui.browse.BooksViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.HomeViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
+import io.github.andr3w7911.hitokoma.ui.browse.ReadListsViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
 import io.github.andr3w7911.hitokoma.ui.connect.ConnectViewModel
 import io.github.andr3w7911.hitokoma.ui.read.PanelsViewModel
@@ -84,7 +86,8 @@ val appModule = module {
     viewModelOf(::HomeViewModel)
     viewModelOf(::LibrariesViewModel)
     viewModel { (library: PickedLibrary) -> SeriesViewModel(library, get()) }
-    viewModel { (seriesId: String) -> BooksViewModel(seriesId, get(), get(), get()) }
+    viewModel { (library: PickedLibrary) -> ReadListsViewModel(library, get()) }
+    viewModel { (list: BookList) -> BooksViewModel(list, get(), get()) }
     viewModel { (bookId: String, incognito: Boolean) ->
         ReaderViewModel(bookId, incognito, get(), get(), get(), get())
     }
