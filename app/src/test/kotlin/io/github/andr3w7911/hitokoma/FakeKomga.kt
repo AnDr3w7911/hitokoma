@@ -105,7 +105,7 @@ class FakeKomga(apiKey: String) {
     private class Book(
         val id: String,
         val seriesId: String,
-        val title: String,
+        @Volatile var title: String,
         @Volatile var pages: Int,
         val status: String = "READY",
         val profile: String = "DIVINA",
@@ -139,6 +139,10 @@ class FakeKomga(apiKey: String) {
 
     /** Books and series whose files are gone. Komga keeps them until its trash is emptied. */
     val deleted = CopyOnWriteArrayList<String>()
+
+    fun rename(bookId: String, title: String) {
+        books.first { it.id == bookId }.title = title
+    }
 
     /** Puts a file with another number of [pages] in a book's place. Komga then moves the saved page. */
     fun replaceFile(bookId: String, pages: Int) {
@@ -243,7 +247,7 @@ class FakeKomga(apiKey: String) {
             }
             path == "$SERIES/list" -> respondJson(findSeries(request))
             path == "$BOOKS/list" -> respondJson(findBooks(request))
-            path == "$BOOKS/ondeck" -> respondJson(slice(booksOnDeck().map { it.toJson() }))
+            path == "$BOOKS/ondeck" -> respondJson(slice(request, booksOnDeck().map { it.toJson() }))
             path.startsWith("$BOOKS/") -> answerAboutBook(request)
             else -> {
                 val answer = answers[path] ?: series.find { path == "$SERIES/${it.id}" }?.toJson()
@@ -255,7 +259,13 @@ class FakeKomga(apiKey: String) {
     private fun MockRequestHandleScope.respondJson(answer: String) =
         respond(answer, headers = headersOf(HttpHeaders.ContentType, "application/json"))
 
-    private fun slice(items: List<String>, last: Boolean = true) = """{"content":${items.joinToString(",", "[", "]")},"last":$last}"""
+    /** The part of these [items] that the app asked for, or one of another [size]. */
+    private fun slice(request: HttpRequestData, items: List<String>, size: Int? = null): String {
+        val slices = items.chunked(size ?: request.url.parameters["size"]!!.toInt())
+        val index = request.url.parameters["page"]?.toInt() ?: 0
+        val content = slices.getOrNull(index).orEmpty().joinToString(",", "[", "]")
+        return """{"content":$content,"last":${index >= slices.lastIndex}}"""
+    }
 
     /** The values a search asks for, by field. All of them leave out what's deleted. */
     private suspend fun HttpRequestData.where(): Map<String, String> {
@@ -279,10 +289,7 @@ class FakeKomga(apiKey: String) {
             else -> error("Can't sort by $sort")
         }
         // The list of a library comes in two slices.
-        val size = if ("libraryId" in where) 2 else request.url.parameters["size"]!!.toInt()
-        val slices = sorted.chunked(size)
-        val index = request.url.parameters["page"]!!.toInt()
-        return slice(slices.getOrNull(index).orEmpty().map { it.toJson() }, last = index >= slices.lastIndex)
+        return slice(request, sorted.map { it.toJson() }, size = if ("libraryId" in where) 2 else null)
     }
 
     private fun Series.toJson() =
@@ -293,8 +300,10 @@ class FakeKomga(apiKey: String) {
         val found = books.filter { book ->
             book.id !in deleted &&
                 where["seriesId"] in listOf(null, book.seriesId) &&
+                where["mediaStatus"] in listOf(null, book.status) &&
                 when (where["readStatus"]) {
                     null -> true
+                    "UNREAD" -> progress[book.id] == null
                     "IN_PROGRESS" -> progress[book.id]?.completed == false
                     "READ" -> progress[book.id]?.completed == true
                     else -> false
@@ -306,7 +315,7 @@ class FakeKomga(apiKey: String) {
             "readProgress.readDate,desc" -> found.sortedByDescending { progress.getValue(it.id).lastModified }
             else -> error("Can't sort by $sort")
         }
-        return slice(sorted.map { it.toJson() })
+        return slice(request, sorted.map { it.toJson() })
     }
 
     /** The first unread book of each series with a finished book and none in progress. That can be a deleted one. */

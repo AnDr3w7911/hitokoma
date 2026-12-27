@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma
 
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -22,14 +24,17 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import java.net.SocketTimeoutException
 
 /** The tab the app opens at, in the real app. */
 class HomeTest : WholeAppTest() {
-    private fun inRow(title: String): SemanticsMatcher =
-        hasClickAction() and hasAnyAncestor(hasAnyChild(isHeading() and hasText(title)))
+    private fun below(title: String) = hasAnyAncestor(hasAnyChild(isHeading() and hasText(title)))
+
+    private fun inRow(title: String): SemanticsMatcher = hasClickAction() and below(title)
 
     /** Both lines below each cover on screen in this row, from the start. */
     private fun row(title: String): List<String> = compose.onAllNodes(inRow(title)).fetchSemanticsNodes()
@@ -66,6 +71,16 @@ class HomeTest : WholeAppTest() {
             waitForRow("Discover", "Zebra: 1 book")
             waitForRow("Recently finished", "Manga: Volume 3")
             compose.onNodeWithText("Continue series").assertDoesNotExist()
+            compose.onNode(hasReadBar(42 / 180f) and below("Continue reading")).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `shows the title once for a book that's called the same as its series`() {
+        komga.rename("strip", "Zebra")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitForRow("Recently added", "Zebra: ", "Manga: Volume 3", "Manga: Volume 2")
         }
     }
 
@@ -106,6 +121,19 @@ class HomeTest : WholeAppTest() {
     }
 
     @Test
+    fun `a book that comes first is on screen in a row that's longer than the screen`() {
+        for (id in listOf("volume", "strip", "volume2")) komga.progress[id] = FakeKomga.Progress(1)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            waitForRow("Continue reading", "Manga: Volume 2", "Zebra: Strip", "Manga: Volume 1")
+            komga.progress["one"] = FakeKomga.Progress(1)
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitForRow("Continue reading", "Space / Patrol?: Issue 1", "Manga: Volume 2", "Zebra: Strip")
+        }
+    }
+
+    @Test
     fun `offers the next book of a series once the last one is read`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
@@ -121,7 +149,20 @@ class HomeTest : WholeAppTest() {
     }
 
     @Test
-    fun `offers no book whose file is gone`() {
+    fun `forgets how far a book was read`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitForRow("Continue reading", "Manga: Volume 2")
+            compose.onNode(inRow("Continue reading")).performTouchInput { longClick() }
+            tap("Reset progress")
+            waitUntil { row("Continue reading").isEmpty() }
+            waitForRow("Continue series", "Manga: Volume 1")
+            assertEquals(null, komga.progress["volume2"])
+        }
+    }
+
+    @Test
+    fun `offers the next book that's still there when a file is gone`() {
         komga.progress.remove("volume2")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
@@ -129,7 +170,56 @@ class HomeTest : WholeAppTest() {
             komga.deleted += "volume"
             scenario.moveToState(Lifecycle.State.STARTED)
             scenario.moveToState(Lifecycle.State.RESUMED)
+            waitForRow("Continue series", "Manga: Volume 2")
+            komga.deleted += "volume2"
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
             waitUntil { row("Continue series").isEmpty() }
+        }
+    }
+
+    @Test
+    fun `shows a book that took long to save, also when the app was just opened`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitForRow("Continue reading", "Manga: Volume 2")
+            komga.readyToSave = CompletableDeferred()
+            compose.onNode(inRow("Continue reading")).performTouchInput { longClick() }
+            tap("Mark as read")
+            compose.waitForIdle()
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForRow("Continue reading", "Manga: Volume 2") // It doesn't wait forever.
+            komga.readyToSave.complete(Unit)
+            waitForRow("Recently finished", "Manga: Volume 2", "Manga: Volume 3")
+            assertEquals(emptyList<String>(), row("Continue reading"))
+        }
+    }
+
+    @Test
+    fun `opens the book that was pressed, also when the row changes during the tap`() {
+        for (id in listOf("strip", "volume2", "one")) komga.progress[id] = FakeKomga.Progress(1)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitForRow("Continue reading", "Space / Patrol?: Issue 1", "Manga: Volume 2", "Zebra: Strip")
+            komga.readyToSave = CompletableDeferred()
+            compose.onNode(inRow("Continue reading") and hasText("Issue 1")).performTouchInput { longClick() }
+            tap("Mark as read")
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            val finger = compose.onNode(inRow("Continue reading") and hasText("Volume 2")).fetchSemanticsNode().boundsInRoot.center
+            compose.onRoot().performTouchInput { down(finger) }
+            komga.readyToSave.complete(Unit)
+            for (frame in 1..20) { // Shorter than a long press.
+                Thread.sleep(50)
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.mainClock.advanceTimeByFrame()
+                if (row("Continue reading").size == 2) break
+            }
+            assertEquals(listOf("Manga: Volume 2", "Zebra: Strip"), row("Continue reading"))
+            compose.onRoot().performTouchInput { up() }
+            compose.mainClock.autoAdvance = true
+            waitFor("1 of 180")
         }
     }
 
@@ -197,9 +287,16 @@ class HomeTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             waitFor("There’s nothing to read here yet.")
+            komga.failure = SocketTimeoutException()
+            tap("Try again")
+            waitFor(hasText("Can’t reach the server.", substring = true))
+            komga.failure = null
+            tap("Try again")
+            waitFor("There’s nothing to read here yet.")
             komga.deleted -= everything.toSet()
             tap("Try again")
             waitForRow("Continue reading", "Manga: Volume 2")
+            waitForRow("Discover", "Space / Patrol?: 2 books", "Zebra: 1 book")
         }
     }
 

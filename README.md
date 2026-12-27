@@ -14,8 +14,9 @@ hold a book to mark it as read or unread, or use the menu while it's open. You c
 doesn't save your progress. There's no webtoon mode yet.
 
 **Home** is where the app opens, so you can carry on reading right away. It has rows of covers that scroll sideways: the
-books you're reading, the next book in each series you've started, what's new in Komga, a few series you haven't started,
-and the books you finished last. Home covers all your libraries. The other tab lists them, to browse one at a time.
+books you're reading, the next book in a series once you've finished one, what's new in Komga, a few series you haven't
+started, and the books you finished last. Home covers all your libraries. The other tab lists them, to browse one at a
+time.
 
 **Guided view** shows one panel at a time, dims the rest of the page and hides the clock and Android's buttons. The
 button for it is at the top of an open book, and it stays on for all books until you turn it off. Swipe left or tap the

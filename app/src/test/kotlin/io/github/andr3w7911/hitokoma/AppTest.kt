@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -74,7 +73,6 @@ import java.net.SocketTimeoutException
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
-import kotlin.math.abs
 
 /** Walks through the real app. */
 class AppTest : WholeAppTest() {
@@ -93,7 +91,7 @@ class AppTest : WholeAppTest() {
         type("Server address", "komga.example.com")
         type("API key", "good-key")
         tap("Connect")
-        waitFor("Libraries")
+        waitForLibraries()
     }
 
     private fun signOut() {
@@ -135,7 +133,7 @@ class AppTest : WholeAppTest() {
             compose.onNodeWithText("https://komga.example.com").assertIsDisplayed()
             type("API key", "good-key\nMade for the phone.")
             tap("Connect")
-            waitFor("Libraries")
+            waitForLibraries()
         }
     }
 
@@ -147,7 +145,7 @@ class AppTest : WholeAppTest() {
             type("Email", " \u200B${FakeKomga.EMAIL}\u200E \nMy account") // Copied text can bring invisible characters.
             type("Password", "\n${FakeKomga.PASSWORD}\n")
             tap("Connect")
-            waitFor("Libraries")
+            waitForLibraries()
         }
     }
 
@@ -325,7 +323,7 @@ class AppTest : WholeAppTest() {
             komga.isKomga = true
             type("Server address", "https://komga.example.com")
             tap("Connect")
-            waitFor("Libraries")
+            waitForLibraries()
         }
     }
 
@@ -428,8 +426,7 @@ class AppTest : WholeAppTest() {
     fun `offers to allow the local network while browsing`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            openTab("Libraries")
-            waitFor("Comics")
+            waitForLibraries()
             komga.failure = LocalNetworkException(SocketTimeoutException())
             tap("Comics")
             waitFor("Allow access")
@@ -454,8 +451,7 @@ class AppTest : WholeAppTest() {
     fun `tries again after the local network was declined`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
-            openTab("Libraries")
-            waitFor("Comics")
+            waitForLibraries()
             komga.failure = LocalNetworkException(SocketTimeoutException())
             tap("Comics")
             waitFor("Allow access")
@@ -650,8 +646,7 @@ class AppTest : WholeAppTest() {
     fun `a screen can be used soon after it opens, but not by the second tap of a double tap`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            openTab("Libraries")
-            waitFor("Comics")
+            waitForLibraries()
             compose.waitForIdle()
             compose.mainClock.autoAdvance = false
             compose.onNodeWithText("Comics").performClick()
@@ -1565,11 +1560,6 @@ class AppTest : WholeAppTest() {
         }
     }
 
-    private fun hasReadBar(part: Float) = SemanticsMatcher("has a bar at $part") {
-        val bar = it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
-        bar != null && bar.range == 0f..1f && abs(bar.current - part) < 0.001f
-    }
-
     private val anyReadBar = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
     @Test
@@ -2154,7 +2144,7 @@ class AppTest : WholeAppTest() {
             shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(LOCAL_NETWORK_PERMISSION)
             komga.failure = null
             tap("Allow access")
-            waitFor("Libraries")
+            waitForLibraries()
         }
     }
 
@@ -2176,7 +2166,7 @@ class AppTest : WholeAppTest() {
     fun `stays signed in when reopened, until signing out`() {
         ActivityScenario.launch(MainActivity::class.java).use { signIn() }
         ActivityScenario.launch(MainActivity::class.java).use {
-            waitFor("Libraries")
+            waitForLibraries()
             compose.onNodeWithContentDescription("More options").performClick()
             tap("Sign out")
             waitFor("Connect to Komga")

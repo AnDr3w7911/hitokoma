@@ -17,7 +17,7 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Series in a library, recent ones, and random ones that weren't started | `POST /api/v1/series/list` |
 | One series, for its reading direction | `GET /api/v1/series/{id}` |
 | Books in a series, new ones, and those started or finished | `POST /api/v1/books/list` |
-| The next book in each started series | `GET /api/v1/books/ondeck` |
+| The next book in each series with a finished one | `GET /api/v1/books/ondeck` |
 | How far a book was read | `GET /api/v1/books/{id}` |
 | Saving how far a book was read, or marking it as read | `PATCH /api/v1/books/{id}/read-progress` |
 | Marking a book as unread, or resetting its progress | `DELETE /api/v1/books/{id}/read-progress` |
@@ -99,8 +99,11 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
 - **Lists can shift.** If something is added while the user scrolls, an item can come back in the next part.
 - **Deleted items are still listed.** Files that went missing stay in Komga until its trash is emptied. The searches
   leave them out with a `deleted` condition.
-- **The next books can be deleted ones.** Unlike the lists, `/books/ondeck` has no way to leave them out. The app does
-  that itself, with the `deleted` field of a book. A series that's in the middle of a book isn't in it at all.
+- **The next book can be a deleted one,** or one without pages. `/books/ondeck` has the first unread book of each series,
+  whatever its state, and no second choice. If the app can't open it, it searches that series for the next one it can.
+  A series that's in the middle of a book isn't in `/books/ondeck` at all.
+- **Komga can't leave out ebooks made of text.** A search can ask for `mediaStatus` `READY` and for a `mediaProfile`, but
+  an ebook made of images has the same profile. So the app drops the others itself, and asks for more if few are left.
 - **Series can be sorted at random,** with `sort=random,asc`. The API description doesn't say so. Every request gives
   another order, so it only works for a list that's loaded in one go. Books can't be sorted that way.
 - **An unknown sort order isn't an error.** Komga leaves it out and answers in whatever order it likes.

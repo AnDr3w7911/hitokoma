@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -83,6 +85,7 @@ private fun Rows(
     fun BookRow(@StringRes title: Int, books: List<Covered<KomgaBook>>) = CoverRow(
         title = stringResource(title),
         items = books,
+        id = { it.id },
         caption = { bookCaption(it) },
         visit = visit,
         padding = sides,
@@ -94,6 +97,7 @@ private fun Rows(
     fun SeriesRow(@StringRes title: Int, series: List<Covered<KomgaSeries>>) = CoverRow(
         title = stringResource(title),
         items = series,
+        id = { it.id },
         caption = { seriesCaption(it) },
         visit = visit,
         padding = sides,
@@ -116,7 +120,10 @@ private fun Rows(
     }
 }
 
-/** The series comes first, because a title such as "Volume 1" says little. A book that's alone in its series has one title. */
+/**
+ * The series comes first, because a title such as "Volume 1" says little. A book that's alone in its series has one title.
+ * The bar on the cover fills from the left for manga too, because Komga doesn't send the reading direction with a book.
+ */
 private fun bookCaption(book: KomgaBook) = Caption(
     title = book.seriesTitle,
     detail = book.metadata.title.takeIf { it != book.seriesTitle }.orEmpty(),
@@ -128,6 +135,7 @@ private fun bookCaption(book: KomgaBook) = Caption(
 private fun <T> CoverRow(
     title: String,
     items: List<Covered<T>>,
+    id: (T) -> String,
     caption: @Composable (T) -> Caption,
     visit: String,
     padding: PaddingValues,
@@ -135,6 +143,11 @@ private fun <T> CoverRow(
     actions: @Composable (T) -> List<Action> = { emptyList() },
 ) {
     if (items.isEmpty()) return
+    val row = rememberLazyListState()
+    // A row that's at its start stays there when a book comes in first. Otherwise, that one would be out of sight.
+    SideEffect {
+        if (row.firstVisibleItemIndex == 0 && row.firstVisibleItemScrollOffset == 0) row.requestScrollToItem(0)
+    }
     Column(Modifier.semantics { isTraversalGroup = true }) {
         Text(
             title,
@@ -144,11 +157,11 @@ private fun <T> CoverRow(
         LazyRow(
             // Otherwise, its height would change while it's scrolled.
             modifier = Modifier.heightIn(min = coverCellHeight(COVER_WIDTH)),
+            state = row,
             contentPadding = padding,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Without keys, for the same reason: a row that's at its start should stay there when a book comes in first.
-            items(items) {
+            items(items, key = { id(it.item) }) {
                 CoverCell(
                     it.coverUrl,
                     visit,

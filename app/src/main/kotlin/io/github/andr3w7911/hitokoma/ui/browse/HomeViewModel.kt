@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 
-/** What's in the rows on Home, from every library. Books the app can't open are left out. */
+/** What's in the rows on Home, from every library. */
 data class HomeRows(
     val started: List<Covered<KomgaBook>>,
     val next: List<Covered<KomgaBook>>,
@@ -41,17 +41,24 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
      * rows stay as they were until the new ones are there, also if that fails.
      */
     fun load() {
-        val isFirst = _state.value !is Load.Ready
-        if (isFirst) _state.value = Load.Loading
+        val hasRows = (_state.value as? Load.Ready)?.value?.isEmpty == false
+        if (!hasRows) _state.value = Load.Loading
         job?.cancel() // Its answer would be older.
         job = viewModelScope.launch {
             // Komga may not have the last page yet of the book the user comes back from.
-            progress.awaitSent(limit = if (isFirst) ProgressSaver.OPENING_LIMIT else Duration.INFINITE)
-            try {
-                _state.value = Load.Ready(fetch())
-            } catch (e: KomgaException) {
-                if (isFirst) _state.value = Load.Failed(e)
-            }
+            val isSent = progress.awaitSent(limit = if (hasRows) Duration.INFINITE else ProgressSaver.OPENING_LIMIT)
+            show(orFailure = !hasRows)
+            if (isSent) return@launch
+            progress.awaitSent()
+            show(orFailure = false)
+        }
+    }
+
+    private suspend fun show(orFailure: Boolean) {
+        try {
+            _state.value = Load.Ready(fetch())
+        } catch (e: KomgaException) {
+            if (orFailure) _state.value = Load.Failed(e)
         }
     }
 
@@ -62,12 +69,12 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
         val recentSeries = async { api.recentSeries().withCovers() }
         val picked = async { discover ?: api.randomUnreadSeries().withCovers() }
         val finished = async { api.finishedBooks().withCovers() }
-        discover = picked.await()
+        discover = picked.await().ifEmpty { null } // Komga may still be looking for the first ones.
         HomeRows(started.await(), next.await(), added.await(), recentSeries.await(), picked.await(), finished.await())
     }
 
     @JvmName("booksWithCovers")
-    private fun List<KomgaBook>.withCovers() = filter { it.hasPages }.map { Covered(it, api.bookCoverUrl(it.id)) }
+    private fun List<KomgaBook>.withCovers() = map { Covered(it, api.bookCoverUrl(it.id)) }
 
     private fun List<KomgaSeries>.withCovers() = map { Covered(it, api.seriesCoverUrl(it.id)) }
 
