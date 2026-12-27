@@ -14,6 +14,11 @@ dependencyResolutionManagement {
     }
 }
 
+// GitHub's code scan only sees code that's compiled while it runs. It would miss anything that comes from the cache.
+buildCache {
+    local { isEnabled = !providers.environmentVariable("CODEQL_ACTION_VERSION").isPresent }
+}
+
 rootProject.name = "hitokoma"
 
 include(
