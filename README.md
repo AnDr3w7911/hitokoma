@@ -7,7 +7,7 @@ A comic page is hard to read on a phone: fit the page to the screen and the lett
 time dragging. Hitokoma finds the panels on each page, then moves from one to the next as you tap or swipe.
 Detection runs on the phone, so no page is sent to a cloud service.
 
-**Status: early.** The app signs in to a Komga server, browses its libraries, series and books, and pages through a
+**Status: early.** The app signs in to a Komga server, browses its series, books and read lists, and pages through a
 book. Pinch or double tap to zoom in. While there's a connection, it saves the page you're on in Komga, and it opens the
 book there next time. If you left a book open and got further on another device, it offers to go to that page. Press and
 hold a book to mark it as read or unread, or use the menu while it's open. You can also read a book incognito, which
@@ -18,8 +18,10 @@ webtoon mode yet.
 books you're reading, the next book in a series once you've finished one, what's new in Komga, a few series you haven't
 started, and the books you finished last. Home covers all your libraries.
 
-**Series** is the tab for browsing. It shows the series in one library, or in all of them, and the app remembers which you
-picked. Tap the library's name at the top to pick another one, or the same one again to see what's new in it.
+**Series**, **Books** and **Read lists** are the tabs for browsing. They show what's in one library, or in all of them, and
+the app remembers which you picked. Tap the library's name at the top to pick another one, or the same one again to see
+what's new in it. Books has every book, sorted by series. A read list opens to its books in the order it has in Komga,
+also those from other libraries.
 
 **Guided view** shows one panel at a time, dims the rest of the page and hides the clock and Android's buttons. The
 button for it is at the top of an open book, and it stays on for all books until you turn it off. Swipe left or tap the
@@ -35,7 +37,7 @@ further on another device or finished it.
 Browsing, paged reading with zoom, stepping through panels and saving your progress already work. The rest is planned.
 
 - Home: carry on with what you're reading, and see what's new
-- Browse the libraries, series and books on one Komga server
+- Browse the libraries, series, books and read lists on one Komga server
 - Guided view: step through a page panel by panel, zooming in on balloons when the text is too small
 - Bubble zoom: keep the whole page on screen and tap a balloon to enlarge it
 - Normal paged and webtoon reading

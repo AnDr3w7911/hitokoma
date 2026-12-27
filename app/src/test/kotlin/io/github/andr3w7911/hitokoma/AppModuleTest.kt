@@ -5,7 +5,9 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.SavedStateHandle
 import io.github.andr3w7911.hitokoma.data.local.PickedLibrary
+import io.github.andr3w7911.hitokoma.ui.browse.BookList
 import io.github.andr3w7911.hitokoma.ui.browse.BooksViewModel
+import io.github.andr3w7911.hitokoma.ui.browse.ReadListsViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
 import io.github.andr3w7911.hitokoma.ui.read.ReaderViewModel
 import io.ktor.client.HttpClientConfig
@@ -35,7 +37,8 @@ class AppModuleTest {
             ),
             injections = injectedParameters(
                 definition<SeriesViewModel>(PickedLibrary::class),
-                definition<BooksViewModel>(String::class),
+                definition<ReadListsViewModel>(PickedLibrary::class),
+                definition<BooksViewModel>(BookList::class),
                 definition<ReaderViewModel>(String::class, Boolean::class),
                 definition<ModelDownloads>(List::class),
                 definition<PageDetections>(String::class),

@@ -116,16 +116,6 @@ private fun Rows(
     }
 }
 
-/**
- * The series comes first, because a title such as "Volume 1" says little. A book that's alone in its series has one title.
- * The bar on the cover fills from the left for manga too, because Komga doesn't send the reading direction with a book.
- */
-private fun bookCaption(book: KomgaBook) = Caption(
-    title = book.seriesTitle,
-    detail = book.metadata.title.takeIf { it != book.seriesTitle }.orEmpty(),
-    progress = readPart(book),
-)
-
 /** Covers that scroll sideways, below a [title]. It's left out if there are none. */
 @Composable
 private fun <T> CoverRow(
