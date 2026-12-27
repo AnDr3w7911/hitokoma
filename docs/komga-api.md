@@ -149,7 +149,8 @@ A search body looks like this. `seriesId` works the same way for books, and so d
 - **Signs are commands.** A title with `:`, `/`, `?`, `(`, `[`, `"` or `^` in it can find nothing. That isn't an error, but
   an empty list. So are the words `AND`, `OR` and `NOT` in capitals, and with `OR` Komga can find everything. The app puts
   a backslash before each of them, also as in `\AND`.
-- **Text without a letter or digit finds everything,** once its signs have a backslash. So the app doesn't ask then.
+- **Text without a letter or digit finds everything,** once its signs have a backslash. So the app doesn't ask then. For
+  Komga, numbers like "½" and "②" are signs too, and not part of a title.
 - **A part of a word needs 3 to 10 letters,** unless it's the whole word. Someone typing "batman year" would see the
   results go away at the "y" and come back at the "a". So when the last word is shorter, the app also asks for words that
   start with it: `(title:batman (title:y OR (title:y*)))`. For a longer word, it also asks for its first and last 10

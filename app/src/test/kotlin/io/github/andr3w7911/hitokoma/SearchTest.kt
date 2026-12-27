@@ -36,6 +36,9 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
@@ -50,6 +53,7 @@ import java.util.concurrent.TimeUnit
 /** Searching in every library, in the real app. */
 class SearchTest : WholeAppTest() {
     private val field = hasSetTextAction()
+    private val isBusy = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
 
     private fun inGroup(title: String) = hasClickAction() and hasAnyAncestor(hasAnyChild(isHeading() and hasText(title)))
 
@@ -199,7 +203,6 @@ class SearchTest : WholeAppTest() {
             search("mangas")
             waitUntil { "(title:mangas)" in komga.searches }
             waitABit()
-            val isBusy = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
             compose.onNode(isBusy).assertIsDisplayed()
             compose.onNode(result("Series", "Manga")).assertIsDisplayed()
             compose.onNode(hasText("Nothing found", substring = true)).assertDoesNotExist()
@@ -225,6 +228,51 @@ class SearchTest : WholeAppTest() {
             waitABit()
             compose.onNode(result("Series", "Zebra")).assertIsDisplayed()
             compose.onNode(result("Series", "Manga")).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `doesn't wait long for one that's stuck, and shows it once it's there`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitFor(hasText("Volume 2")) // Home lists books too.
+            openSearch()
+            komga.readyToListBooks = CompletableDeferred()
+            komga.readyToList = CompletableDeferred()
+            search("volume")
+            waitUntil { komga.searches.size == 3 }
+            waitABit()
+            assertEquals(emptyList<String>(), headings())
+            passMaxWait()
+            compose.onNode(isBusy).assertIsDisplayed()
+            compose.onNode(hasText("Nothing found", substring = true)).assertDoesNotExist()
+            search("manga")
+            waitUntil { komga.searches.size == 6 }
+            passMaxWait()
+            waitForGroup("Series", listOf("Manga", "3 books"))
+            assertEquals(listOf("Series", "Books"), headings())
+            komga.readyToList.complete(Unit)
+            waitForGroup("Series", listOf("Manga", "3 books", "Comics"))
+            komga.readyToListBooks.complete(Unit)
+            waitUntil { headings() == listOf("Series") }
+        }
+    }
+
+    private fun passMaxWait() {
+        waitABit()
+        shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS)
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `finds a book that comes after many without pages`() {
+        komga.fillLibrary("usb", count = 120, ofText = true)
+        komga.fillLibrary("lib", count = 1)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openSearch()
+            search("book")
+            waitForGroup("Books", listOf("Series 1", "Book 1", "Comics"))
         }
     }
 
@@ -483,6 +531,28 @@ class SearchTest : WholeAppTest() {
             compose.mainClock.autoAdvance = true
             compose.waitForIdle()
             compose.onNode(field).assertIsFocused()
+        }
+    }
+
+    @Test
+    fun `can try again with the phone on its side and the keyboard open`() {
+        RuntimeEnvironment.setQualifiers("w740dp-h360dp-land")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            openSearch()
+            scenario.onActivity {
+                val keyboard = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 200))
+                ViewCompat.dispatchApplyWindowInsets(it.window.decorView, keyboard.build())
+            }
+            komga.failure = SocketTimeoutException()
+            search("zebra")
+            waitFor("Try again")
+            compose.onNode(field).assertIsFocused()
+            compose.onNode(hasText("Can’t reach the server.", substring = true)).performTouchInput { swipeUp() }
+            compose.onNode(field).assertIsNotFocused()
+            komga.failure = null
+            compose.onNodeWithText("Try again").performScrollTo().assertIsDisplayed().performClick()
+            waitFor(result("Series", "Zebra"))
         }
     }
 

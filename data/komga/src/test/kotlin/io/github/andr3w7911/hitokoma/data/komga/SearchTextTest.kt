@@ -63,8 +63,10 @@ class SearchTextTest {
     }
 
     @Test fun `asks nothing without a letter or a digit, and leaves out signs between words`() {
-        for (text in listOf("", " ", "?", "!!! *", "★", "_")) assertNull(searchFor(text, "title"))
+        for (text in listOf("", " ", "?", "!!! *", "★", "_", "½", "①②③")) assertNull(searchFor(text, "title"))
         assertAsks("(title:Salt title:Pepper)", " Salt  & Pepper !")
+        assertAsks("(title:Ranma)", "Ranma ½")
+        assertAsks("((title:2½ OR (title:2*)))", "2½")
     }
 
     @Test fun `asks only for the start of a very long text`() {

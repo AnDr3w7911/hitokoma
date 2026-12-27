@@ -145,9 +145,9 @@ class FakeKomga(apiKey: String) {
     ))
 
     /** Adds many series to a library, called "Series 1" and so on, with a book in each that's called "Book 1" and so on. */
-    fun fillLibrary(id: String, count: Int) {
+    fun fillLibrary(id: String, count: Int, ofText: Boolean = false) {
         series += (1..count).map { Series("$id$it", "Series $it", booksCount = 1, libraryId = id) }
-        books += (1..count).map { Book("$id$it-book", "$id$it", "Book $it", pages = 1) }
+        books += (1..count).map { Book("$id$it-book", "$id$it", "Book $it", pages = 1, profile = if (ofText) "EPUB" else "DIVINA") }
     }
 
     /** The IDs of the books in each read list, by its name, which is also its ID. */

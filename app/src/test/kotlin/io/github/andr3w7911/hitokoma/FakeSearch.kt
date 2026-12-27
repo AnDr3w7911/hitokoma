@@ -50,8 +50,8 @@ class FakeSearch(text: String, private val field: String) {
         val PIECE = Regex("""[()]|(\\.|[^\s()\\])+""")
         val ESCAPED = Regex("""(\\.|[\p{L}\p{M}\p{N}])+""")
 
-        /** Some signs are part of a word if there are letters or digits on both sides. */
-        val WORD = Regex("""([\p{L}\p{M}\p{N}_]|(?<=\p{L})['’.:](?=\p{L})|(?<=\p{N})['’.,](?=\p{N}))+""")
+        /** Some signs are part of a word if there are letters or digits on both sides. Numbers like "½" never are. */
+        val WORD = Regex("""([\p{L}\p{M}\p{Nd}\p{Nl}_]|(?<=\p{L})['’.:](?=\p{L})|(?<=\p{Nd})['’.,](?=\p{Nd}))+""")
 
         fun wordsIn(text: String) = WORD.findAll(text.lowercase()).map { it.value }.toList()
     }

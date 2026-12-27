@@ -1,17 +1,21 @@
 package io.github.andr3w7911.hitokoma.ui.browse
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -202,13 +206,18 @@ private fun Results(
     val lists = listOf(series, books, readLists)
     // TalkBack reads out what came in, because the user is still in the text field.
     if (lists.all { it.items.isEmpty() }) {
-        val modifier = Modifier.padding(insets)
-        val message = modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
         val error = lists.firstNotNullOfOrNull { it.error }
-        when {
-            lists.any { it.loading } -> CenteredProgress(modifier)
-            error != null -> CenteredError(error, message, onRetry = found::retry)
-            else -> CenteredMessage(stringResource(R.string.search_empty, found.text), message)
+        BoxWithConstraints(Modifier.padding(insets)) {
+            // It scrolls because the keyboard doesn't leave enough space for it when the phone is on its side.
+            val message = Modifier
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            when {
+                lists.any { it.loading } -> CenteredProgress()
+                error != null -> CenteredError(error, message, onRetry = found::retry)
+                else -> CenteredMessage(stringResource(R.string.search_empty, found.text), message)
+            }
         }
         return
     }

@@ -19,7 +19,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** What has this [text] in its title, in every library. Each list loads more as the user scrolls. */
 class Found(val text: String, scope: CoroutineScope, api: KomgaApi, progress: ProgressSaver) {
@@ -31,7 +33,7 @@ class Found(val text: String, scope: CoroutineScope, api: KomgaApi, progress: Pr
         api.findReadLists(text, index).withCovers { api.readListCoverUrl(it) }
     }
 
-    /** Waits until Komga has answered for each list, or that failed. */
+    /** Waits until each list has something to show, has nothing at all, or failed. */
     suspend fun awaitAnswers() {
         series.state.first { !it.loading }
         books.state.first { !it.loading }
@@ -46,8 +48,8 @@ class Found(val text: String, scope: CoroutineScope, api: KomgaApi, progress: Pr
 }
 
 /**
- * What was [found] for the last text that Komga has answered, or null without a text. The names of the [libraries] are by
- * ID. It [isSearching] if the user has typed something else since.
+ * What was [found] for the last text that's shown, or null without a text. The names of the [libraries] are by ID. It
+ * [isSearching] if the user has typed something else since.
  */
 data class SearchState(
     val found: Found? = null,
@@ -79,9 +81,14 @@ class SearchViewModel(private val api: KomgaApi, private val progress: ProgressS
         delay(PAUSE)
         val libraries = async { libraryNames() }
         val found = Found(text, this, api, progress)
-        found.awaitAnswers()
-        _state.value = SearchState(found, libraries.await())
+        // What takes longer than that comes in later. It could be one request that got stuck.
+        withTimeoutOrNull(MAX_WAIT) {
+            found.awaitAnswers()
+            libraries.join()
+        }
+        _state.update { SearchState(found, it.libraries) }
         onShown()
+        _state.update { it.copy(libraries = libraries.await()) }
         awaitCancellation()
     }
 
@@ -101,5 +108,6 @@ class SearchViewModel(private val api: KomgaApi, private val progress: ProgressS
 
     private companion object {
         val PAUSE = 300.milliseconds
+        val MAX_WAIT = 2.seconds
     }
 }

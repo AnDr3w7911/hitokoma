@@ -30,12 +30,15 @@ private fun find(word: String, field: String, isLast: Boolean): String {
 private fun escape(text: String) = COMMANDS.replace(text) { "\\" + it.value }
 
 private val SPACE = Regex("""\s+""")
-private val LETTER = Regex("""[\p{L}\p{N}]""")
+private val LETTER = Regex("""[\p{L}\p{Nd}\p{Nl}]""")
 private val COMMANDS = Regex("""[^\p{L}\p{M}\p{N}]|\b(AND|OR|NOT)\b""")
 
-/** For Komga, some signs are part of a word if they have letters or digits on both sides, as in "Don't" and "1.5". */
+/**
+ * For Komga, some signs are part of a word if they have letters or digits on both sides, as in "Don't" and "1.5". A
+ * number like "½" is a sign too.
+ */
 private val KOMGA_WORD =
-    Regex("""([\p{L}\p{M}\p{N}_]|(?<=\p{L})['’.:](?=\p{L})|(?<=\p{N})['’.,](?=\p{N}))+""")
+    Regex("""([\p{L}\p{M}\p{Nd}\p{Nl}_]|(?<=\p{L})['’.:](?=\p{L})|(?<=\p{Nd})['’.,](?=\p{Nd}))+""")
 
 /** The search for a read list is part of the address, and Komga refuses one that's too long. */
 private const val MAX_LENGTH = 100
