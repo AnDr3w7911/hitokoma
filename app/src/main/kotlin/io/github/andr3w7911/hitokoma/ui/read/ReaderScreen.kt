@@ -215,7 +215,10 @@ private fun Book(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .keepScreenOnWhileReading(isPageLoaded = pager.currentPage in loaded)
+            .keepScreenOnWhileReading(
+                isPageLoaded = pager.currentPage in loaded,
+                shown = listOf(pager.currentPage, steps.savedStep(pager.currentPage), showBar, model.newer),
+            )
             .arrowKeys(panelSteps, rightToLeft), // After the one above, because it keeps these keys to itself.
     ) {
         PagedReader(
@@ -271,13 +274,16 @@ private class Touch(val isDown: Boolean)
 /**
  * Keeps the screen on while the page can be read, until it wasn't touched for a while. Then it's left to Android, so a
  * phone that was put down goes dark. The next touch keeps it on again, and so does coming back to the app.
+ *
+ * Another page or panel in [shown] counts as a touch, because a screen reader goes there without one. So does answering
+ * a dialog, which gets its own touches.
  */
 @Composable
-private fun Modifier.keepScreenOnWhileReading(isPageLoaded: Boolean): Modifier {
+private fun Modifier.keepScreenOnWhileReading(isPageLoaded: Boolean, shown: List<Any?>): Modifier {
     var lastTouch by remember { mutableStateOf(Touch(isDown = false)) }
     var isIdle by remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
+    LaunchedEffect(lifecycle, shown) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             snapshotFlow { lastTouch }.collectLatest { touch ->
                 isIdle = false

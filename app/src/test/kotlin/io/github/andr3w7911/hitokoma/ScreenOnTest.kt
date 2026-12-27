@@ -2,6 +2,7 @@ package io.github.andr3w7911.hitokoma
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
@@ -20,6 +22,8 @@ import androidx.core.view.allViews
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.andr3w7911.hitokoma.detection.Detection
+import io.github.andr3w7911.hitokoma.detection.PageBox
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.IOException
@@ -100,6 +104,41 @@ class ScreenOnTest : WholeAppTest() {
                 compose.onRoot().performKeyInput { pressKey(key) }
                 scenario.waitUntilKeptOn()
             }
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `going to another panel or page with a screen reader counts as a touch`() {
+        val halves = listOf(PageBox(0f, 0f, 0.5f, 1f, score = 1f), PageBox(0.5f, 0f, 1f, 1f, score = 1f))
+        replaceDetector { Detection.Found(halves, emptyList()) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            scenario.waitUntilKeptOn()
+            compose.onNodeWithContentDescription("Guided view").performClick()
+            waitUntil { boundsOf(1).width > 361f } // It's as wide as the screen until its first panel fills that.
+            for (page in listOf(1, 1, 2)) { // From the first panel to the second, to the next page, and on from there.
+                waitMinutes(11)
+                scenario.assertKeptOn(false)
+                compose.onNodeWithContentDescription("Page $page").performCustomAccessibilityActionWithLabel("Next panel")
+                scenario.waitUntilKeptOn()
+            }
+        }
+    }
+
+    @Test
+    fun `answering the offer of a newer page counts as a touch`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            scenario.waitUntilKeptOn()
+            scenario.moveToState(Lifecycle.State.CREATED)
+            komga.progress["volume2"] = FakeKomga.Progress(100)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitFor("Go to page 100?")
+            waitMinutes(11)
+            scenario.assertKeptOn(false)
+            tap("Stay here")
+            scenario.waitUntilKeptOn()
         }
     }
 
