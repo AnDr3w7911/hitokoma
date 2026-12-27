@@ -88,7 +88,7 @@ class ReaderViewModel(
                 val pages = (state.value as? Load.Ready)?.value?.pages ?: return@collect
                 saved = KomgaBook.ReadProgress(page, page == pages.lastOrNull()?.number)
                 // Those sent before it can't arrive any more.
-                leftAt = leftAt?.let { LeftAt(saved, it.sent.drop(it.sent.lastIndexOf(page) + 1)) }
+                leftAt = leftAt?.let { it.copy(had = saved, sent = it.sent.drop(it.sent.lastIndexOf(page) + 1)) }
             }
         }
     }
@@ -98,9 +98,13 @@ class ReaderViewModel(
     /**
      * The page another device has to get past before the user is asked about it. It's the one on screen, until they go to
      * another part of the book. Then it's still the old one while they're only looking there. It also is if they read on
-     * there before Komga could tell how far it has, because they never read what's in between.
+     * there before Komga could tell how far it has, because they never read what's in between. [leftAt] keeps it while the
+     * book is left open.
      */
     private var reached: Int? = null
+
+    /** That's [reached], but the user may also have got to the end and turned back. */
+    private val furthest get() = listOfNotNull(reached, unsaved.takeIf { finished && reached == shown }).maxOrNull()
 
     /** The last page the user turned to, until Komga has it. */
     private var unsaved: Int? = null
@@ -176,9 +180,7 @@ class ReaderViewModel(
             saved = now
             val pages = (state.value as? Load.Ready)?.value?.pages ?: return@launch
             val there = pages.indexAt(now?.page ?: 0)
-            // The user may have got to the end meanwhile and turned back.
-            val end = unsaved.takeIf { finished && reached == shown }
-            val here = pages.indexAt(maxOf(reached ?: before.had?.page ?: 0, end ?: 0))
+            val here = pages.indexAt(furthest ?: before.page ?: before.had?.page ?: 0)
             // Komga can also have a later page than the one on screen because the user looked back, or started over.
             val fromHere = now == null || before.explains(now) || finished && now.completed
             if (!fromHere && there > here) newer = there else saveAgain()
@@ -238,7 +240,7 @@ class ReaderViewModel(
         val page = book.pages.getOrNull(index)?.number ?: return
         val before = shown
         shown = page
-        if (before == null) reached = jump?.takeIf { isLooking }?.let { numberAt(it.from) } ?: page
+        if (before == null) reached = leftAt?.page?.takeIf { jump != null } ?: page
         if (page == before || before == null && book.pages.size > 1) return
         val wasLooking = isLooking
         if (index == jump?.from) jump = null
@@ -298,7 +300,8 @@ class ReaderViewModel(
         newer = null
         val page = unsaved.takeUnless { marked }
         val before = leftAt ?: LeftAt(saved)
-        leftAt = before.copy(sent = before.sent + listOfNotNull(progress.unconfirmed(bookId), page))
+        val sent = before.sent + listOfNotNull(progress.unconfirmed(bookId), page)
+        leftAt = before.copy(sent = sent, page = furthest ?: before.page)
         page?.let { save(it) }
     }
 

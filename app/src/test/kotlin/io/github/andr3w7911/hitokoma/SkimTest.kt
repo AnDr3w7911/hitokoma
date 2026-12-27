@@ -346,6 +346,66 @@ class SkimTest : WholeAppTest() {
     }
 
     @Test
+    fun `leaving the question about another device keeps its page, although the user read on further ahead`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            slideTo(100)
+            waitFor("100 of 180")
+            scenario.leaveWhileAnotherDeviceReads("volume2", page = 60)
+            turnPage(from = 100)
+            waitABit()
+            komga.knowsProgress = true
+            turnPage(from = 101)
+            waitFor("Go to page 60?")
+            scenario.moveToState(Lifecycle.State.CREATED)
+            assertEquals(nothing, sentProgress("volume2"))
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            tap("Go")
+            waitFor("60 of 180")
+            goBack()
+            waitFor("Page 60 of 180")
+            assertEquals(nothing, sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `leaving before Komga tells about another device keeps its page, in a book that was read before too`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 3")
+            slideTo(100)
+            waitFor("100 of 190")
+            turnPage(from = 100)
+            scenario.leaveWhileAnotherDeviceReads("volume3", page = 120)
+            tap("Back to page 1")
+            waitFor("1 of 190")
+            waitABit()
+            komga.knowsProgress = true
+            goBack()
+            waitFor("Page 120 of 190")
+            assertEquals(nothing, sentProgress("volume3"))
+        }
+    }
+
+    @Test
+    fun `offers the page of another device that's after the old one, although Android closed the app after the user read on`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            slideTo(100)
+            waitFor("100 of 180")
+            scenario.leaveWhileAnotherDeviceReads("volume2", page = 60)
+            turnPage(from = 100)
+            scenario.moveToState(Lifecycle.State.CREATED)
+            assertEquals(nothing, sentProgress("volume2"))
+            scenario.savedState()
+        }
+        komga.knowsProgress = true
+        restoreApp(state) {
+            waitFor("Go to page 60?")
+            assertEquals(nothing, sentProgress("volume2"))
+        }
+    }
+
+    @Test
     fun `offers the page of another device that got further in the part the user read on in`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openManga("Volume 2")
@@ -662,6 +722,23 @@ class SkimTest : WholeAppTest() {
             waitFor("$second of 180")
             drag { up() }
             waitFor(hasContentDescription("Page $second"))
+        }
+    }
+
+    @Test
+    fun `asks again for a small picture that arrived damaged`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            for (page in 1..180) komga.damagedOnce += thumbnail(page)
+            val page = startDragging()
+            waitUntil { askedFor() == listOf(page) }
+            waitABit()
+            assertFalse(showsPicture())
+            drag { cancel() }
+            waitFor("42 of 180")
+            assertEquals(page, startDragging())
+            waitUntil { showsPicture() }
+            assertEquals(listOf(page, page), askedFor())
         }
     }
 

@@ -113,7 +113,7 @@ class ProgressSaver(
     private suspend fun isOvertaken(book: Book, page: Change.Page): Boolean {
         val leftAt = page.leftAt ?: return false
         val now = api.book(book.id, book.server).readProgress ?: return false
-        return !leftAt.explains(now) && now.page > page.number
+        return !leftAt.explains(now) && now.page > (leftAt.page ?: page.number)
     }
 
     /**
@@ -171,9 +171,12 @@ class ProgressSaver(
  * What Komga [had] when the user left a book open, which is null if it wasn't started. The app may also have [sent]
  * pages that Komga hadn't confirmed yet. Any of them can be the one it has now. Pages the user only turned past don't
  * belong there, because another device that got to one would be taken for this one.
+ *
+ * Another device got further if it's past [page]. That isn't always the page that's saved, because the user may have gone
+ * to another part of the book. It's null if they left before they saw the book.
  */
 @Serializable
-data class LeftAt(val had: KomgaBook.ReadProgress?, val sent: List<Int> = emptyList()) {
+data class LeftAt(val had: KomgaBook.ReadProgress?, val sent: List<Int> = emptyList(), val page: Int? = null) {
     /** False if Komga has [now] because of another device. A page doesn't tell, because a book can be read again. */
     fun explains(now: KomgaBook.ReadProgress): Boolean {
         val savedSince = had?.lastModified != null && had.lastModified != now.lastModified

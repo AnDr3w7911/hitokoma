@@ -7,8 +7,11 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
+import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Loads small pictures of pages, for finding a part of a book. They're kept apart from the other images, so that the ones
@@ -27,8 +30,12 @@ class PageThumbnails(private val context: Context) {
     }
 
     /** Null if it can't be loaded now. */
-    suspend fun load(url: String): Image? =
-        (loader.execute(ImageRequest.Builder(context).data(url).build()) as? SuccessResult)?.image
+    suspend fun load(url: String): Image? {
+        val result = loader.execute(ImageRequest.Builder(context).data(url).build())
+        // A saved one that's damaged would be used each time.
+        if (result is ErrorResult) withContext(Dispatchers.IO) { loader.diskCache?.remove(url) }
+        return result.image.takeIf { result is SuccessResult }
+    }
 
     private companion object {
         /** About 130 pictures. */
