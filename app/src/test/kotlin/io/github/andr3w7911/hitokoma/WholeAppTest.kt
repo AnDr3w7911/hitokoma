@@ -7,9 +7,11 @@ import android.os.Bundle
 import android.os.Parcel
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -64,6 +67,7 @@ abstract class WholeAppTest {
     protected var librariesClosed = false
     protected var keyLost = false
     protected val images get() = SingletonImageLoader.get(ApplicationProvider.getApplicationContext())
+    protected val thumbnails get() = GlobalContext.get().get<PageThumbnails>().loader
 
     /**
      * Robolectric's graphics library finishes setting itself up when it's first given a file or a buffer. If a second
@@ -100,8 +104,10 @@ abstract class WholeAppTest {
     @After
     fun tearDown() {
         GlobalContext.get().get<HitokomaDatabase>().close()
+        // Windows can't delete the test's folder while a cache has a file open.
+        images.diskCache?.shutdown()
+        thumbnails.diskCache?.shutdown()
         stopKoin()
-        images.diskCache?.shutdown() // Windows can't delete the test's folder while the cache has a file open.
         SingletonImageLoader.reset()
     }
 
@@ -178,12 +184,21 @@ abstract class WholeAppTest {
         return picture.findRootCoordinates().localBoundingBoxOf(picture, clipBounds = false)
     }
 
-    /** Presses and holds a book in the list, then taps what that offers. */
     protected fun hasReadBar(part: Float) = SemanticsMatcher("has a bar at $part") {
         val bar = it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
         bar != null && bar.range == 0f..1f && abs(bar.current - part) < 0.001f
     }
 
+    /** Goes to other pages of an open book. */
+    protected val slider = hasContentDescription("Go to page")
+
+    /** Moves the slider like a screen reader does, right to this page. */
+    protected fun slideTo(page: Int) {
+        waitFor(slider)
+        compose.onNode(slider).performSemanticsAction(SemanticsActions.SetProgress) { it(page - 1f) }
+    }
+
+    /** Presses and holds a book in the list, then taps what that offers. */
     protected fun holdAndTap(book: String, action: String) {
         waitFor(book)
         compose.onNodeWithText(book).performTouchInput { longClick() }

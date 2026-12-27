@@ -1,0 +1,40 @@
+package io.github.andr3w7911.hitokoma
+
+import android.content.Context
+import coil3.Image
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.memory.MemoryCache
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+
+/**
+ * Loads small pictures of pages, for finding a part of a book. They're kept apart from the other images, so that the ones
+ * of a long book don't push out full pages.
+ */
+class PageThumbnails(private val context: Context) {
+    val loader: ImageLoader by lazy {
+        SingletonImageLoader.get(context).newBuilder()
+            // A saved one is right for as long as its address stays the same. Checking it costs Komga as much as sending it.
+            .apply { extras[TrustSavedImage] = true }
+            .memoryCache { MemoryCache.Builder().maxSizeBytes(MAX_IN_MEMORY).build() }
+            .diskCache {
+                DiskCache.Builder().directory(context.cacheDir.resolve("page_thumbnails")).maxSizeBytes(MAX_SAVED).build()
+            }
+            .build()
+    }
+
+    /** Null if it can't be loaded now. */
+    suspend fun load(url: String): Image? =
+        (loader.execute(ImageRequest.Builder(context).data(url).build()) as? SuccessResult)?.image
+
+    private companion object {
+        /** About 130 pictures. */
+        const val MAX_IN_MEMORY = 32L * 1024 * 1024
+
+        /** Enough for a few books of 1,000 pages. */
+        const val MAX_SAVED = 100L * 1024 * 1024
+    }
+}

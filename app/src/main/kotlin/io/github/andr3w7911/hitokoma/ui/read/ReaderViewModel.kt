@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.serialization.saved
 import androidx.lifecycle.viewModelScope
+import androidx.savedstate.compose.serialization.serializers.MutableStateSerializer
 import io.github.andr3w7911.hitokoma.LeftAt
 import io.github.andr3w7911.hitokoma.ProgressSaver
 import io.github.andr3w7911.hitokoma.ReadingPlaces
@@ -21,9 +22,26 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 
-/** A book's pages, and the index of the one to open it at. [panel] is the one the user left that page at, if they did. */
-data class OpenBook(val pages: List<ReaderPage>, val start: Int, val rightToLeft: Boolean, val panel: Int? = null)
+/**
+ * A book's pages, the addresses of their small pictures, and the index of the page to open it at. [panel] is the one the
+ * user left that page at, if they did.
+ */
+data class OpenBook(
+    val pages: List<ReaderPage>,
+    val thumbnails: List<String>,
+    val start: Int,
+    val rightToLeft: Boolean,
+    val panel: Int? = null,
+)
+
+/**
+ * The user went from the page with the index [from] to another part of the book. They're only looking there until they
+ * [readOn]. [wasFinished] tells whether they had got to the end of the book before that.
+ */
+@Serializable
+data class Jump(val from: Int, val wasFinished: Boolean, val readOn: Boolean = false)
 
 /** When reading [incognito], nothing about it goes to Komga, and the panel isn't saved either. */
 class ReaderViewModel(
@@ -43,17 +61,20 @@ class ReaderViewModel(
         progress.awaitSent(bookId, limit = ProgressSaver.OPENING_LIMIT)
         val book = api.book(bookId)
         val saved = book.readProgress
-        val (pages, series) = coroutineScope {
+        val (komgaPages, series) = coroutineScope {
             // Only the series has the reading direction.
             val series = async { api.seriesById(book.seriesId) }
-            api.pages(bookId).map { ReaderPage(it.number, api.pageUrl(bookId, it)) } to series.await()
+            api.pages(bookId) to series.await()
         }
+        val pages = komgaPages.map { ReaderPage(it.number, api.pageUrl(bookId, it)) }
         // A book that was read starts over.
         val start = if (saved == null || saved.completed) 0 else pages.indexAt(saved.page)
         // Komga has another page if another device got further.
         val place = places.find(bookId)?.takeIf { saved?.completed != true && it.page == pages.getOrNull(start)?.number }
         this.saved = saved
-        OpenBook(pages, start, series.rightToLeft, place?.panel)
+        // The book may have got shorter before Android restored the app.
+        if (jump?.from !in pages.indices) jump = null
+        OpenBook(pages, komgaPages.map { api.pageThumbnailUrl(book, it) }, start, series.rightToLeft, place?.panel)
     }
     val state = loader.state
 
@@ -98,6 +119,18 @@ class ReaderViewModel(
      */
     private var leftAt by savedState.saved<LeftAt?> { null }
 
+    private val jumpState by savedState.saved(MutableStateSerializer<Jump?>()) { mutableStateOf(null) }
+
+    /** The last time the user went to another part of the book, until they're back or close it. */
+    var jump: Jump?
+        get() = jumpState.value
+        private set(value) {
+            jumpState.value = value
+        }
+
+    /** True while the user is at a page they went to without having read on from there. It isn't saved then. */
+    private val isLooking get() = jump?.readOn == false
+
     /** The last page given to [progress]. */
     private var lastSent: Int? = null
 
@@ -136,8 +169,9 @@ class ReaderViewModel(
             saved = now
             val pages = (state.value as? Load.Ready)?.value?.pages ?: return@launch
             val there = pages.indexAt(now?.page ?: 0)
-            // The user may have got to the end meanwhile and looked back.
-            val here = pages.indexAt(maxOf(shown ?: before.had?.page ?: 0, unsaved ?: 0))
+            // The user may have got to the end meanwhile and looked back, or only be looking at another part of the book.
+            val reading = jump?.takeIf { isLooking }?.let { pages.getOrNull(it.from)?.number } ?: shown
+            val here = pages.indexAt(maxOf(reading ?: before.had?.page ?: 0, unsaved ?: 0))
             // Komga can also have a later page than the one on screen because the user looked back, or started over.
             val fromHere = now == null || before.explains(now) || finished && now.completed
             if (!fromHere && there > here) newer = there else saveAgain()
@@ -153,7 +187,8 @@ class ReaderViewModel(
     /** Has to be called once the [newer] page, at [index], is on screen. That's like opening the book there. */
     fun onWentToNewer(index: Int) {
         if (index != newer) return // By now another one is offered.
-        shown = (state.value as? Load.Ready)?.value?.pages?.get(index)?.number
+        shown = numberAt(index)
+        jump = null
         unsaved = null
         onStay()
         finished = saved?.completed == true
@@ -171,27 +206,62 @@ class ReaderViewModel(
         progress.save(bookId, page, leftAt)
     }
 
+    /** Saves the page the user got to. After the book was left open, Komga is asked first if another device got further. */
+    private fun saveReached(page: Int) {
+        if (incognito) return
+        unsaved = page
+        if (leftAt == null) save(page) else askForNewer()
+        if (saved == null) saved = KomgaBook.ReadProgress(page, completed = false)
+    }
+
+    private fun numberAt(index: Int) = (state.value as? Load.Ready)?.value?.pages?.getOrNull(index)?.number
+
     /**
      * Saves the page, unless the book was only opened there. That isn't reading yet, except when it has no other page.
-     * After the book was left open, Komga is asked first whether another device got further.
+     * Neither is looking at another part of the book. That takes until the user turns to a later page, because they may
+     * turn back to find where a scene starts.
      *
      * The first call has to be for the page the user starts at. It isn't saved, so without that call the first page they
      * turn to would be lost.
      */
     fun onPageShown(index: Int) {
-        if (incognito || marked) return
+        if (marked) return
         val book = (state.value as? Load.Ready)?.value ?: return
         val page = book.pages.getOrNull(index)?.number ?: return
         val before = shown
         shown = page
-        val turned = page != before && (before != null || book.pages.size == 1)
-        val atEnd = index == book.pages.lastIndex
-        if (turned && (atEnd || !finished)) {
-            unsaved = page
-            if (leftAt == null) save(page) else askForNewer()
-            if (saved == null) saved = KomgaBook.ReadProgress(page, completed = false)
+        if (page == before || before == null && book.pages.size > 1) return
+        val wasLooking = isLooking
+        if (index == jump?.from) jump = null
+        if (wasLooking) {
+            if (jump == null || before != null && page < before) return
+            jump = jump?.copy(readOn = true)
         }
-        if (turned && atEnd) finished = true
+        val atEnd = index == book.pages.lastIndex
+        if (atEnd || !finished) saveReached(page)
+        if (atEnd) finished = true
+    }
+
+    /**
+     * Has to be called right before the user goes from one page to another part of the book, or back. [panel] is the one
+     * they were at, which is null without guided view.
+     *
+     * Going there saves nothing. Going back saves the old page again if they read on meanwhile, also if that was to the end.
+     */
+    fun onJump(from: Int, to: Int, panel: Int?) {
+        onPageShown(from) // It may still have been moving.
+        val before = jump
+        if (!isLooking) {
+            savePlace(from, panel)
+            jump = Jump(from, finished)
+        }
+        shown = numberAt(to)
+        if (to != before?.from) return
+        jump = null
+        if (before.readOn && !before.wasFinished && !marked) {
+            finished = false
+            shown?.let { saveReached(it) }
+        }
     }
 
     /**
@@ -205,7 +275,7 @@ class ReaderViewModel(
     fun onLeave(index: Int?, panel: Int? = null) {
         index?.let {
             onPageShown(it)
-            savePlace(it, panel)
+            if (!isLooking) savePlace(it, panel) // Otherwise it was saved when they went to look.
         }
         // Another device may get further after that answer.
         asking?.cancel()
@@ -218,7 +288,7 @@ class ReaderViewModel(
 
     private fun savePlace(index: Int, panel: Int?) {
         if (incognito || marked) return
-        val page = (state.value as? Load.Ready)?.value?.pages?.getOrNull(index)?.number ?: return
+        val page = numberAt(index) ?: return
         // A finished book starts over, also if it's marked as unread on another device.
         if (panel == null || finished) places.forget(bookId) else places.save(SavedPlace(bookId, page, panel))
     }

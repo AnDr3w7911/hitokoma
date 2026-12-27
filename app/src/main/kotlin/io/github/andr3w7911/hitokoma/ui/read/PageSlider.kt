@@ -1,0 +1,173 @@
+package io.github.andr3w7911.hitokoma.ui.read
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import coil3.compose.asPainter
+import io.github.andr3w7911.hitokoma.R
+import kotlin.math.roundToInt
+import coil3.Image as CoilImage
+
+/**
+ * The longest book where a key or a screen reader moves the slider by one page. In a longer one, a key moves it by a 100th
+ * of the book and a screen reader by a 20th. In a short one, that would be less than a page.
+ */
+private const val MAX_STEPS = 100
+
+/** Goes over a page. The theme's own colors would get lost on some of them. */
+private val Dark = Color.Black.copy(alpha = 0.75f)
+
+/**
+ * Goes to any page of a book, in the direction it's read. While the user drags the slider, it shows a small picture of the
+ * page they'd get to, which [loadThumbnail] gives or null if there's none. [onGo] is called once they let go.
+ *
+ * With [cameFrom], there's also a button to go to that page. All of these are indexes, which start at 0.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PageSlider(
+    page: Int,
+    pageCount: Int,
+    rightToLeft: Boolean,
+    cameFrom: Int?,
+    loadThumbnail: suspend (page: Int) -> CoilImage?,
+    onGo: (page: Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    /** Where the slider is while the user moves it. */
+    var target by remember { mutableStateOf<Int?>(null) }
+    val shown = target ?: page
+    val position = stringResource(R.string.reader_position, shown + 1, pageCount)
+    Column(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+        target?.let { Preview(it, position, loadThumbnail, Modifier.weight(1f, fill = false)) }
+        if (cameFrom != null) {
+            Button(
+                onClick = { onGo(cameFrom) },
+                colors = ButtonDefaults.buttonColors(Dark, Color.White),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)), // It's often on black, beside the page.
+            ) {
+                Text(stringResource(R.string.reader_go_back, cameFrom + 1))
+            }
+        }
+        val label = stringResource(R.string.reader_go_to_page)
+        val colors = SliderDefaults.colors(
+            thumbColor = Color.White,
+            activeTrackColor = Color.White,
+            inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+        )
+        val interactions = remember { MutableInteractionSource() }
+        // The book decides the direction, not the phone's language.
+        CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            Surface(shape = CircleShape, color = Dark) { // Also keeps a touch beside the slider from the page.
+                Slider(
+                    value = shown.toFloat(),
+                    onValueChange = { target = it.roundToInt() },
+                    onValueChangeFinished = {
+                        target?.let(onGo)
+                        target = null
+                    },
+                    valueRange = 0f..(pageCount - 1).toFloat(),
+                    steps = if (pageCount <= MAX_STEPS) pageCount - 2 else 0,
+                    interactionSource = interactions,
+                    thumb = {
+                        // The slider takes touches as high as this is.
+                        Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
+                            SliderDefaults.Thumb(interactions, colors = colors, thumbSize = DpSize(4.dp, 28.dp))
+                        }
+                    },
+                    track = {
+                        SliderDefaults.Track(
+                            it,
+                            Modifier.height(6.dp),
+                            colors = colors,
+                            drawStopIndicator = null,
+                            drawTick = { _, _ -> },
+                        )
+                    },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .semantics {
+                            contentDescription = label
+                            stateDescription = position
+                        }
+                        .systemGestureExclusion(), // Dragging it from the side of the screen would be Android's back swipe.
+                )
+            }
+        }
+    }
+}
+
+/** The number of the page changes right away. The last picture stays until the one of this page is there. */
+@Composable
+private fun Preview(
+    page: Int,
+    position: String,
+    loadThumbnail: suspend (page: Int) -> CoilImage?,
+    modifier: Modifier = Modifier,
+) {
+    val latestPage by rememberUpdatedState(page)
+    val latestLoad by rememberUpdatedState(loadThumbnail)
+    var picture by remember { mutableStateOf<CoilImage?>(null) }
+    LaunchedEffect(Unit) {
+        // One at a time, and then the one the slider is at by then. Those it passed meanwhile are never asked for.
+        snapshotFlow { latestPage }.collect { picture = latestLoad(it) }
+    }
+    Column(
+        modifier.background(Dark, MaterialTheme.shapes.medium).padding(8.dp),
+        Arrangement.spacedBy(4.dp),
+        Alignment.CenterHorizontally,
+    ) {
+        picture?.let {
+            Image(
+                it.asPainter(LocalContext.current),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .heightIn(max = 240.dp)
+                    .aspectRatio(it.width.toFloat() / it.height, matchHeightConstraintsFirst = true),
+            )
+        }
+        Text(position, color = Color.White)
+    }
+}

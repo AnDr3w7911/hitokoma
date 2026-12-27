@@ -935,6 +935,72 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
+    fun `another part of the book is shown whole at first, and going back leads to the panel the user was at`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            turnOn()
+            waitForPanel(42, topRight)
+            tapLeft()
+            waitForPanel(42, topLeft)
+            tapCenter()
+            slideTo(100)
+            waitForPanel(100, wholePage)
+            assertTitle(isShown = true)
+            tapCenter()
+            waitForPanel(100, topRight)
+            tapLeft()
+            waitForPanel(100, topLeft)
+            tapCenter()
+            tap("Back to page 42")
+            waitForPanel(42, wholePage)
+            tapCenter()
+            waitForPanel(42, topLeft)
+            assertEquals(emptyList<Any>(), sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `opens a book at the panel the user was at before they looked at another part`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            turnOn()
+            waitForPanel(42, topRight)
+            tapLeft()
+            waitForPanel(42, topLeft)
+            tapCenter()
+            slideTo(100)
+            waitForPanel(100, wholePage)
+            compose.onNodeWithContentDescription("Back").performClick()
+            tap("Volume 2")
+            waitForPanel(42, topLeft)
+        }
+    }
+
+    @Test
+    fun `opens a book at the panel the user read on to in another part`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            turnOn()
+            waitForPanel(42, topRight)
+            tapCenter()
+            slideTo(100)
+            tapCenter()
+            for (panel in listOf(topRight, topLeft, bottom)) {
+                waitForPanel(100, panel)
+                tapLeft()
+            }
+            waitForPanel(101, topRight)
+            tapLeft()
+            waitForPanel(101, topLeft)
+            assertEquals(listOf("volume2" to 101), sentProgress("volume2"))
+            tapCenter()
+            compose.onNodeWithContentDescription("Back").performClick()
+            tap("Volume 2")
+            waitForPanel(101, topLeft)
+        }
+    }
+
+    @Test
     fun `opens a book at the first panel if another device got further`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             leaveIssue1AtTopRight()

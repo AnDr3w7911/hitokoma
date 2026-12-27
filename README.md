@@ -14,6 +14,11 @@ Press and hold a book to mark it as read or unread, or use the menu while it's o
 which doesn't save your progress. The screen stays on while you read, until you haven't touched it for 5 minutes.
 There's no webtoon mode yet.
 
+**To find another part of a book,** drag the slider at the bottom. A small picture shows the page you'd go to. Looking
+around doesn't change your progress in Komga: that only happens once you go on to the next page from there. Until you
+close the book, a button above the slider takes you back to the page you came from. If you read on meanwhile, that puts
+your progress back too.
+
 **Home** is where the app opens, so you can carry on reading right away. It has rows of covers that scroll sideways: the
 books you're reading, the next book in a series once you've finished one, what's new in Komga, a few series you haven't
 started, and the books you finished last. Home covers all your libraries.
