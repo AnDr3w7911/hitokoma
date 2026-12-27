@@ -1034,8 +1034,7 @@ class GuidedViewTest : WholeAppTest() {
         }
     }
 
-    @Test
-    fun `a tap before the page is there doesn't skip the rest of it`() {
+    private fun stepBeforeThePageIsThere(step: () -> Unit) {
         ActivityScenario.launch(MainActivity::class.java).use {
             leaveIssue1AtTopRight()
             images.memoryCache!!.clear()
@@ -1046,12 +1045,34 @@ class GuidedViewTest : WholeAppTest() {
             tap("Issue 1")
             waitUntil { "/api/v1/books/one/pages/1" in komga.images }
             waitUntil { compose.onAllNodes(hasTitle).fetchSemanticsNodes().isEmpty() }
-            tapRight()
+            step()
             image.complete(Unit)
             waitForPanel(1, topRight)
             assertEquals(emptyList<Pair<String, Int?>>(), sentProgress("one"))
             tapRight()
             waitForPanel(1, bottom)
+        }
+    }
+
+    @Test
+    fun `a tap before the page is there doesn't skip the rest of it`() = stepBeforeThePageIsThere { tapRight() }
+
+    @Test
+    fun `a swipe before the page is there doesn't skip the rest of it`() =
+        stepBeforeThePageIsThere { touch { swipeLeft() } }
+
+    @Test
+    fun `a tap before the panels are found again doesn't skip the rest of the page`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            leaveIssue1AtTopRight()
+            runBlocking { GlobalContext.get().get<PageDetections>().clear() }
+            ready = CompletableDeferred()
+            tap("Issue 1")
+            waitForPanel(1, wholePage)
+            tapRight()
+            ready.complete(Unit)
+            waitForPanel(1, topRight)
+            assertEquals(emptyList<Pair<String, Int?>>(), sentProgress("one"))
         }
     }
 

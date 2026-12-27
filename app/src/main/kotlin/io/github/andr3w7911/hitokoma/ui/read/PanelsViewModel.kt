@@ -48,9 +48,8 @@ class PanelsViewModel(
 
     fun setGuided(on: Boolean) = settings.setGuided(on)
 
-    /** The panels to show one after the other. None if the page should be shown whole, or wasn't looked at yet. */
-    fun panelsOn(page: ReaderPage, rightToLeft: Boolean): List<PageBox> =
-        found[page]?.panelsToShow(rightToLeft).orEmpty()
+    /** The panels to show one after the other. Empty if the page is shown whole, null if it wasn't looked at yet. */
+    fun panelsOn(page: ReaderPage, rightToLeft: Boolean): List<PageBox>? = found[page]?.panelsToShow(rightToLeft)
 
     /**
      * Runs until it's cancelled. [shown] has the index of the page on screen, and null while the user turns the page or

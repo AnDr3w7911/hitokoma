@@ -26,7 +26,7 @@ class PanelSteps internal constructor(
     private val scope: CoroutineScope,
     private val pager: PagerState,
     private val isLoaded: (page: Int) -> Boolean,
-    private val panelsOn: (page: Int) -> List<Rect>,
+    private val panelsIfKnown: (page: Int) -> List<Rect>?,
     steps: MutableState<Map<Int, Int>>,
     whole: MutableState<Set<Int>>,
     private var openedAt: Int?,
@@ -46,7 +46,10 @@ class PanelSteps internal constructor(
     internal val currentPage get() = if (isTurning) turningTo else pager.targetPage
 
     /** True if a swipe is a step too. Otherwise the page is shown whole, and a swipe goes to another one. */
-    internal val takesSwipes get() = isTurning || isLoaded(currentPage) && panelOn(currentPage) != null
+    internal val takesSwipes: Boolean
+        get() = isTurning || if (isLoaded(currentPage)) panelOn(currentPage) != null else currentPage == openedAt
+
+    private fun panelsOn(page: Int) = panelsIfKnown(page).orEmpty()
 
     /** Null if the page is shown whole, because it has no panels, none are known yet, or the user zoomed in. */
     internal fun panelOn(page: Int): Rect? = if (page in whole) null else panelsOn(page).getOrNull(stepOn(page))
@@ -72,8 +75,8 @@ class PanelSteps internal constructor(
     internal fun step(forward: Boolean) {
         scope.launch {
             val page = currentPage
-            // The user can't see yet where they are, and would skip the rest of the page. The next step goes on.
-            val isOpening = page == openedAt && !isLoaded(page)
+            // The user can't see yet which panel they're at, and would skip the rest of the page.
+            val isOpening = page == openedAt && !(isLoaded(page) && panelsIfKnown(page) != null)
             openedAt = null
             if (isOpening) return@launch
             val next = if (page in whole) stepOn(page) else stepOn(page) + if (forward) 1 else -1
@@ -111,17 +114,17 @@ class PanelSteps internal constructor(
 }
 
 /**
- * [panelsOn] gives the panels of a page in reading order. Their sides are fractions of the page's width and height.
- * While a page isn't loaded, a step goes to the next page, because the panels can't be seen. [start] is the page and
- * panel that a book opens at, or the last panel if there are fewer by now. Until that page is loaded, the first step
- * does nothing.
+ * [panelsOn] gives the panels of a page in reading order, or null if they aren't known yet. Their sides are fractions
+ * of the page's width and height. While a page isn't loaded, a step goes to the next page, because the panels can't be
+ * seen. [start] is the page and panel that a book opens at, or the last panel if there are fewer by now. Until that
+ * panel can be shown, the first step does nothing.
  */
 @Composable
 fun rememberPanelSteps(
     pager: PagerState,
     start: Pair<Int, Int>?,
     isLoaded: (page: Int) -> Boolean,
-    panelsOn: (page: Int) -> List<Rect>,
+    panelsOn: (page: Int) -> List<Rect>?,
 ): PanelSteps {
     val scope = rememberCoroutineScope()
     val latestIsLoaded by rememberUpdatedState(isLoaded)

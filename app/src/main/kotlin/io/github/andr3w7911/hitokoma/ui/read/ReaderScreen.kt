@@ -163,7 +163,7 @@ private fun Book(
         start = book.panel?.let { book.start to it },
         isLoaded = { it in loaded },
     ) { index ->
-        panels.panelsOn(pages[index], rightToLeft).map { Rect(it.left, it.top, it.right, it.bottom) }
+        panels.panelsOn(pages[index], rightToLeft)?.map { Rect(it.left, it.top, it.right, it.bottom) }
     }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     val activity = LocalActivity.current
