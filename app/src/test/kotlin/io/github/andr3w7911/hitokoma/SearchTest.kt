@@ -1,7 +1,9 @@
 package io.github.andr3w7911.hitokoma
 
 import android.os.Looper
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -22,14 +25,19 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +66,8 @@ class SearchTest : WholeAppTest() {
             assertEquals(title, results.toList(), group(title))
         }
     }
+
+    private fun row(title: String) = hasScrollToNodeAction() and hasAnySibling(isHeading() and hasText(title))
 
     private fun headings() = compose.onAllNodes(isHeading()).fetchSemanticsNodes()
         .map { it.config[SemanticsProperties.Text].single().text }
@@ -135,6 +145,8 @@ class SearchTest : WholeAppTest() {
             compose.onNode(result("Books", "Issue 1: What?")).performClick()
             waitFor("1 of 3")
             goBack()
+            search("space/zebra") // Both have to be there.
+            waitFor("Nothing found for “space/zebra”.")
             search("summer: 2024 (b")
             waitFor(result("Read lists", "Summer: 2024 (best of)"))
             compose.onNode(result("Read lists", "Summer: 2024 (best of)")).performClick()
@@ -168,7 +180,7 @@ class SearchTest : WholeAppTest() {
             }
             stopTyping()
             waitForGroup("Series", listOf("Zebra", "1 book", "Comics"))
-            assertEquals(List(3) { "(zeb)" }, komga.searches)
+            assertEquals(listOf("(name:zeb)", "(title:zeb)", "(title:zeb)"), komga.searches.sorted())
             search("zeb ") // A keyboard may add a space after a word.
             waitABit()
             assertEquals(3, komga.searches.size)
@@ -183,27 +195,30 @@ class SearchTest : WholeAppTest() {
             search("manga")
             waitFor(result("Series", "Manga"))
             val slow = CompletableDeferred<Unit>()
-            komga.slowSearches["(mangas)"] = slow
+            komga.slowSearches["(title:mangas)"] = slow
             search("mangas")
-            waitUntil { "(mangas)" in komga.searches }
+            waitUntil { "(title:mangas)" in komga.searches }
             waitABit()
+            val isBusy = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
+            compose.onNode(isBusy).assertIsDisplayed()
             compose.onNode(result("Series", "Manga")).assertIsDisplayed()
             compose.onNode(hasText("Nothing found", substring = true)).assertDoesNotExist()
             slow.complete(Unit)
             waitFor("Nothing found for “mangas”.")
             compose.onNode(result("Series", "Manga")).assertDoesNotExist()
+            compose.onNode(isBusy).assertDoesNotExist()
         }
     }
 
     @Test
     fun `an older answer that comes late doesn't replace a newer one`() {
         val slow = CompletableDeferred<Unit>()
-        komga.slowSearches["(manga)"] = slow
+        komga.slowSearches["(title:manga)"] = slow
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             openSearch()
             search("manga")
-            waitUntil { komga.searches.count { it == "(manga)" } == 3 }
+            waitUntil { komga.searches.count { it == "(title:manga)" || it == "(name:manga)" } == 3 }
             search("zebra")
             waitFor(result("Series", "Zebra"))
             slow.complete(Unit)
@@ -316,8 +331,7 @@ class SearchTest : WholeAppTest() {
             openSearch()
             search("series")
             waitFor(result("Series", "Series 1"))
-            val row = hasScrollToNodeAction() and hasAnySibling(isHeading() and hasText("Series"))
-            waitUntil { runCatching { compose.onNode(row).performScrollToNode(hasText("Series 60")) }.isSuccess }
+            waitUntil { runCatching { compose.onNode(row("Series")).performScrollToNode(hasText("Series 60")) }.isSuccess }
             compose.onNode(result("Series", "Series 60")).performClick()
             waitFor("Book 60")
             goBack()
@@ -326,6 +340,65 @@ class SearchTest : WholeAppTest() {
             search("serie")
             waitFor(result("Series", "Series 1"))
             compose.onNode(result("Series", "Series 1")).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `says why it can't load more of a group, and tries again`() {
+        komga.fillLibrary("usb", count = 60)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openSearch()
+            search("series")
+            waitFor(result("Series", "Series 1"))
+            komga.broken += "/api/v1/series/list"
+            compose.onNode(row("Series")).performScrollToNode(hasText("Series 20"))
+            val message = hasText("Komga had a problem (error 500).")
+            waitUntil { runCatching { compose.onNode(row("Series")).performScrollToNode(message) }.isSuccess }
+            compose.onNode(result("Series", "Series 20")).assertIsDisplayed()
+            komga.broken.clear()
+            tap("Try again")
+            waitFor(result("Series", "Series 21"))
+        }
+    }
+
+    @Test
+    fun `loads more after the user typed a letter and removed it again`() {
+        komga.fillLibrary("usb", count = 60)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openSearch()
+            search("series")
+            waitFor(result("Series", "Series 1"))
+            val slow = CompletableDeferred<Unit>()
+            for (text in listOf("(title:series)", "(title:seriesz)")) komga.slowSearches[text] = slow
+            komga.searches.clear()
+            compose.onNode(row("Series")).performScrollToNode(hasText("Series 20"))
+            waitUntil { "(title:series)" in komga.searches }
+            search("seriesz")
+            waitUntil { "(title:seriesz)" in komga.searches }
+            komga.slowSearches.clear()
+            search("series")
+            waitFor(result("Series", "Series 21"))
+        }
+    }
+
+    @Test
+    fun `rows are as high with a short title as with a long one, also with large text`() {
+        komga.rename("strip", "Short")
+        komga.rename("one", "Something longer that doesn't fit below the cover, not even on two lines")
+        for (scale in listOf(1f, 1.3f, 2f)) {
+            RuntimeEnvironment.setFontScale(scale)
+            ActivityScenario.launch(MainActivity::class.java).use {
+                if (scale == 1f) signIn()
+                openSearch()
+                val heights = mapOf("short" to "Zebra", "something longer" to "Space / Patrol?").map { (text, series) ->
+                    search(text)
+                    waitFor(result("Books", series))
+                    compose.onNode(row("Books")).fetchSemanticsNode().size.height
+                }
+                assertEquals("With text at $scale", heights.first(), heights.last())
+            }
         }
     }
 
@@ -395,7 +468,60 @@ class SearchTest : WholeAppTest() {
     }
 
     @Test
-    fun `tells TalkBack that there are results, or that there are none`() {
+    fun `the keyboard comes back when the user taps the text field while the results still glide`() {
+        komga.fillLibrary("usb", count = 60)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openSearch()
+            search("series")
+            waitFor(result("Series", "Series 1"))
+            compose.mainClock.autoAdvance = false
+            compose.onNode(row("Series")).performTouchInput { swipeLeft(durationMillis = 50) }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNode(field).assertIsNotFocused()
+            compose.onNode(field).performClick()
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            compose.onNode(field).assertIsFocused()
+        }
+    }
+
+    @Test
+    fun `turning the phone keeps the keyboard if it was there`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            openSearch()
+            search("zebra")
+            waitFor(result("Series", "Zebra"))
+            scenario.recreate()
+            waitFor(result("Series", "Zebra"))
+            compose.onNode(field).assertIsFocused().performImeAction()
+            scenario.recreate()
+            waitFor(result("Series", "Zebra"))
+            compose.onNode(field).assertIsNotFocused()
+        }
+    }
+
+    @Test
+    fun `goes through the results with a hardware keyboard`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        komga.fillLibrary("usb", count = 60)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openSearch()
+            search("series")
+            waitFor(result("Series", "Series 1"))
+            compose.onNode(result("Series", "Series 1")).requestFocus()
+            for (number in 2..10) {
+                compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+                compose.waitForIdle()
+                compose.onNode(result("Series", "Series $number")).assertIsFocused().assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun `tells TalkBack that there are results, that there are none, or what went wrong`() {
         val isReadOut = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
@@ -404,6 +530,9 @@ class SearchTest : WholeAppTest() {
             waitFor(isReadOut and hasContentDescription("Results for “zebra”"))
             search("zebras")
             waitFor(isReadOut and hasText("Nothing found for “zebras”."))
+            komga.failure = SocketTimeoutException()
+            search("zebra")
+            waitFor(isReadOut and hasText("Can’t reach the server.", substring = true))
         }
     }
 

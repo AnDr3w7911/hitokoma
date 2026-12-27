@@ -38,7 +38,8 @@ further on another device or finished it.
 
 ## What it will do
 
-Browsing, paged reading with zoom, stepping through panels and saving your progress already work. The rest is planned.
+Browsing, searching, paged reading with zoom, stepping through panels and saving your progress already work. The rest is
+planned.
 
 - Home: carry on with what you're reading, and see what's new
 - Browse and search the libraries, series, books and read lists on one Komga server

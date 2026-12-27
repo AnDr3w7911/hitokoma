@@ -85,6 +85,19 @@ class ListLoaderTest {
         assertEquals(listOf(0, 1, 2), asked)
     }
 
+    @Test fun `doesn't go through a whole library of what's left out`() = runTest {
+        val loader = ListLoader(this, id = { it }, keep = { it == "a" }) { index ->
+            asked += index
+            KomgaSlice(listOf(if (index == 0) "a" else "x$index"), last = false)
+        }
+        runCurrent()
+        assertFalse(loader.state.value.complete)
+        loader.loadMore()
+        runCurrent()
+        assertEquals(LoadedList(listOf("a"), complete = true), loader.state.value)
+        assertEquals((0..5).toList(), asked)
+    }
+
     @Test fun `stops at an empty slice, even if the server says there's more`() = runTest {
         val loader = loader(listOf("a"), emptyList(), listOf("b"))
         runCurrent()

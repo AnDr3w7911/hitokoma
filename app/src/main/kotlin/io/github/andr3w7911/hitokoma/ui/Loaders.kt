@@ -49,7 +49,7 @@ data class LoadedList<T>(
 /**
  * Loads a long list one slice at a time, as the user scrolls towards the end of what's there. When the list changes on
  * the server between slices, an item can come back twice; [id] is used to keep only the first. What the list isn't
- * supposed to [keep] is left out.
+ * supposed to [keep] is left out. After [MAX_IN_VAIN] slices with nothing else in them, the list ends.
  */
 class ListLoader<T>(
     private val scope: CoroutineScope,
@@ -71,15 +71,17 @@ class ListLoader<T>(
         if (now.loading || now.complete) return
         _state.value = now.copy(loading = true, error = null)
         scope.launch {
+            var inVain = 0
             try {
                 do {
                     val slice = fetch(nextIndex)
                     nextIndex++
                     val before = _state.value.items
                     val items = (before + slice.content.filter(keep)).distinctBy(id)
-                    val complete = slice.last || slice.content.isEmpty()
+                    val isInVain = items.size == before.size
+                    val complete = slice.last || slice.content.isEmpty() || isInVain && ++inVain == MAX_IN_VAIN
                     // The user can't scroll any further if nothing was added, so nothing else would ask for the next slice.
-                    val goOn = !complete && items.size == before.size
+                    val goOn = isInVain && !complete
                     _state.update { it.copy(items = items, loading = goOn, complete = complete) }
                 } while (goOn)
             } catch (e: KomgaException) {
@@ -91,5 +93,9 @@ class ListLoader<T>(
     /** Puts [item] in the place of the one with the same [id], if that's in the list. */
     fun replace(item: T) = _state.update { list ->
         list.copy(items = list.items.map { if (id(it) == id(item)) item else it })
+    }
+
+    private companion object {
+        const val MAX_IN_VAIN = 5
     }
 }

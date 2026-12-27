@@ -1,7 +1,6 @@
 package io.github.andr3w7911.hitokoma.ui.browse
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -17,22 +16,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.ui.Action
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
@@ -100,7 +94,8 @@ fun <T> CoverRow(
         ) {
             itemsIndexed(list.items, key = { _, it -> id(it.item) }) { index, covered ->
                 if (index >= list.items.size - LOAD_AHEAD && !list.complete && error == null) {
-                    LaunchedEffect(list.items.size) { onLoadMore() }
+                    // It can also be another list, with the same covers in it so far.
+                    LaunchedEffect(list.items.size, onLoadMore) { onLoadMore() }
                 }
                 CoverCell(
                     covered.coverUrl,
@@ -114,12 +109,10 @@ fun <T> CoverRow(
             }
             if (!list.complete) {
                 item {
-                    Box(Modifier.size(COVER_WIDTH, height), contentAlignment = Alignment.Center) {
-                        if (error == null) {
-                            CircularProgressIndicator()
-                        } else {
-                            TextButton(onLoadMore) { Text(stringResource(R.string.retry)) }
-                        }
+                    if (error != null) {
+                        CenteredError(error, Modifier.width(ERROR_WIDTH).heightIn(min = height), onRetry = onLoadMore)
+                    } else {
+                        CenteredProgress(Modifier.size(COVER_WIDTH, height))
                     }
                 }
             }
@@ -128,3 +121,4 @@ fun <T> CoverRow(
 }
 
 private val COVER_WIDTH = 112.dp
+private val ERROR_WIDTH = 240.dp

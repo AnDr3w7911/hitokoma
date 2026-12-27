@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import io.github.andr3w7911.hitokoma.R
@@ -90,15 +92,38 @@ fun SearchScreen(
     // Covers in memory are used without asking the server until the search is closed.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     val focus = LocalFocusManager.current
+    // Whether the text field has the focus, and with it the keyboard. When the phone is turned, the field also loses the
+    // focus, but by then the screen has stopped. So the new screen gives it back.
+    var isTyping by rememberSaveable { mutableStateOf(true) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val onTyping = { it: Boolean -> if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) isTyping = it }
     Scaffold(
-        topBar = { SearchBar(text, onBack) },
+        topBar = { SearchBar(text, isTyping, onTyping, onBack) },
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.ime),
     ) { insets ->
-        Box(Modifier.nestedScroll(remember(focus) { HidesKeyboard(focus) })) {
+        Box(Modifier.nestedScroll(remember(focus) { HidesKeyboard(focus) { isTyping } })) {
             state.found?.let { found ->
                 // With a key, so that other results start at the top. It's the text, to find the place again after a restart.
                 key(found.text) {
-                    Results(found, state.libraries, visit, insets, onOpenBook, onOpenSeries, onOpenReadList)
+                    // When the user comes back from a result, the keyboard would cover the others.
+                    Results(
+                        found,
+                        state.libraries,
+                        visit,
+                        insets,
+                        onOpenBook = { book, incognito ->
+                            focus.clearFocus()
+                            onOpenBook(book, incognito)
+                        },
+                        onOpenSeries = {
+                            focus.clearFocus()
+                            onOpenSeries(it)
+                        },
+                        onOpenReadList = {
+                            focus.clearFocus()
+                            onOpenReadList(it)
+                        },
+                    )
                 }
             }
             if (state.isSearching) LinearProgressIndicator(Modifier.padding(insets).fillMaxWidth())
@@ -106,31 +131,33 @@ fun SearchScreen(
     }
 }
 
-/** Without the focus, the text field has no keyboard. It covers most of the results. */
-private class HidesKeyboard(private val focus: FocusManager) : NestedScrollConnection {
+/**
+ * Without the focus, the text field has no keyboard. It covers most of the results. The user can tap the field again
+ * while they still glide, and only a finger takes the focus away.
+ */
+private class HidesKeyboard(private val focus: FocusManager, private val isTyping: () -> Boolean) : NestedScrollConnection {
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        focus.clearFocus()
+        if (isTyping() && source == NestedScrollSource.UserInput) focus.clearFocus()
         return Offset.Zero
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SearchBar(text: TextFieldState, onBack: () -> Unit) {
+private fun SearchBar(text: TextFieldState, isTyping: Boolean, onTyping: (Boolean) -> Unit, onBack: () -> Unit) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    // Not when the user comes back from a result, because the keyboard would cover the others.
-    var isNew by rememberSaveable { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        if (isNew) focus.requestFocus()
-        isNew = false
-    }
+    LaunchedEffect(Unit) { if (isTyping) focus.requestFocus() }
     TopAppBar(
         title = {
             val label = stringResource(R.string.search)
             TextField(
                 state = text,
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus)
+                    .onFocusChanged { onTyping(it.isFocused) }
+                    .semantics { contentDescription = label },
                 placeholder = { Text(stringResource(R.string.search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 onKeyboardAction = { focusManager.clearFocus() }, // It's already searching.
@@ -173,20 +200,18 @@ private fun Results(
     val books by found.books.state.collectAsStateWithLifecycle()
     val readLists by found.readLists.state.collectAsStateWithLifecycle()
     val lists = listOf(series, books, readLists)
+    // TalkBack reads out what came in, because the user is still in the text field.
     if (lists.all { it.items.isEmpty() }) {
         val modifier = Modifier.padding(insets)
+        val message = modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
         val error = lists.firstNotNullOfOrNull { it.error }
         when {
             lists.any { it.loading } -> CenteredProgress(modifier)
-            error != null -> CenteredError(error, modifier, onRetry = found::retry)
-            else -> CenteredMessage(
-                stringResource(R.string.search_empty, found.text),
-                modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            )
+            error != null -> CenteredError(error, message, onRetry = found::retry)
+            else -> CenteredMessage(stringResource(R.string.search_empty, found.text), message)
         }
         return
     }
-    // TalkBack reads this out, because the user is still in the text field when the results come in.
     val label = stringResource(R.string.search_results, found.text)
     val announcement = Modifier.semantics {
         contentDescription = label
