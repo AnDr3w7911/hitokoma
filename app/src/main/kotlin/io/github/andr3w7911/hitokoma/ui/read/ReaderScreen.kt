@@ -46,6 +46,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -77,6 +81,7 @@ import io.github.andr3w7911.hitokoma.ui.ScreenDirection
 import io.github.andr3w7911.hitokoma.ui.TitleBar
 import io.github.andr3w7911.hitokoma.ui.markActions
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
@@ -85,6 +90,9 @@ import kotlin.math.abs
 
 /** How long the clock and Android's buttons stay when the user swipes them in at a panel. */
 private const val BARS_MILLIS = 3_000L
+
+/** How long the screen stays on without a touch. */
+private const val SCREEN_ON_MILLIS = 10 * 60_000L
 
 @Composable
 fun ReaderScreen(
@@ -203,7 +211,13 @@ private fun Book(
     var direction by rememberSaveable { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
     val canTurn = isAtPanels && canTurnScreen()
     if (isOpen) ScreenDirection(if (canTurn) direction else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
-    Box(Modifier.fillMaxSize().background(Color.Black).arrowKeys(panelSteps, rightToLeft)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .keepScreenOnWhileReading(isPageLoaded = pager.currentPage in loaded)
+            .arrowKeys(panelSteps, rightToLeft), // After the one above, because it keeps these keys to itself.
+    ) {
         PagedReader(
             pages = pages,
             state = pager,
@@ -249,6 +263,44 @@ private fun Book(
             )
         }
     }
+}
+
+/** A finger that touched, moved or left the screen, or a key press. Each one is new, also if it's the same as the last. */
+private class Touch(val isDown: Boolean)
+
+/**
+ * Keeps the screen on while the page can be read, until it wasn't touched for a while. Then it's left to Android, so a
+ * phone that was put down goes dark. The next touch keeps it on again, and so does coming back to the app.
+ */
+@Composable
+private fun Modifier.keepScreenOnWhileReading(isPageLoaded: Boolean): Modifier {
+    var lastTouch by remember { mutableStateOf(Touch(isDown = false)) }
+    var isIdle by remember { mutableStateOf(false) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow { lastTouch }.collectLatest { touch ->
+                isIdle = false
+                if (touch.isDown) return@collectLatest
+                delay(SCREEN_ON_MILLIS)
+                isIdle = true
+            }
+        }
+    }
+    return then(if (isPageLoaded && !isIdle) Modifier.keepScreenOn() else Modifier)
+        .onPreviewKeyEvent {
+            lastTouch = Touch(isDown = false)
+            false
+        }
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    // Sees each touch before the pages and buttons do, and leaves it to them.
+                    val touches = awaitPointerEvent(PointerEventPass.Initial).changes
+                    lastTouch = Touch(isDown = touches.any { it.pressed })
+                }
+            }
+        }
 }
 
 /** Apps can't turn a screen that two of them share, or since Android 16, one that's larger than a phone's. */

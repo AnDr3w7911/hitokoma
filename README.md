@@ -11,7 +11,8 @@ Detection runs on the phone, so no page is sent to a cloud service.
 book. Pinch or double tap to zoom in. While there's a connection, it saves the page you're on in Komga, and it opens the
 book there next time. If you left a book open and got further on another device, it offers to go to that page. Press and
 hold a book to mark it as read or unread, or use the menu while it's open. You can also read a book incognito, which
-doesn't save your progress. There's no webtoon mode yet.
+doesn't save your progress. The screen stays on while you read, until you haven't touched it for 10 minutes. There's no
+webtoon mode yet.
 
 **Home** is where the app opens, so you can carry on reading right away. It has rows of covers that scroll sideways: the
 books you're reading, the next book in a series once you've finished one, what's new in Komga, a few series you haven't
