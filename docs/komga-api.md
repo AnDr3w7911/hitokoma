@@ -26,6 +26,7 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Marking a book as unread, or resetting its progress | `DELETE /api/v1/books/{id}/read-progress` |
 | A book's page list | `GET /api/v1/books/{id}/pages` |
 | A page image | `GET /api/v1/books/{id}/pages/{number}` |
+| A small picture of a page | `GET /api/v1/books/{id}/pages/{number}/thumbnail` |
 | Covers | `GET /api/v1/series/{id}/thumbnail`, `GET /api/v1/books/{id}/thumbnail`, `GET /api/v1/readlists/{id}/thumbnail` |
 
 Every request carries the API key in the `X-API-Key` header, except the one that makes a key, and the one that removes
@@ -92,6 +93,10 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   address can give another image. Komga sends an `ETag` with every image. Send it back as `If-None-Match` before using a
   saved image, and Komga answers 304 if it's still right. Only the search for panels uses a saved page without asking,
   because the reader asks when it shows the page.
+- **Small pictures of pages are made again for each request,** from the full page. The `ETag` is worked out from the
+  finished picture, so a 304 costs Komga as much as sending it. So the app asks for one at a time, and uses a saved one
+  without asking. It puts the book's `fileLastModified` in the address, as `?file=`, which Komga ignores. When the file
+  is replaced, the address changes and the old picture isn't used any more.
 - **The date of a page doesn't help.** Pages also come with `Last-Modified`, but Komga ignores `If-Modified-Since` next to
   `If-None-Match`. On its own, with `Accept: image/*`, it gives 500 if the page hasn't changed. So the app only sends
   the `ETag`.
