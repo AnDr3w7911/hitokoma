@@ -142,20 +142,25 @@ A search body looks like this. `seriesId` works the same way for books, and so d
 `SearchText.kt`.
 
 - **The best match comes first, but only without a `sort`.** It still comes in parts, and Komga gives 1000 results at most.
-- **All words have to be in the title.** For a series, other titles in its details count too, and for a book its ISBN.
+- **All words have to be in the title.** For a series, other titles in its details count too.
+- **Every word needs its field before it,** as in `title:batman`. That's `title` for series and books, and `name` for read
+  lists. Without it, Komga is content with one part of a word that it splits: "x-men" finds everything with "men" in it,
+  and a Japanese title finds others that share two signs with it. It would also look for books by their ISBN.
 - **Signs are commands.** A title with `:`, `/`, `?`, `(`, `[`, `"` or `^` in it can find nothing. That isn't an error, but
   an empty list. So are the words `AND`, `OR` and `NOT` in capitals, and with `OR` Komga can find everything. The app puts
   a backslash before each of them, also as in `\AND`.
 - **Text without a letter or digit finds everything,** once its signs have a backslash. So the app doesn't ask then.
 - **A part of a word needs 3 to 10 letters,** unless it's the whole word. Someone typing "batman year" would see the
-  results go away at the "y" and come back at the "a". So when the last word is shorter or longer, the app also asks for
-  words that start with it: `((batman y) OR (batman title:y*))`. Whole words still come first. The brackets around all of
-  it are needed, because Komga adds something to the text that finds everything next to an `OR`.
-- **The `*` needs a field before it.** That's `title` for series and books, and `name` for read lists. Without one, "12*"
-  finds every book with "12" and another digit in its ISBN.
-- **Some signs are part of a word.** If there are letters on both sides, `:`, `.` and `'` don't end it. So "re start"
-  doesn't find "Re:Start", and "squid" doesn't find "S.Q.U.I.D.". But `-` and `/` do end a word.
+  results go away at the "y" and come back at the "a". So when the last word is shorter, the app also asks for words that
+  start with it: `(title:batman (title:y OR (title:y*)))`. For a longer word, it also asks for its first and last 10
+  letters. Whole words still come first. The brackets around all of it are needed, because Komga adds something to the
+  text that finds everything next to an `OR`.
+- **Some signs are part of a word.** If there are letters on both sides, `:`, `.` and `'` don't end it, and `_` never
+  does. So "re start" doesn't find "Re:Start", and "squid" doesn't find "S.Q.U.I.D.". "L'Extraordinaire" is one word too,
+  and it's found by a part of it. But `-` and `/` do end a word.
 - **Accents don't matter,** and neither do capitals.
+- **A very long text gives an error 400 for read lists,** because it's part of the address. 9000 letters were too many.
+  The app sends only the first 100.
 
 ## Read lists
 

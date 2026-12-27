@@ -200,8 +200,8 @@ class KomgaApiTest {
         api.findBooks("What?", index = 1)
         assertEquals(
             listOf(
-                """/komga/api/v1/series/list?page=0&size=20 {"fullTextSearch":"(Fate\\/Stay)","condition":{"allOf":[{"deleted":{"operator":"isFalse"}}]}}""",
-                """/komga/api/v1/books/list?page=1&size=20 {"fullTextSearch":"(What\\?)","condition":{"allOf":[$ready,{"deleted":{"operator":"isFalse"}}]}}""",
+                """/komga/api/v1/series/list?page=0&size=20 {"fullTextSearch":"(title:Fate\\/Stay)","condition":{"allOf":[{"deleted":{"operator":"isFalse"}}]}}""",
+                """/komga/api/v1/books/list?page=1&size=20 {"fullTextSearch":"(title:What\\?)","condition":{"allOf":[$ready,{"deleted":{"operator":"isFalse"}}]}}""",
             ),
             requests.map { "${it.url.encodedPathAndQuery} ${it.body.toByteArray().decodeToString()}" },
         )
@@ -215,7 +215,7 @@ class KomgaApiTest {
         assertEquals(HttpMethod.Get, request.method)
         assertEquals("/komga/api/v1/readlists", request.url.encodedPath)
         assertEquals(setOf("search", "page", "size"), request.url.parameters.names())
-        assertEquals("""((summer\: 2) OR (summer\:  name:2*))""", request.url.parameters["search"])
+        assertEquals("""(name:summer\: (name:2 OR (name:2*)))""", request.url.parameters["search"])
         assertEquals("3", request.url.parameters["page"])
         assertEquals("20", request.url.parameters["size"])
     }
