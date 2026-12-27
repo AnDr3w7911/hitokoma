@@ -124,7 +124,7 @@ Android Studio, or run:
 ./gradlew assembleDebug testDebugUnitTest :app:lintDebug :data:local:assembleDebugAndroidTest
 ```
 
-CI runs the same command on every push.
+CI runs the same command on every pull request, and on `main` after each merge.
 
 | Module | Holds |
 | --- | --- |

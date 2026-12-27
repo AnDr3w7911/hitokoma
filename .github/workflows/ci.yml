@@ -1,6 +1,9 @@
 name: CI
 
-on: push
+on:
+  push:
+    branches: [main]
+  pull_request: # Also covers pull requests from forks, which never push to this repo.
 
 permissions:
   contents: read
