@@ -26,6 +26,7 @@ import java.io.IOException
 import java.time.Instant
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentSkipListMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 
@@ -115,13 +116,32 @@ class FakeKomga(apiKey: String) {
         val pagesToShow get() = if (profile == "EPUB") 0 else pages
     }
 
-    private class Series(val id: String, val title: String, val booksCount: Int, val direction: String = "")
+    private class Series(
+        val id: String,
+        val title: String,
+        val booksCount: Int,
+        val direction: String = "",
+        @Volatile var libraryId: String = "lib",
+    )
 
-    private val series = listOf(
+    /** The libraries the user can see, by ID. */
+    val libraries = ConcurrentSkipListMap(mapOf("lib" to "Comics", "usb" to "USB stick"))
+
+    /** Puts a series in another library. At first they're all in the one called Comics. */
+    fun moveSeries(id: String, libraryId: String) {
+        series.first { it.id == id }.libraryId = libraryId
+    }
+
+    private val series = CopyOnWriteArrayList(listOf(
         Series("ser", "Space / Patrol?", booksCount = 2, direction = "LEFT_TO_RIGHT"),
         Series("manga", "Manga", booksCount = 3, direction = "RIGHT_TO_LEFT"),
         Series("zebra", "Zebra", booksCount = 1),
-    )
+    ))
+
+    /** Adds many series to a library, called "Series 1" and so on. */
+    fun fillLibrary(id: String, count: Int) {
+        series += (1..count).map { Series("$id$it", "Series $it", booksCount = 1, libraryId = id) }
+    }
 
     /** How often the app asked for random series. */
     @Volatile
@@ -250,6 +270,9 @@ class FakeKomga(apiKey: String) {
                     }
                 }
             }
+            path == "/api/v1/libraries" -> respondJson(
+                libraries.map { (id, name) -> """{"id":"$id","name":"$name","unavailable":${id == "usb"}}""" }.joinToString(",", "[", "]"),
+            )
             path == "$SERIES/list" -> respondJson(findSeries(request))
             path == "$BOOKS/list" -> respondJson(findBooks(request))
             path == "$BOOKS/ondeck" -> respondJson(slice(request, booksOnDeck().map { it.toJson() }))
@@ -284,21 +307,22 @@ class FakeKomga(apiKey: String) {
         val where = request.where()
         val started = books.filter { progress[it.id] != null }.map { it.seriesId }
         val found = series.filter {
-            it.id !in deleted && where["libraryId"] in listOf(null, "lib") &&
+            it.id !in deleted && where["libraryId"] in listOf(null, it.libraryId) &&
                 (where["readStatus"] == null || where["readStatus"] == "UNREAD" && it.id !in started)
         }
-        val sorted = when (val sort = request.url.parameters["sort"]) {
+        val sort = request.url.parameters["sort"]
+        val sorted = when (sort) {
             "metadata.titleSort,asc" -> found
             "lastModified,desc" -> found.reversed()
             "random,asc" -> found.also { randomPicks++ }
             else -> error("Can't sort by $sort")
         }
-        // The list of a library comes in two slices.
-        return slice(request, sorted.map { it.toJson() }, size = if ("libraryId" in where) 2 else null)
+        // The list by title comes in two slices.
+        return slice(request, sorted.map { it.toJson() }, size = if (sort == "metadata.titleSort,asc") 2 else null)
     }
 
     private fun Series.toJson() =
-        """{"id":"$id","booksCount":$booksCount,"metadata":{"title":"$title","readingDirection":"$direction"}}"""
+        """{"id":"$id","libraryId":"$libraryId","booksCount":$booksCount,"metadata":{"title":"$title","readingDirection":"$direction"}}"""
 
     private suspend fun findBooks(request: HttpRequestData): String {
         val where = request.where()
@@ -390,7 +414,6 @@ class FakeKomga(apiKey: String) {
 
     private val answers = mapOf(
         "/api/v2/users/me" to """{"id":"1","email":"me@example.com","roles":["USER"]}""",
-        "/api/v1/libraries" to """[{"id":"lib","name":"Comics","unavailable":false},{"id":"usb","name":"USB stick","unavailable":true}]""",
     )
 
     private fun png(width: Int, color: Int): ByteArray = ByteArrayOutputStream().use { out ->

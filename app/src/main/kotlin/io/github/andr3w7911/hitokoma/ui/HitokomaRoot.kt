@@ -30,21 +30,17 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.data.local.SavedServer
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.ui.browse.BooksScreen
-import io.github.andr3w7911.hitokoma.ui.browse.SeriesScreen
 import io.github.andr3w7911.hitokoma.ui.browse.TabsScreen
 import io.github.andr3w7911.hitokoma.ui.connect.ConnectScreen
 import io.github.andr3w7911.hitokoma.ui.read.ReaderScreen
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 
+// Not private: Navigation looks the routes up by reflection.
 @Serializable
 internal data object TabsRoute
 
-// Not private: Navigation looks the routes up by reflection.
 // Titles have a default so Navigation passes them as optional values, which may hold any text.
-@Serializable
-internal data class SeriesRoute(val libraryId: String, val title: String = "")
-
 @Serializable
 internal data class BooksRoute(val seriesId: String, val rightToLeft: Boolean, val title: String = "")
 
@@ -102,16 +98,7 @@ private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownload
         exitTransition = { fadeOut(tween(FADE_MILLIS)) },
     ) {
         composable<TabsRoute> {
-            TabsScreen(openBook, openSeries, onOpenLibrary = { nav.navigate(SeriesRoute(it.id, it.name)) })
-        }
-        composable<SeriesRoute> { entry ->
-            val route = entry.toRoute<SeriesRoute>()
-            SeriesScreen(
-                libraryId = route.libraryId,
-                title = route.title,
-                onOpen = openSeries,
-                onBack = nav::navigateUp,
-            )
+            TabsScreen(openBook, openSeries)
         }
         composable<BooksRoute> { entry ->
             val route = entry.toRoute<BooksRoute>()

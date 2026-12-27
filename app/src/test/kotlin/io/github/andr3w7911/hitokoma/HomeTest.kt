@@ -111,7 +111,7 @@ class HomeTest : WholeAppTest() {
             waitFor(hasContentDescription("Page 1"))
             compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
             waitFor("2 of 3")
-            repeat(3) { goBack() }
+            repeat(2) { goBack() }
             openTab("Home")
             waitForRow("Continue reading", "Space / Patrol?: Issue 1", "Manga: Volume 2")
             tapInRow("Continue reading", "Volume 2")
@@ -400,7 +400,7 @@ class HomeTest : WholeAppTest() {
     fun `going back from the libraries leads to Home first`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
-            openTab("Libraries")
+            openTab("Series")
             waitFor("USB stick")
             scenario.recreate()
             waitFor("USB stick")

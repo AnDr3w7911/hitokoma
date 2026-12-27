@@ -113,7 +113,7 @@ class KomgaApiTest {
     }
 
     @Test fun `lists series that aren't deleted, by title`() = runTest {
-        body = """{"content":[{"id":"0A","booksCount":3,"booksUnreadCount":1,"metadata":{"title":"Berserk","readingDirection":"RIGHT_TO_LEFT"}}],"last":true}"""
+        body = """{"content":[{"id":"0A","libraryId":"lib","booksCount":3,"booksUnreadCount":1,"metadata":{"title":"Manga","readingDirection":"RIGHT_TO_LEFT"}}],"last":true}"""
         val slice = api.series("lib", index = 2)
         assertTrue(slice.last)
         assertTrue(slice.content.single().rightToLeft)
@@ -128,6 +128,15 @@ class KomgaApiTest {
             Json.parseToJsonElement(request.body.toByteArray().decodeToString()),
         )
         assertEquals("application/json", request.body.contentType.toString())
+    }
+
+    @Test fun `lists the series of every library, and says which one each is in`() = runTest {
+        body = """{"content":[{"id":"0A","libraryId":"0LIB","booksCount":3,"metadata":{"title":"Manga"}}],"last":true}"""
+        assertEquals("0LIB", api.series(null, index = 0).content.single().libraryId)
+        assertEquals(
+            Json.parseToJsonElement("""{"condition":{"allOf":[{"deleted":{"operator":"isFalse"}}]}}"""),
+            Json.parseToJsonElement(requests.single().body.toByteArray().decodeToString()),
+        )
     }
 
     @Test fun `reads books that are unread, unfinished or not ready`() = runTest {
@@ -225,7 +234,7 @@ class KomgaApiTest {
     }
 
     @Test fun `finds the reading direction of one series`() = runTest {
-        body = """{"id":"s/1","booksCount":3,"metadata":{"title":"Manga","readingDirection":"RIGHT_TO_LEFT"}}"""
+        body = """{"id":"s/1","libraryId":"lib","booksCount":3,"metadata":{"title":"Manga","readingDirection":"RIGHT_TO_LEFT"}}"""
         assertTrue(api.seriesById("s/1").rightToLeft)
         assertEquals("https://example.com/komga/api/v1/series/s%2F1", requests.single().url.toString())
     }

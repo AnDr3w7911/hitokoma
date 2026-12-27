@@ -11,6 +11,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -29,7 +30,10 @@ sealed interface SavedServer {
     data class Found(val server: KomgaServer) : SavedServer
 }
 
-/** Remembers the Komga server between app starts, with its API key encrypted. */
+/** What the user picked to look at: the library with this [id], or all of them if it's null. */
+data class PickedLibrary(val id: String?)
+
+/** Remembers the Komga server between app starts, with its API key encrypted, and which library was picked on it. */
 class ServerStore(
     private val preferences: DataStore<Preferences>,
     private val cipher: SecretCipher,
@@ -37,10 +41,17 @@ class ServerStore(
 ) {
     // While it can't be read, the app shows the sign-in screen.
     val saved: StateFlow<SavedServer> = preferences.dataWhenReadable()
+        // Not when a library is picked. If the Keystore failed just then, the app would show the sign-in screen.
+        .distinctUntilChanged { old, new -> listOf(URL, API_KEY, KEY_ID).all { old[it] == new[it] } }
         .map { read(it) }
         .distinctUntilChanged()
         .flowOn(Dispatchers.IO)
         .stateIn(scope, SharingStarted.Eagerly, SavedServer.Loading)
+
+    /** Null if the user hasn't picked one on this server yet. */
+    val library: Flow<PickedLibrary?> = preferences.dataWhenReadable()
+        .map { stored -> stored[LIBRARY]?.let { PickedLibrary(it.ifEmpty { null }) } }
+        .distinctUntilChanged()
 
     val current: KomgaServer? get() = (saved.value as? SavedServer.Found)?.server
 
@@ -50,6 +61,7 @@ class ServerStore(
             cipher.encrypt(server.apiKey).also { check(cipher.decrypt(it) == server.apiKey) { UNREADABLE } }
         }
         preferences.edit {
+            if (it[URL] != server.url) it.remove(LIBRARY)
             it[URL] = server.url
             it[API_KEY] = encrypted
             val keyId = server.keyId
@@ -61,12 +73,13 @@ class ServerStore(
         }
     }
 
+    suspend fun pickLibrary(library: PickedLibrary) {
+        preferences.edit { it[LIBRARY] = library.id.orEmpty() }
+    }
+
+    /** Forgets the server and the library that was picked on it. */
     suspend fun clear() {
-        preferences.edit {
-            it.remove(URL)
-            it.remove(API_KEY)
-            it.remove(KEY_ID)
-        }
+        preferences.edit { it.clear() }
     }
 
     private suspend fun read(stored: Preferences): SavedServer {
@@ -84,6 +97,7 @@ class ServerStore(
         private val URL = stringPreferencesKey("server_url")
         private val API_KEY = stringPreferencesKey("server_api_key")
         private val KEY_ID = stringPreferencesKey("server_key_id") // Missing for a key the user made.
+        private val LIBRARY = stringPreferencesKey("library_id") // Empty for all of them.
         private const val DECRYPT_TRIES = 3
         private const val DECRYPT_RETRY_MILLIS = 300L
         private const val READ_BACK_MILLIS = 5_000L

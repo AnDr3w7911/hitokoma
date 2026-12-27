@@ -15,8 +15,10 @@ doesn't save your progress. There's no webtoon mode yet.
 
 **Home** is where the app opens, so you can carry on reading right away. It has rows of covers that scroll sideways: the
 books you're reading, the next book in a series once you've finished one, what's new in Komga, a few series you haven't
-started, and the books you finished last. Home covers all your libraries. The other tab lists them, to browse one at a
-time.
+started, and the books you finished last. Home covers all your libraries.
+
+**Series** is the tab for browsing. It shows the series in one library, or in all of them, and the app remembers which you
+picked. Tap the library's name at the top to pick another one.
 
 **Guided view** shows one panel at a time, dims the rest of the page and hides the clock and Android's buttons. The
 button for it is at the top of an open book, and it stays on for all books until you turn it off. Swipe left or tap the
@@ -125,7 +127,7 @@ CI runs the same command on every push.
 | --- | --- |
 | `:app` | Screens and navigation. Also saving progress, signing out, downloading the models, looking for panels on the next pages, saving what was found and the panel you left a book at, and the rules for saved images and the home network |
 | `:data:komga` | Komga API client |
-| `:data:local` | The saved server and its encrypted API key, whether guided view is on, and the database with what was found on each page and the panel you left each book at. Later also downloads |
+| `:data:local` | The saved server with its encrypted API key and the library you picked, whether guided view is on, and the database with what was found on each page and the panel you left each book at. Later also downloads |
 | `:reader` | Page renderer and guided view. Later also bubble zoom |
 | `:detection` | Runs the models to find panels and balloons, and decides which panels to show in which order |
 

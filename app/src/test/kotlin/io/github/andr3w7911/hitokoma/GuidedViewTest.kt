@@ -907,7 +907,7 @@ class GuidedViewTest : WholeAppTest() {
             waitFor("Issue 1")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
-            openComics()
+            openTab("Series")
             tap("Space / Patrol?")
             tap("Issue 1")
             waitForPanel(2, bottom)

@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
@@ -95,6 +96,49 @@ class ServerStoreTest {
         appStart { it.save(server.copy(keyId = "0ABC")); it.clear() }
         assertFalse("0ABC" in file.readBytes().decodeToString())
         appStart { assertEquals(SavedServer.None, it.loaded()) }
+    }
+
+    @Test fun `remembers the picked library, or that it's all of them`() {
+        appStart {
+            it.save(server)
+            assertNull(it.library.first())
+            it.pickLibrary(PickedLibrary("0LIB"))
+        }
+        appStart {
+            assertEquals(PickedLibrary("0LIB"), it.library.first())
+            it.pickLibrary(PickedLibrary(null))
+        }
+        appStart { assertEquals(PickedLibrary(null), it.library.first()) }
+    }
+
+    @Test fun `forgets the picked library after signing out, and on another server`() {
+        appStart {
+            it.save(server)
+            it.pickLibrary(PickedLibrary("0LIB"))
+            it.save(server.copy(apiKey = "another"))
+            assertEquals("It's still the same server", PickedLibrary("0LIB"), it.library.first())
+            it.save(server.copy(url = "https://example.org"))
+            assertNull(it.library.first())
+            it.pickLibrary(PickedLibrary("0LIB"))
+            it.clear()
+            assertNull(it.library.first())
+        }
+        assertFalse("0LIB" in file.readBytes().decodeToString())
+    }
+
+    @Test fun `picking a library doesn't sign the user out if the Keystore fails just then`() {
+        val failsLater = object : SecretCipher by ReversingCipher() {
+            var hasFailed = false
+            override fun decrypt(encrypted: String) = if (hasFailed) null else encrypted.reversed()
+        }
+        appStart(failsLater) {
+            it.save(server)
+            failsLater.hasFailed = true
+            it.pickLibrary(PickedLibrary("0LIB"))
+            it.library.first { picked -> picked != null }
+            delay(1_500) // It would give up after three tries.
+            assertEquals(SavedServer.Found(server), it.saved.value)
+        }
     }
 
     @Test fun `leaves nothing behind when the saved key can't be read back`() = runTest {

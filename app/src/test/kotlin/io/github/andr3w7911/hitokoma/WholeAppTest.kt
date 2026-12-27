@@ -81,7 +81,7 @@ abstract class WholeAppTest {
         loadKoinModules(
             module {
                 single<HttpClientEngine> { komga.engine }
-                viewModel { LibrariesViewModel(get()).apply { addCloseable { librariesClosed = true } } }
+                viewModel { LibrariesViewModel(get(), get()).apply { addCloseable { librariesClosed = true } } }
                 single<SecretCipher> {
                     object : SecretCipher {
                         override fun encrypt(plain: String) = plain.reversed()
@@ -150,7 +150,7 @@ abstract class WholeAppTest {
         type("Email", FakeKomga.EMAIL)
         type("Password", FakeKomga.PASSWORD)
         tap("Connect")
-        waitFor("Libraries")
+        waitFor("Home")
     }
 
     protected fun openTab(name: String) {
@@ -159,13 +159,13 @@ abstract class WholeAppTest {
         compose.onNode(tab).performClick()
     }
 
-    /** The tabs are there right after signing in. The libraries only are if the saved address and key work. */
+    /** The tabs are there right after signing in. The libraries to pick from only are if the saved address and key work. */
     protected fun waitForLibraries() {
-        openTab("Libraries")
+        openTab("Series")
         waitFor("Comics")
     }
 
-    /** Opens the list of series in the library called Comics. */
+    /** Picks the library called Comics, which shows its series. */
     protected fun openComics() {
         waitForLibraries()
         tap("Comics")

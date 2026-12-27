@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.SavedStateHandle
+import io.github.andr3w7911.hitokoma.data.local.PickedLibrary
 import io.github.andr3w7911.hitokoma.ui.browse.BooksViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
 import io.github.andr3w7911.hitokoma.ui.read.ReaderViewModel
@@ -33,7 +34,7 @@ class AppModuleTest {
                 File::class,
             ),
             injections = injectedParameters(
-                definition<SeriesViewModel>(String::class),
+                definition<SeriesViewModel>(PickedLibrary::class),
                 definition<BooksViewModel>(String::class),
                 definition<ReaderViewModel>(String::class, Boolean::class),
                 definition<ModelDownloads>(List::class),
