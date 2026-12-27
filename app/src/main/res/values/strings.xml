@@ -32,15 +32,20 @@
     <string name="home_finished">Recently finished</string>
     <string name="home_empty">There’s nothing to read here yet.</string>
     <string name="series">Series</string>
+    <string name="books">Books</string>
+    <string name="read_lists">Read lists</string>
     <string name="libraries">Libraries</string>
     <string name="all_libraries">All libraries</string>
     <string name="pick_library">Pick another library</string>
     <string name="libraries_empty">This user can’t see any libraries.</string>
     <string name="library_unavailable">Unavailable</string>
-    <string name="series_empty">This library is empty.</string>
-    <string name="all_series_empty">These libraries are empty.</string>
+    <string name="library_empty">This library is empty.</string>
+    <string name="all_libraries_empty">These libraries are empty.</string>
     <string name="books_empty">This series is empty.</string>
-    <plurals name="series_books">
+    <string name="read_lists_empty">No read list has a book in this library.</string>
+    <string name="all_read_lists_empty">There are no read lists yet.</string>
+    <string name="read_list_empty">This read list is empty.</string>
+    <plurals name="book_count">
         <item quantity="one">%1$d book</item>
         <item quantity="other">%1$d books</item>
     </plurals>

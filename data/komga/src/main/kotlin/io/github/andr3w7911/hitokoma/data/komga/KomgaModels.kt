@@ -26,6 +26,7 @@ data class KomgaSeries(
 @Serializable
 data class KomgaBook(
     val id: String,
+    val libraryId: String,
     val seriesId: String,
     val seriesTitle: String,
     val media: Media,
@@ -56,6 +57,10 @@ data class KomgaBook(
         get() = media.status == "READY" && media.pagesCount > 0 &&
             (media.mediaProfile != "EPUB" || media.epubDivinaCompatible)
 }
+
+/** Books that someone put together, from any series and library. [bookIds] are all of them, also deleted ones. */
+@Serializable
+data class KomgaReadList(val id: String, val name: String, val bookIds: List<String>)
 
 /** One page of a book. [number] starts at 1. */
 @Serializable

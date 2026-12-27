@@ -83,10 +83,8 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     suspend fun libraries(): List<KomgaLibrary> = call("/api/v1/libraries")
 
     /** The series in a library by title, or in all of them if it's null, [SLICE_SIZE] at a time. [index] starts at 0. */
-    suspend fun series(libraryId: String?, index: Int): KomgaSlice<KomgaSeries> {
-        val where = if (libraryId == null) emptyArray() else arrayOf("libraryId" to libraryId)
-        return search(SERIES, *where, sort = "metadata.titleSort,asc", index = index)
-    }
+    suspend fun series(libraryId: String?, index: Int): KomgaSlice<KomgaSeries> =
+        search(SERIES, *inLibrary(libraryId), sort = "metadata.titleSort,asc", index = index)
 
     suspend fun seriesById(seriesId: String): KomgaSeries = call("/api/v1/series/${seriesId.encodeURLPathPart()}")
 
@@ -100,6 +98,26 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     /** The books in a series in order, [SLICE_SIZE] at a time. [index] starts at 0. */
     suspend fun books(seriesId: String, index: Int): KomgaSlice<KomgaBook> =
         search(BOOKS, "seriesId" to seriesId, sort = "metadata.numberSort,asc", index = index)
+
+    /** The books in a library, or in all of them if it's null, by series and then in order. [SLICE_SIZE] at a time. */
+    suspend fun libraryBooks(libraryId: String?, index: Int): KomgaSlice<KomgaBook> =
+        search(BOOKS, *inLibrary(libraryId), sort = "series,metadata.numberSort,asc", index = index)
+
+    /** The read lists with a book in this library, or all of them if it's null, by name. [SLICE_SIZE] at a time. */
+    suspend fun readLists(libraryId: String?, index: Int): KomgaSlice<KomgaReadList> = call(READ_LISTS) {
+        parameter("library_id", libraryId) // Left out if it's null.
+        parameter("page", index)
+        parameter("size", SLICE_SIZE)
+        parameter("sort", "name,asc")
+    }
+
+    /** The books in a read list, from whatever library, [SLICE_SIZE] at a time. Komga has them in the list's own order. */
+    suspend fun readListBooks(readListId: String, index: Int): KomgaSlice<KomgaBook> =
+        call("$READ_LISTS/${readListId.encodeURLPathPart()}/books") {
+            parameter("deleted", false)
+            parameter("page", index)
+            parameter("size", SLICE_SIZE)
+        }
 
     /**
      * The books the user has started, the last one they read first. Like the ones below, these are no more than
@@ -164,6 +182,10 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     suspend fun pages(bookId: String): List<KomgaPage> = call("/api/v1/books/${bookId.encodeURLPathPart()}/pages")
 
     fun seriesCoverUrl(seriesId: String) = url("/api/v1/series/${seriesId.encodeURLPathPart()}/thumbnail")
+
+    /** Null for a list without books. Komga would never stop making that cover, even after the app has given up. */
+    fun readListCoverUrl(list: KomgaReadList): String? =
+        if (list.bookIds.isEmpty()) null else url("$READ_LISTS/${list.id.encodeURLPathPart()}/thumbnail")
 
     fun bookCoverUrl(bookId: String) = url("/api/v1/books/${bookId.encodeURLPathPart()}/thumbnail")
 
@@ -279,12 +301,16 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
         private const val MAX_SEARCHES = 5
         private const val SERIES = "/api/v1/series/list"
         private const val BOOKS = "/api/v1/books/list"
+        private const val READ_LISTS = "/api/v1/readlists"
         private const val KEYS = "/api/v2/users/me/api-keys"
         private const val KEY_NAME_TAKEN = "ERR_1034"
         private const val MAX_KEY_NAMES = 50 // Far more than anyone has, but a broken server mustn't keep the app busy.
         private val SHOWN_BY_ANDROID = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
     }
 }
+
+/** The condition for a search in one library, or none for all of them. */
+private fun inLibrary(libraryId: String?) = listOfNotNull(libraryId).map { "libraryId" to it }.toTypedArray()
 
 private fun notDeletedWhere(vararg where: Pair<String, String>): JsonObject = buildJsonObject {
     putJsonObject("condition") {
