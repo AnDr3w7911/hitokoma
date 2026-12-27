@@ -24,8 +24,9 @@ what's new in it. Books has every book, sorted by series. A read list opens to i
 also those from other libraries.
 
 **Search** is the magnifying glass at the top of each of these. It finds series, books and read lists by their title while
-you type, in all your libraries. Part of a word is enough, and the best match comes first. A book's title often doesn't
-have the name of its series in it, so to find those books, open the series.
+you type, in all your libraries. Part of a word is enough, and the best match comes first. You see the first 20 of each,
+and "Show all" has the rest. A book's title often doesn't have the name of its series in it, so to find those books, open
+the series.
 
 **Guided view** shows one panel at a time, dims the rest of the page and hides the clock and Android's buttons. The
 button for it is at the top of an open book, and it stays on for all books until you turn it off. Swipe left or tap the

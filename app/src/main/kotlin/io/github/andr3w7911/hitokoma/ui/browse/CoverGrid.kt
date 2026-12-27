@@ -241,7 +241,6 @@ fun coverCellHeight(width: Dp, detailLines: Int, hasNote: Boolean): Dp = with(Lo
     width / COVER_RATIO + lines.toDp() + SPACE * (2 + notes) // The space is between the cover and each of the texts.
 }
 
-/** How many covers before the last one a list asks for more. */
-const val LOAD_AHEAD = 15
 private const val COVER_RATIO = 0.65f
+private const val LOAD_AHEAD = 15
 private val SPACE = 2.dp

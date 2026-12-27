@@ -23,22 +23,24 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/** What has this [text] in its title, in every library. Each list loads more as the user scrolls. */
+/** What has this [text] in its title, in every library. Each list is only loaded once something uses it. */
 class Found(val text: String, scope: CoroutineScope, api: KomgaApi, progress: ProgressSaver) {
-    val series = ListLoader<Covered<KomgaSeries>>(scope, { it.item.id }) { index ->
-        api.findSeries(text, index).withCovers { api.seriesCoverUrl(it.id) }
+    val series by lazy {
+        ListLoader<Covered<KomgaSeries>>(scope, { it.item.id }) { index ->
+            api.findSeries(text, index).withCovers { api.seriesCoverUrl(it.id) }
+        }
     }
-    val books = BookLoader(scope, api, progress, keep = { it.hasPages }) { index -> api.findBooks(text, index) }
-    val readLists = ListLoader<Covered<KomgaReadList>>(scope, { it.item.id }) { index ->
-        api.findReadLists(text, index).withCovers { api.readListCoverUrl(it) }
+    val books by lazy {
+        BookLoader(scope, api, progress, keep = { it.hasPages }) { index -> api.findBooks(text, index) }
+    }
+    val readLists by lazy {
+        ListLoader<Covered<KomgaReadList>>(scope, { it.item.id }) { index ->
+            api.findReadLists(text, index).withCovers { api.readListCoverUrl(it) }
+        }
     }
 
-    /** Waits until each list has something to show, has nothing at all, or failed. */
-    suspend fun awaitAnswers() {
-        series.state.first { !it.loading }
-        books.state.first { !it.loading }
-        readLists.state.first { !it.loading }
-    }
+    /** Loads the start of all lists at once. Waits until each has something to show, has nothing at all, or failed. */
+    suspend fun awaitAll() = listOf(series.state, books.state, readLists.state).forEach { list -> list.first { !it.loading } }
 
     fun retry() {
         series.loadMore()
@@ -57,6 +59,11 @@ data class SearchState(
     val isSearching: Boolean = false,
 )
 
+/** Everything that was found, for a screen that only shows one of the lists. */
+class FoundViewModel(text: String, api: KomgaApi, progress: ProgressSaver) : ViewModel() {
+    val found = Found(text, viewModelScope, api, progress)
+}
+
 class SearchViewModel(private val api: KomgaApi, private val progress: ProgressSaver) : ViewModel() {
     private val text = MutableStateFlow("")
     private val _state = MutableStateFlow(SearchState())
@@ -71,7 +78,7 @@ class SearchViewModel(private val api: KomgaApi, private val progress: ProgressS
         this.text.value = text.trim()
     }
 
-    /** Runs until the user types something else, because the lists load more until then. */
+    /** Runs until the user types something else, because the lists belong to it. */
     private suspend fun show(text: String) = coroutineScope {
         if (text.isEmpty()) {
             _state.update { SearchState(libraries = it.libraries) }
@@ -83,7 +90,7 @@ class SearchViewModel(private val api: KomgaApi, private val progress: ProgressS
         val found = Found(text, this, api, progress)
         // What takes longer than that comes in later. It could be one request that got stuck.
         withTimeoutOrNull(MAX_WAIT) {
-            found.awaitAnswers()
+            found.awaitAll()
             libraries.join()
         }
         _state.update { SearchState(found, it.libraries) }

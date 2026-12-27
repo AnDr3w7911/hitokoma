@@ -372,66 +372,6 @@ class SearchTest : WholeAppTest() {
     }
 
     @Test
-    fun `loads more of a group as the user scrolls, and stays there when they come back`() {
-        komga.fillLibrary("usb", count = 60)
-        ActivityScenario.launch(MainActivity::class.java).use {
-            signIn()
-            openSearch()
-            search("series")
-            waitFor(result("Series", "Series 1"))
-            waitUntil { runCatching { compose.onNode(row("Series")).performScrollToNode(hasText("Series 60")) }.isSuccess }
-            compose.onNode(result("Series", "Series 60")).performClick()
-            waitFor("Book 60")
-            goBack()
-            waitFor(result("Series", "Series 60"))
-            compose.onNode(result("Series", "Series 60")).assertIsDisplayed()
-            search("serie")
-            waitFor(result("Series", "Series 1"))
-            compose.onNode(result("Series", "Series 1")).assertIsDisplayed()
-        }
-    }
-
-    @Test
-    fun `says why it can't load more of a group, and tries again`() {
-        komga.fillLibrary("usb", count = 60)
-        ActivityScenario.launch(MainActivity::class.java).use {
-            signIn()
-            openSearch()
-            search("series")
-            waitFor(result("Series", "Series 1"))
-            komga.broken += "/api/v1/series/list"
-            compose.onNode(row("Series")).performScrollToNode(hasText("Series 20"))
-            val message = hasText("Komga had a problem (error 500).")
-            waitUntil { runCatching { compose.onNode(row("Series")).performScrollToNode(message) }.isSuccess }
-            compose.onNode(result("Series", "Series 20")).assertIsDisplayed()
-            komga.broken.clear()
-            tap("Try again")
-            waitFor(result("Series", "Series 21"))
-        }
-    }
-
-    @Test
-    fun `loads more after the user typed a letter and removed it again`() {
-        komga.fillLibrary("usb", count = 60)
-        ActivityScenario.launch(MainActivity::class.java).use {
-            signIn()
-            openSearch()
-            search("series")
-            waitFor(result("Series", "Series 1"))
-            val slow = CompletableDeferred<Unit>()
-            for (text in listOf("(title:series)", "(title:seriesz)")) komga.slowSearches[text] = slow
-            komga.searches.clear()
-            compose.onNode(row("Series")).performScrollToNode(hasText("Series 20"))
-            waitUntil { "(title:series)" in komga.searches }
-            search("seriesz")
-            waitUntil { "(title:seriesz)" in komga.searches }
-            komga.slowSearches.clear()
-            search("series")
-            waitFor(result("Series", "Series 21"))
-        }
-    }
-
-    @Test
     fun `rows are as high with a short title as with a long one, also with large text`() {
         komga.rename("strip", "Short")
         komga.rename("one", "Something longer that doesn't fit below the cover, not even on two lines")
@@ -447,6 +387,87 @@ class SearchTest : WholeAppTest() {
                 }
                 assertEquals("With text at $scale", heights.first(), heights.last())
             }
+        }
+    }
+
+    @Test
+    fun `a row has the first 20, and there's a page with all of them`() {
+        komga.fillLibrary("usb", count = 60)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openSearch()
+            search("series")
+            waitFor(result("Series", "Series 1"))
+            compose.onNode(row("Series")).performScrollToNode(hasText("Series 20"))
+            waitABit()
+            assertEquals(listOf("(name:series)", "(title:series)", "(title:series)"), komga.searches.sorted())
+            tap("Show all")
+            waitFor("Series with “series”")
+            waitFor("1 book\nUSB stick")
+            waitUntil { runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Series 60")) }.isSuccess }
+            tap("Series 60")
+            waitFor("Book 60")
+            goBack()
+            waitFor("Series 60")
+            goBack()
+            waitFor(result("Series", "Series 20"))
+            compose.onNode(result("Series", "Series 20")).assertIsDisplayed()
+            compose.onNode(field and hasText("series")).assertIsNotFocused()
+        }
+    }
+
+    @Test
+    fun `the page with all books leaves out those without pages, and shows what was read`() {
+        komga.fillLibrary("usb", count = 30, ofText = true)
+        komga.fillLibrary("lib", count = 30)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openSearch()
+            search("book")
+            waitFor(result("Books", "Book 1"))
+            tap("Show all")
+            waitFor("Books with “book”")
+            waitFor("Book 1\n1 page\nComics")
+            compose.onNode(hasText("USB stick", substring = true)).assertDoesNotExist()
+            holdAndTap("Book 1\n1 page\nComics", "Mark as read")
+            waitFor("Book 1\nRead\nComics")
+            tap("Book 1\nRead\nComics")
+            waitFor("1 of 1")
+        }
+    }
+
+    @Test
+    fun `the page with all read lists opens one, and is still there after Android closed the app`() {
+        for (number in 10..40) komga.readLists["Night: part $number"] = listOf("strip")
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            openSearch()
+            search("night: p")
+            waitFor(result("Read lists", "Night: part 10"))
+            tap("Show all")
+            waitFor("Read lists with “night: p”")
+            waitFor("Night: part 10")
+            scenario.savedState()
+        }
+        restoreApp(state) {
+            waitFor("Read lists with “night: p”")
+            tap("Night: part 10")
+            waitFor(hasText("Strip", substring = true))
+            goBack()
+            waitFor("Read lists with “night: p”")
+            goBack()
+            waitFor(field and hasText("night: p"))
+        }
+    }
+
+    @Test
+    fun `offers all only if there are more`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openSearch()
+            search("volume")
+            waitUntil { group("Books").size == 3 }
+            compose.onNodeWithText("Show all").assertDoesNotExist()
         }
     }
 

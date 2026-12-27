@@ -31,6 +31,8 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.data.local.SavedServer
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.ui.browse.BooksScreen
+import io.github.andr3w7911.hitokoma.ui.browse.FoundKind
+import io.github.andr3w7911.hitokoma.ui.browse.FoundScreen
 import io.github.andr3w7911.hitokoma.ui.browse.ReadListScreen
 import io.github.andr3w7911.hitokoma.ui.browse.SearchScreen
 import io.github.andr3w7911.hitokoma.ui.browse.TabsScreen
@@ -49,6 +51,9 @@ internal data class BooksRoute(val seriesId: String, val rightToLeft: Boolean, v
 
 @Serializable
 internal data object SearchRoute
+
+@Serializable
+internal data class FoundRoute(val kind: FoundKind, val text: String = "")
 
 @Serializable
 internal data class ReadListRoute(val readListId: String, val title: String = "")
@@ -111,7 +116,17 @@ private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownload
             TabsScreen(openBook, openSeries, openReadList, onSearch = { nav.navigate(SearchRoute) })
         }
         composable<SearchRoute> {
-            SearchScreen(openBook, openSeries, openReadList, onBack = nav::navigateUp)
+            SearchScreen(
+                openBook,
+                openSeries,
+                openReadList,
+                onShowAll = { kind, text -> nav.navigate(FoundRoute(kind, text)) },
+                onBack = nav::navigateUp,
+            )
+        }
+        composable<FoundRoute> { entry ->
+            val route = entry.toRoute<FoundRoute>()
+            FoundScreen(route.kind, route.text, openBook, openSeries, openReadList, onBack = nav::navigateUp)
         }
         composable<BooksRoute> { entry ->
             val route = entry.toRoute<BooksRoute>()

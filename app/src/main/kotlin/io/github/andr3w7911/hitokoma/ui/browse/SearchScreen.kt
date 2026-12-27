@@ -85,6 +85,7 @@ fun SearchScreen(
     onOpenBook: (book: KomgaBook, incognito: Boolean) -> Unit,
     onOpenSeries: (KomgaSeries) -> Unit,
     onOpenReadList: (KomgaReadList) -> Unit,
+    onShowAll: (kind: FoundKind, text: String) -> Unit,
     onBack: () -> Unit,
     model: SearchViewModel = koinViewModel(),
 ) {
@@ -126,6 +127,10 @@ fun SearchScreen(
                         onOpenReadList = {
                             focus.clearFocus()
                             onOpenReadList(it)
+                        },
+                        onShowAll = {
+                            focus.clearFocus()
+                            onShowAll(it, found.text)
                         },
                     )
                 }
@@ -189,7 +194,7 @@ private fun SearchBar(text: TextFieldState, isTyping: Boolean, onTyping: (Boolea
     )
 }
 
-/** A row for each kind of result. It's left out if there are none. */
+/** A row for each kind of result, with the best matches. It's left out if there are none. */
 @Composable
 private fun Results(
     found: Found,
@@ -199,6 +204,7 @@ private fun Results(
     onOpenBook: (book: KomgaBook, incognito: Boolean) -> Unit,
     onOpenSeries: (KomgaSeries) -> Unit,
     onOpenReadList: (KomgaReadList) -> Unit,
+    onShowAll: (FoundKind) -> Unit,
 ) {
     val series by found.series.state.collectAsStateWithLifecycle()
     val books by found.books.state.collectAsStateWithLifecycle()
@@ -228,25 +234,27 @@ private fun Results(
     }
     CoverRows(insets, announcement) { sides ->
         CoverRow(
-            title = stringResource(R.string.series),
+            title = stringResource(FoundKind.Series.title),
             list = series,
             id = { it.id },
             caption = { seriesCaption(it).inLibrary(libraries[it.libraryId]) },
             visit = visit,
             padding = sides,
             onOpen = onOpenSeries,
-            onLoadMore = found.series::loadMore,
+            onShowAll = { onShowAll(FoundKind.Series) },
+            onRetry = found.series::loadMore,
             hasNotes = true,
         )
         CoverRow(
-            title = stringResource(R.string.books),
+            title = stringResource(FoundKind.Books.title),
             list = books,
             id = { it.id },
             caption = { bookCaption(it).inLibrary(libraries[it.libraryId]) },
             visit = visit,
             padding = sides,
             onOpen = { onOpenBook(it, false) },
-            onLoadMore = found.books::loadMore,
+            onShowAll = { onShowAll(FoundKind.Books) },
+            onRetry = found.books::loadMore,
             detailLines = 2, // The book's own title is what was searched.
             hasNotes = true,
             actions = {
@@ -254,14 +262,15 @@ private fun Results(
             },
         )
         CoverRow(
-            title = stringResource(R.string.read_lists),
+            title = stringResource(FoundKind.ReadLists.title),
             list = readLists,
             id = { it.id },
             caption = { Caption(it.name, bookCount(it.bookIds.size)) },
             visit = visit,
             padding = sides,
             onOpen = onOpenReadList,
-            onLoadMore = found.readLists::loadMore,
+            onShowAll = { onShowAll(FoundKind.ReadLists) },
+            onRetry = found.readLists::loadMore,
         )
     }
 }

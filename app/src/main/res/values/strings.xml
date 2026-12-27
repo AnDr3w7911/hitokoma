@@ -61,6 +61,8 @@
     <string name="search_clear">Clear</string>
     <string name="search_results">Results for “%1$s”</string>
     <string name="search_empty">Nothing found for “%1$s”.</string>
+    <string name="search_all">%1$s with “%2$s”</string>
+    <string name="show_all">Show all</string>
     <string name="read_incognito">Read incognito</string>
     <string name="mark_read">Mark as read</string>
     <string name="mark_unread">Mark as unread</string>
