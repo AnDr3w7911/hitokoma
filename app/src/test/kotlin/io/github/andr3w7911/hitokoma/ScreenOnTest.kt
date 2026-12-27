@@ -46,14 +46,14 @@ class ScreenOnTest : WholeAppTest() {
     private fun touch(gesture: TouchInjectionScope.() -> Unit) = compose.onRoot().performTouchInput(gesture)
 
     @Test
-    fun `the screen stays on in an open book until it wasn't touched for 10 minutes, and the next touch keeps it on again`() {
+    fun `the screen stays on in an open book until it wasn't touched for 5 minutes, and the next touch keeps it on again`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openIssue1()
             scenario.waitUntilKeptOn()
-            waitMinutes(9)
+            waitMinutes(4)
             scenario.assertKeptOn(true)
             touch { click() }
-            waitMinutes(9)
+            waitMinutes(4)
             scenario.assertKeptOn(true)
             waitMinutes(2)
             scenario.assertKeptOn(false)
@@ -61,7 +61,7 @@ class ScreenOnTest : WholeAppTest() {
             scenario.waitUntilKeptOn()
             touch { click() } // Shows the title again.
             waitFor("2 of 3")
-            waitMinutes(11)
+            waitMinutes(6)
             scenario.assertKeptOn(false)
         }
     }
@@ -71,7 +71,7 @@ class ScreenOnTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openIssue1()
             scenario.waitUntilKeptOn()
-            waitMinutes(11)
+            waitMinutes(6)
             scenario.assertKeptOn(false)
             touch { down(centerRight - Offset(10f, 0f)) }
             scenario.waitUntilKeptOn()
@@ -83,7 +83,7 @@ class ScreenOnTest : WholeAppTest() {
             }
             waitFor("2 of 3")
             scenario.waitUntilKeptOn()
-            waitMinutes(9)
+            waitMinutes(4)
             scenario.assertKeptOn(true)
             waitMinutes(2)
             scenario.assertKeptOn(false)
@@ -99,7 +99,7 @@ class ScreenOnTest : WholeAppTest() {
             compose.onNodeWithContentDescription("Guided view").performClick()
             compose.onNodeWithContentDescription("Page 1").requestFocus()
             for (key in listOf(Key.DirectionRight, Key.ShiftLeft)) {
-                waitMinutes(11)
+                waitMinutes(6)
                 scenario.assertKeptOn(false)
                 compose.onRoot().performKeyInput { pressKey(key) }
                 scenario.waitUntilKeptOn()
@@ -118,7 +118,7 @@ class ScreenOnTest : WholeAppTest() {
             compose.onNodeWithContentDescription("Guided view").performClick()
             waitUntil { boundsOf(1).width > 361f } // It's as wide as the screen until its first panel fills that.
             for (page in listOf(1, 1, 2)) { // From the first panel to the second, to the next page, and on from there.
-                waitMinutes(11)
+                waitMinutes(6)
                 scenario.assertKeptOn(false)
                 compose.onNodeWithContentDescription("Page $page").performCustomAccessibilityActionWithLabel("Next panel")
                 scenario.waitUntilKeptOn()
@@ -135,7 +135,7 @@ class ScreenOnTest : WholeAppTest() {
             komga.progress["volume2"] = FakeKomga.Progress(100)
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitFor("Go to page 100?")
-            waitMinutes(11)
+            waitMinutes(6)
             scenario.assertKeptOn(false)
             tap("Stay here")
             scenario.waitUntilKeptOn()
@@ -182,13 +182,13 @@ class ScreenOnTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openIssue1()
             scenario.waitUntilKeptOn()
-            waitMinutes(11)
+            waitMinutes(6)
             scenario.assertKeptOn(false)
             scenario.moveToState(Lifecycle.State.CREATED)
             waitMinutes(30)
             scenario.moveToState(Lifecycle.State.RESUMED)
             scenario.waitUntilKeptOn()
-            waitMinutes(9)
+            waitMinutes(4)
             scenario.assertKeptOn(true)
             waitMinutes(2)
             scenario.assertKeptOn(false)
@@ -202,7 +202,7 @@ class ScreenOnTest : WholeAppTest() {
             scenario.waitUntilKeptOn()
             scenario.recreate()
             scenario.waitUntilKeptOn()
-            waitMinutes(11)
+            waitMinutes(6)
             scenario.assertKeptOn(false)
         }
     }

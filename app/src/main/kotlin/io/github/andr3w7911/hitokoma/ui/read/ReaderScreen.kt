@@ -92,7 +92,7 @@ import kotlin.math.abs
 private const val BARS_MILLIS = 3_000L
 
 /** How long the screen stays on without a touch. */
-private const val SCREEN_ON_MILLIS = 10 * 60_000L
+private const val SCREEN_ON_MILLIS = 5 * 60_000L
 
 @Composable
 fun ReaderScreen(
