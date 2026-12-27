@@ -38,10 +38,10 @@ data class OpenBook(
 
 /**
  * The user went from the page with the index [from] to another part of the book. They're only looking there until they
- * [readOn]. [wasFinished] tells whether they had got to the end of the book before that.
+ * [readOn]. Before that, the book was read if [wasRead], and [wasFinished] if they got to its end since they opened it.
  */
 @Serializable
-data class Jump(val from: Int, val wasFinished: Boolean, val readOn: Boolean = false)
+data class Jump(val from: Int, val wasRead: Boolean, val wasFinished: Boolean, val readOn: Boolean = false)
 
 /** When reading [incognito], nothing about it goes to Komga, and the panel isn't saved either. */
 class ReaderViewModel(
@@ -102,8 +102,8 @@ class ReaderViewModel(
     private var marked = false
 
     /**
-     * True once the user got to the end. Looking back from there leaves the book read, for as long as it stays open. That
-     * includes when Android closes the app in the background and restores it.
+     * True once the user got to the end. Turning back from there leaves the book read, for as long as it stays open. That
+     * includes when Android closes the app in the background and restores it. Reading on in another part of it ends that.
      */
     private var finished: Boolean
         get() = savedState["finished"] ?: false
@@ -169,9 +169,11 @@ class ReaderViewModel(
             saved = now
             val pages = (state.value as? Load.Ready)?.value?.pages ?: return@launch
             val there = pages.indexAt(now?.page ?: 0)
-            // The user may have got to the end meanwhile and looked back, or only be looking at another part of the book.
-            val reading = jump?.takeIf { isLooking }?.let { pages.getOrNull(it.from)?.number } ?: shown
-            val here = pages.indexAt(maxOf(reading ?: before.had?.page ?: 0, unsaved ?: 0))
+            // In another part of the book, the user hasn't got further until Komga has a page from there.
+            val old = jump?.takeIf { !it.readOn || unsaved != null }?.let { pages.getOrNull(it.from)?.number }
+            // The user may have got to the end meanwhile and turned back.
+            val furthest = unsaved.takeUnless { jump?.readOn == true }
+            val here = pages.indexAt(maxOf(old ?: shown ?: before.had?.page ?: 0, furthest ?: 0))
             // Komga can also have a later page than the one on screen because the user looked back, or started over.
             val fromHere = now == null || before.explains(now) || finished && now.completed
             if (!fromHere && there > here) newer = there else saveAgain()
@@ -236,6 +238,7 @@ class ReaderViewModel(
         if (wasLooking) {
             if (jump == null || before != null && page < before) return
             jump = jump?.copy(readOn = true)
+            finished = false
         }
         val atEnd = index == book.pages.lastIndex
         if (atEnd || !finished) saveReached(page)
@@ -247,21 +250,25 @@ class ReaderViewModel(
      * they were at, which is null without guided view.
      *
      * Going there saves nothing. Going back saves the old page again if they read on meanwhile, also if that was to the end.
+     * If the book was read before, it's read again.
      */
     fun onJump(from: Int, to: Int, panel: Int?) {
         onPageShown(from) // It may still have been moving.
+        val lastPage = (state.value as? Load.Ready)?.value?.pages?.lastOrNull()?.number
         val before = jump
         if (!isLooking) {
             savePlace(from, panel)
-            jump = Jump(from, finished)
+            // One that was read starts over, but stays read until the user turns a page.
+            val wasRead = finished || (if (unsaved == null) saved?.completed == true else unsaved == lastPage)
+            jump = Jump(from, wasRead, finished)
         }
         shown = numberAt(to)
         if (to != before?.from) return
         jump = null
-        if (before.readOn && !before.wasFinished && !marked) {
-            finished = false
-            shown?.let { saveReached(it) }
-        }
+        if (!before.readOn || marked) return
+        finished = before.wasFinished
+        // Komga marks a book as read when it gets the last page.
+        (if (before.wasRead) lastPage else shown)?.let { saveReached(it) }
     }
 
     /**

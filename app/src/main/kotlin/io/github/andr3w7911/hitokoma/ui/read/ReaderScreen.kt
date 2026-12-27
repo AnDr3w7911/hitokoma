@@ -258,7 +258,7 @@ private fun Book(
             }
         }
         AnimatedVisibility(showBar, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-            if (pages.size > 1) PageSlider(
+            if (pages.size > 2) PageSlider(
                 page = pager.currentPage,
                 pageCount = pages.size,
                 rightToLeft = rightToLeft,

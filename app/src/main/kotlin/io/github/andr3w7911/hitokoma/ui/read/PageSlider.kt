@@ -3,6 +3,8 @@ package io.github.andr3w7911.hitokoma.ui.read
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -57,11 +60,24 @@ private const val MAX_STEPS = 100
 /** Goes over a page. The theme's own colors would get lost on some of them. */
 private val Dark = Color.Black.copy(alpha = 0.75f)
 
+/** Material's slider says that a drag has ended when it was cancelled too. This knows the difference. */
+private class SliderInteractions(
+    private val source: MutableInteractionSource = MutableInteractionSource(),
+) : MutableInteractionSource by source {
+    var wasCancelled = false
+
+    override suspend fun emit(interaction: Interaction) {
+        wasCancelled = interaction is DragInteraction.Cancel
+        source.emit(interaction)
+    }
+}
+
 /**
  * Goes to any page of a book, in the direction it's read. While the user drags the slider, it shows a small picture of the
  * page they'd get to, which [loadThumbnail] gives or null if there's none. [onGo] is called once they let go.
  *
- * With [cameFrom], there's also a button to go to that page. All of these are indexes, which start at 0.
+ * With [cameFrom], there's also a button to go to that page. All of these are indexes, which start at 0. The book needs
+ * at least 3 pages, because a key or a screen reader can't move Material's slider between only 2.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,7 +111,7 @@ fun PageSlider(
             activeTrackColor = Color.White,
             inactiveTrackColor = Color.White.copy(alpha = 0.3f),
         )
-        val interactions = remember { MutableInteractionSource() }
+        val interactions = remember { SliderInteractions() }
         // The book decides the direction, not the phone's language.
         CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             Surface(shape = CircleShape, color = Dark) { // Also keeps a touch beside the slider from the page.
@@ -103,7 +119,8 @@ fun PageSlider(
                     value = shown.toFloat(),
                     onValueChange = { target = it.roundToInt() },
                     onValueChangeFinished = {
-                        target?.let(onGo)
+                        if (!interactions.wasCancelled) target?.let(onGo)
+                        interactions.wasCancelled = false
                         target = null
                     },
                     valueRange = 0f..(pageCount - 1).toFloat(),
@@ -126,6 +143,8 @@ fun PageSlider(
                     },
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
+                        // It hears nothing any more of a key that's released after that.
+                        .onFocusChanged { if (!it.hasFocus) target = null }
                         .semantics {
                             contentDescription = label
                             stateDescription = position

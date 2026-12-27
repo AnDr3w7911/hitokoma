@@ -4,6 +4,7 @@ import android.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.TouchInjectionScope
@@ -17,9 +18,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
@@ -195,7 +198,7 @@ class SkimTest : WholeAppTest() {
     }
 
     @Test
-    fun `a book that was finished just now stays read when the user reads a part of it again`() {
+    fun `a book that was finished just now stays read until the user reads on in another part, and is read again after it`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openManga("Volume 2")
             slideTo(179)
@@ -204,10 +207,71 @@ class SkimTest : WholeAppTest() {
             turnBack(from = 180)
             slideTo(100)
             waitFor("100 of 180")
-            turnPage(from = 100)
+            turnBack(from = 100)
+            assertEquals(listOf("volume2" to 180), sentProgress("volume2"))
+            turnPage(from = 99)
+            assertEquals(listOf("volume2" to 180, "volume2" to 100), sentProgress("volume2"))
             tap("Back to page 179")
             waitFor("179 of 180")
+            turnBack(from = 179)
+            assertEquals(listOf("volume2" to 180, "volume2" to 100, "volume2" to 180), sentProgress("volume2"))
+            assertEquals(true, komga.progress["volume2"]?.completed)
+        }
+    }
+
+    @Test
+    fun `reading on is saved after a look at the end of the book`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            slideTo(179)
+            waitFor("179 of 180")
+            turnPage(from = 179)
             assertEquals(listOf("volume2" to 180), sentProgress("volume2"))
+            slideTo(40)
+            waitFor("40 of 180")
+            turnPage(from = 40)
+            turnPage(from = 41)
+            goBack()
+            tap("Volume 2")
+            waitFor("42 of 180")
+            assertEquals(FakeKomga.Progress(42), komga.progress["volume2"])
+        }
+    }
+
+    @Test
+    fun `going back in a book that was read before makes it read again, also while Komga can't be reached`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 3")
+            slideTo(100)
+            waitFor("100 of 190")
+            turnPage(from = 100)
+            assertEquals(listOf("volume3" to 101), sentProgress("volume3"))
+            tap("Back to page 1")
+            waitFor("1 of 190")
+            assertEquals(listOf("volume3" to 101, "volume3" to 190), sentProgress("volume3"))
+            assertEquals(true, komga.progress["volume3"]?.completed)
+            turnPage(from = 1)
+            assertEquals("Reading it from the start is saved", "volume3" to 2, sentProgress("volume3").last())
+        }
+        komga.progress["volume3"] = FakeKomga.Progress(190, completed = true)
+        komga.sentProgress.clear()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForLibraries()
+            tap("Manga")
+            tap("Volume 3")
+            komga.savesProgress = false
+            repeat(2) {
+                slideTo(100)
+                waitFor("100 of 190")
+                turnPage(from = 100)
+                tap("Back to page 1")
+                waitFor("1 of 190")
+            }
+            sentProgress("volume3")
+            komga.savesProgress = true
+            goBack()
+            waitFor("Read")
+            assertEquals(listOf("volume3" to 190), sentProgress("volume3"))
         }
     }
 
@@ -243,6 +307,90 @@ class SkimTest : WholeAppTest() {
             assertEquals(nothing, sentProgress("volume2"))
             turnPage(from = 60)
             assertEquals(listOf("volume2" to 61), sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `offers the page of another device, although the user read on in another part before Komga could tell`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            slideTo(100)
+            waitFor("100 of 180")
+            scenario.moveToState(Lifecycle.State.CREATED)
+            komga.progress["volume2"] = FakeKomga.Progress(60)
+            komga.knowsProgress = false
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            turnPage(from = 100)
+            waitABit()
+            assertEquals(nothing, sentProgress("volume2"))
+            komga.knowsProgress = true
+            turnPage(from = 101)
+            waitFor("Go to page 60?")
+            assertEquals(nothing, sentProgress("volume2"))
+            tap("Stay here")
+            waitUntil { sentProgress("volume2") == listOf("volume2" to 102) }
+        }
+    }
+
+    @Test
+    fun `going back is saved after the user stayed in a book that was finished before`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            slideTo(179)
+            waitFor("179 of 180")
+            turnPage(from = 179)
+            slideTo(50)
+            waitFor("50 of 180")
+            turnPage(from = 50)
+            assertEquals("volume2" to 51, sentProgress("volume2").last())
+            slideTo(100)
+            waitFor("100 of 180")
+            scenario.moveToState(Lifecycle.State.CREATED)
+            komga.progress["volume2"] = FakeKomga.Progress(80)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            tap("Stay here")
+            turnPage(from = 100)
+            assertEquals("volume2" to 101, sentProgress("volume2").last())
+            tap("Back to page 51")
+            waitFor("51 of 180")
+            assertEquals("volume2" to 51, sentProgress("volume2").last())
+        }
+    }
+
+    @Test
+    fun `there's no way back to a page that's gone when Android restores the app`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            slideTo(100)
+            waitFor("Back to page 42")
+            scenario.savedState()
+        }
+        komga.replaceFile("volume2", pages = 20)
+        restoreApp(state) {
+            waitFor("20 of 20")
+            compose.onNodeWithText("Back to page", substring = true).assertDoesNotExist()
+            assertEquals(nothing, sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `a page that's still moving into place when the user goes elsewhere is the one they come back to`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            waitFor(hasContentDescription("Page 42"))
+            waitFor("42 of 180")
+            compose.mainClock.autoAdvance = false
+            // Fast, but too short to get to the next page before the finger lifts.
+            compose.onNodeWithContentDescription("Page 42").performTouchInput {
+                swipe(center, center + Offset(width / 5f, 0f), durationMillis = 60)
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("42 of 180").assertExists()
+            compose.onNode(slider).performSemanticsAction(SemanticsActions.SetProgress) { it(99f) }
+            compose.mainClock.autoAdvance = true
+            waitFor("100 of 180")
+            waitFor("Back to page 43")
+            assertEquals(listOf("volume2" to 43), sentProgress("volume2"))
         }
     }
 
@@ -321,6 +469,27 @@ class SkimTest : WholeAppTest() {
             compose.onNodeWithText("42 of 180").assertDoesNotExist()
             waitUntil { !showsPicture() }
             assertEquals(nothing, sentProgress("volume2"))
+        }
+    }
+
+    @Test
+    fun `a drag that Android cancels goes nowhere, and the next one works again`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            waitFor(hasContentDescription("Page 42"))
+            assertTrue(startDragging() > 42)
+            drag { cancel() }
+            waitABit()
+            assertEquals(42, sliderPage())
+            compose.onNodeWithContentDescription("Page 42").assertExists()
+            compose.onNodeWithText("Back to page 42").assertDoesNotExist()
+            slideTo(100)
+            waitFor("Back to page 42")
+            drag { down(center) }
+            drag { moveBy(Offset(-40f, 0f)) }
+            val page = sliderPage()
+            drag { up() }
+            waitFor(hasContentDescription("Page $page"))
         }
     }
 
@@ -438,13 +607,34 @@ class SkimTest : WholeAppTest() {
     }
 
     @Test
-    fun `a book with one page has no slider`() {
+    fun `the slider lets go of its page when it loses the focus while a key is down`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            waitFor(hasContentDescription("Page 42"))
+            compose.onNode(slider).requestFocus()
+            compose.onNode(slider).performKeyInput { keyDown(Key.DirectionLeft) }
+            assertTrue(sliderPage() > 42)
+            compose.onNodeWithContentDescription("Back").requestFocus()
+            assertEquals(42, sliderPage())
+        }
+    }
+
+    @Test
+    fun `a book with one or two pages has no slider`() {
+        komga.replaceFile("volume", pages = 2)
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             openComics()
             tap("Zebra")
             tap("Strip")
             waitFor("1 of 1")
+            compose.onNode(slider).assertDoesNotExist()
+            goBack()
+            goBack()
+            tap("Manga")
+            tap("Volume 1")
+            waitFor("1 of 2")
             compose.onNode(slider).assertDoesNotExist()
         }
     }
