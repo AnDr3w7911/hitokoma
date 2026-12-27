@@ -110,18 +110,19 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     suspend fun finishedBooks(): List<KomgaBook> =
         firstBooks("readStatus" to "READ", sort = "readProgress.readDate,desc")
 
-    /** The first unread book of each series where the user finished one and isn't in the middle of another. */
+    /**
+     * The first unread book of each series where the user finished one and isn't in the middle of another. Only the
+     * series they read last count.
+     */
     suspend fun nextBooks(): List<KomgaBook> = coroutineScope {
         val next = call<KomgaSlice<KomgaBook>>("/api/v1/books/ondeck") { parameter("size", ROW_SIZE) }.content
         // Komga only has one for each series, even if it's deleted or has no pages.
-        next.map { book ->
-            async {
-                if (book.hasPages && !book.deleted) return@async book
-                val unread = arrayOf("seriesId" to book.seriesId, "readStatus" to "UNREAD")
-                firstBooks(*unread, sort = "metadata.numberSort,asc", count = 1).firstOrNull()
-            }
-        }.awaitAll().filterNotNull()
+        next.map { async { if (it.hasPages && !it.deleted) it else nextWithPages(it.seriesId) } }.awaitAll().filterNotNull()
     }
+
+    private suspend fun nextWithPages(seriesId: String): KomgaBook? =
+        searchBooks("seriesId" to seriesId, "readStatus" to "UNREAD", sort = "metadata.numberSort,asc", index = 0)
+            .content.find { it.hasPages }
 
     /** The books that were added last. */
     suspend fun newBooks(): List<KomgaBook> = firstBooks(sort = "createdDate,desc")
@@ -181,19 +182,19 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
      * The first books that have pages. Komga can't leave out ebooks made of text, so this looks further until there are
      * enough, but not through a whole library of them.
      */
-    private suspend fun firstBooks(
-        vararg where: Pair<String, String>,
-        sort: String,
-        count: Int = ROW_SIZE,
-    ): List<KomgaBook> {
+    private suspend fun firstBooks(vararg where: Pair<String, String>, sort: String): List<KomgaBook> {
         val found = mutableListOf<KomgaBook>()
         for (index in 0 until MAX_SEARCHES) {
-            val slice = search<KomgaBook>(BOOKS, "mediaStatus" to "READY", *where, sort = sort, index = index, size = ROW_SIZE)
+            val slice = searchBooks(*where, sort = sort, index = index)
             found += slice.content.filter { it.hasPages }
-            if (found.size >= count || slice.last) break
+            if (found.size >= ROW_SIZE || slice.last) break
         }
-        return found.distinctBy { it.id }.take(count) // A book that's added meanwhile moves the others to the next slice.
+        return found.distinctBy { it.id }.take(ROW_SIZE) // A book that's added meanwhile moves others to the next slice.
     }
+
+    /** Books that Komga could read. That includes ebooks made of text. */
+    private suspend fun searchBooks(vararg where: Pair<String, String>, sort: String, index: Int): KomgaSlice<KomgaBook> =
+        search(BOOKS, "mediaStatus" to "READY", *where, sort = sort, index = index, size = ROW_SIZE)
 
     /** Finds what isn't deleted and has these values for the fields in [where]. */
     private suspend inline fun <reified T> search(

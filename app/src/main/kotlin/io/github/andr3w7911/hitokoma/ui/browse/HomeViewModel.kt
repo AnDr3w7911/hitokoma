@@ -14,9 +14,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.UUID
 import kotlin.time.Duration
 
-/** What's in the rows on Home, from every library. */
+/**
+ * What's in the rows on Home, from every library. A cover in memory is used without asking the server until the rows
+ * have loaded again, which is the next [visit].
+ */
 data class HomeRows(
     val started: List<Covered<KomgaBook>>,
     val next: List<Covered<KomgaBook>>,
@@ -24,6 +28,7 @@ data class HomeRows(
     val recentSeries: List<Covered<KomgaSeries>>,
     val discover: List<Covered<KomgaSeries>>,
     val finished: List<Covered<KomgaBook>>,
+    val visit: String = UUID.randomUUID().toString(),
 ) {
     val isEmpty get() = listOf(started, next, added, recentSeries, discover, finished).all { it.isEmpty() }
 }

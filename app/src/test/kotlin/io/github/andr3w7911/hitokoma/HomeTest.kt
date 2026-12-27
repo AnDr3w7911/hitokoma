@@ -1,9 +1,11 @@
 package io.github.andr3w7911.hitokoma
 
 import android.os.Looper
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasAnySibling
@@ -258,6 +260,47 @@ class HomeTest : WholeAppTest() {
             waitForRow("Recently finished", "Zebra: Strip", "Manga: Volume 3")
             waitForRow("Discover", "Space / Patrol?: 2 books", "Zebra: 1 book")
             assertEquals(1, komga.randomPicks)
+        }
+    }
+
+    @Test
+    fun `asks about the covers again when the user comes back`() {
+        val missing = "/api/v1/books/strip/thumbnail"
+        val changed = "/api/v1/books/volume3/thumbnail"
+        komga.missingOnce += missing // As when Komga hasn't made it yet.
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            waitUntil { missing in komga.images && changed in komga.sentImages }
+            komga.imageVersions += changed to 1
+            komga.sentImages.clear()
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitUntil { missing in komga.sentImages && changed in komga.sentImages }
+            waitABit()
+            assertEquals("Only what's new is sent", setOf(missing, changed), komga.sentImages.toSet())
+        }
+    }
+
+    @Test
+    fun `a cover stays on screen while the server is asked about it`() {
+        val path = "/api/v1/books/volume2/thumbnail"
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun color() = compose.onNode(inRow("Continue reading")).captureToImage().toPixelMap().let { it[it.width / 2, it.height / 4] }
+            komga.slowImages[path] = CompletableDeferred()
+            signIn()
+            waitUntil { path in komga.images }
+            val blank = color()
+            komga.slowImages.remove(path)!!.complete(Unit)
+            waitUntil { color() != blank }
+            waitABit() // It fades in.
+            val cover = color()
+            komga.images.clear()
+            komga.slowImages[path] = CompletableDeferred()
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitUntil { path in komga.images }
+            waitABit()
+            assertEquals(cover, color())
         }
     }
 

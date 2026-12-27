@@ -19,7 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -39,7 +38,6 @@ import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.Load
 import org.koin.compose.viewmodel.koinViewModel
-import java.util.UUID
 
 /** The tab the app opens at, with what the user most likely wants from all their libraries. */
 @Composable
@@ -73,8 +71,6 @@ private fun Rows(
     onOpenSeries: (KomgaSeries) -> Unit,
     model: HomeViewModel,
 ) {
-    // Covers in memory are used without asking the server, for as long as Home stays open. They may change later.
-    val visit = rememberSaveable { UUID.randomUUID().toString() }
     val direction = LocalLayoutDirection.current
     val sides = PaddingValues(
         start = insets.calculateStartPadding(direction) + 16.dp,
@@ -87,7 +83,7 @@ private fun Rows(
         items = books,
         id = { it.id },
         caption = { bookCaption(it) },
-        visit = visit,
+        visit = rows.visit,
         padding = sides,
         onOpen = { onOpenBook(it, false) },
         actions = { bookActions(it, { onOpenBook(it, true) }, { model.markRead(it) }, { model.markUnread(it) }) },
@@ -99,7 +95,7 @@ private fun Rows(
         items = series,
         id = { it.id },
         caption = { seriesCaption(it) },
-        visit = visit,
+        visit = rows.visit,
         padding = sides,
         onOpen = onOpenSeries,
     )

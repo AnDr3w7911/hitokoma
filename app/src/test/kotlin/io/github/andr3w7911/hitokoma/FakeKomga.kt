@@ -1,6 +1,7 @@
 package io.github.andr3w7911.hitokoma
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -235,7 +236,7 @@ class FakeKomga(apiKey: String) {
                     else -> {
                         sentImages += path
                         respond(
-                            pageImage?.takeIf { isPage } ?: png(width = 20 + (imageVersions[path] ?: 0)),
+                            pageImage?.takeIf { isPage } ?: png(20 + (imageVersions[path] ?: 0), if (isPage) Color.TRANSPARENT else Color.BLUE),
                             headers = headers {
                                 append(HttpHeaders.ContentType, "image/png")
                                 append(HttpHeaders.ETag, etag)
@@ -388,8 +389,9 @@ class FakeKomga(apiKey: String) {
         "/api/v1/libraries" to """[{"id":"lib","name":"Comics","unavailable":false},{"id":"usb","name":"USB stick","unavailable":true}]""",
     )
 
-    private fun png(width: Int): ByteArray = ByteArrayOutputStream().use { out ->
-        Bitmap.createBitmap(width, 30, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
+    private fun png(width: Int, color: Int): ByteArray = ByteArrayOutputStream().use { out ->
+        val image = Bitmap.createBitmap(width, 30, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        image.compress(Bitmap.CompressFormat.PNG, 100, out)
         out.toByteArray()
     }
 

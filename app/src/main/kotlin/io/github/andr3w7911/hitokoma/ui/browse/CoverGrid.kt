@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.dropUnlessResumed
 import coil3.compose.AsyncImage
+import coil3.memory.MemoryCache
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import io.github.andr3w7911.hitokoma.R
@@ -161,6 +162,8 @@ private fun Cell(
     onLongClick: (() -> Unit)?,
 ) {
     val context = LocalPlatformContext.current
+    // Stays on screen while the server is asked about it again on another visit.
+    var shown by remember(coverUrl) { mutableStateOf<MemoryCache.Key?>(null) }
     Column(
         Modifier
             .clip(MaterialTheme.shapes.small)
@@ -176,8 +179,13 @@ private fun Cell(
         Box(Modifier.clip(MaterialTheme.shapes.small)) {
             AsyncImage(
                 model = remember(coverUrl, visit) {
-                    ImageRequest.Builder(context).data(coverUrl).memoryCacheKeyExtra("visit", visit).build()
+                    ImageRequest.Builder(context)
+                        .data(coverUrl)
+                        .memoryCacheKeyExtra("visit", visit)
+                        .placeholderMemoryCacheKey(shown)
+                        .build()
                 },
+                onSuccess = { shown = it.result.memoryCacheKey },
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
