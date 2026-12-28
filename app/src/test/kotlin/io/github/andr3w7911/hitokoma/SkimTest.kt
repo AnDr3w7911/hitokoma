@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -191,7 +192,7 @@ class SkimTest : WholeAppTest() {
             slideTo(100)
             waitFor("100 of 190")
             goBack()
-            waitFor("Read")
+            waitFor(hasStateDescription("Read"))
             assertEquals(nothing, sentProgress("volume3"))
             assertEquals(true, komga.progress["volume3"]?.completed)
         }
@@ -270,7 +271,7 @@ class SkimTest : WholeAppTest() {
             sentProgress("volume3")
             komga.savesProgress = true
             goBack()
-            waitFor("Read")
+            waitFor(hasStateDescription("Read"))
             assertEquals(listOf("volume3" to 190), sentProgress("volume3"))
         }
     }
