@@ -101,10 +101,10 @@ class LibraryTest : WholeAppTest() {
             openTab("Series")
             tap("All libraries")
             waitFor(hasText("Zebra") and hasText("1 book\nUSB stick"))
-            waitFor(hasText("Manga") and hasText("3 books\nComics"))
+            waitFor(hasText("Manga") and hasText("1 of 3 read\nComics"))
             tap("All libraries")
             tap("Comics")
-            waitFor(hasText("Manga") and hasText("3 books"))
+            waitFor(hasText("Manga") and hasText("1 of 3 read"))
         }
     }
 

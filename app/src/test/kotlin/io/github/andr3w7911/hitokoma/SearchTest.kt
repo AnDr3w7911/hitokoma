@@ -109,7 +109,7 @@ class SearchTest : WholeAppTest() {
             openComics()
             openSearch()
             search("manga")
-            waitForGroup("Series", listOf("Manga", "3 books", "Comics"))
+            waitForGroup("Series", listOf("Manga", "1 of 3 read", "Comics"))
             waitForGroup("Books", listOf("Zebra", "The manga strip", "USB stick"))
             waitForGroup("Read lists", listOf("Manga night", "2 books"))
             assertEquals(listOf("Series", "Books", "Read lists"), headings())
@@ -252,10 +252,10 @@ class SearchTest : WholeAppTest() {
             search("manga")
             waitUntil { komga.searches.size == 6 }
             passMaxWait()
-            waitForGroup("Series", listOf("Manga", "3 books"))
+            waitForGroup("Series", listOf("Manga", "1 of 3 read"))
             assertEquals(listOf("Series", "Books"), headings())
             komga.readyToList.complete(Unit)
-            waitForGroup("Series", listOf("Manga", "3 books", "Comics"))
+            waitForGroup("Series", listOf("Manga", "1 of 3 read", "Comics"))
             komga.readyToListBooks.complete(Unit)
             waitUntil { headings() == listOf("Series") }
         }
@@ -709,7 +709,7 @@ class SearchTest : WholeAppTest() {
             waitForGroup("Series", listOf("Zebra", "1 book"))
             komga.broken.clear()
             search("manga")
-            waitForGroup("Series", listOf("Manga", "3 books", "Comics"))
+            waitForGroup("Series", listOf("Manga", "1 of 3 read", "Comics"))
             assertFalse(compose.onAllNodes(hasText("Zebra")).fetchSemanticsNodes().isNotEmpty())
         }
     }

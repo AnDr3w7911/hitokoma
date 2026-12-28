@@ -146,7 +146,7 @@ class BookLoader(
     }
 }
 
-/** The series in a list, with how many of their books are left to read. */
+/** The series in a list, with how many of their books were read. */
 class SeriesLoader(
     scope: CoroutineScope,
     api: KomgaApi,

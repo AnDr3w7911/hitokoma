@@ -73,7 +73,7 @@ class HomeTest : WholeAppTest() {
             signIn()
             waitForRow("Continue reading", "Manga: Volume 2")
             waitForRow("Recently added", "Zebra: Strip", "Manga: Volume 3", "Manga: Volume 2")
-            waitForRow("Recent series", "Zebra: 1 book", "Manga: 3 books", "Space / Patrol?: 3 books")
+            waitForRow("Recent series", "Zebra: 1 book", "Manga: 1 of 3 read", "Space / Patrol?: 0 of 3 read")
             waitForRow("Discover", "Zebra: 1 book")
             waitForRow("Recently finished", "Manga: Volume 3")
             compose.onNodeWithText("Continue series").assertDoesNotExist()
@@ -264,10 +264,10 @@ class HomeTest : WholeAppTest() {
             komga.progress["novel"] = FakeKomga.Progress(312, completed = true) // The app can't open that one.
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitForRow("Recently finished", "Zebra: Strip", "Manga: Volume 3")
-            waitForRow("Discover", "Space / Patrol?: 3 books", "Zebra: 1 book")
+            waitForRow("Discover", "Space / Patrol?: 1 of 3 read", "Zebra: 1 book")
             for (row in listOf("Discover", "Recent series")) {
                 waitFor(inRow(row) and hasText("Zebra") and hasStateDescription("Read"))
-                waitFor(inRow(row) and hasText("Space / Patrol?") and hasStateDescription("2 left to read"))
+                waitFor(inRow(row) and hasText("Space / Patrol?") and hasStateDescription("Started, 33%"))
             }
             assertEquals(1, komga.randomPicks)
         }

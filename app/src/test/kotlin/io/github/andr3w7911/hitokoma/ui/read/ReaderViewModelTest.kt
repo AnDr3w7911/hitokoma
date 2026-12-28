@@ -41,7 +41,7 @@ class ReaderViewModelTest {
                 addHandler { request ->
                     if (request.method == HttpMethod.Patch) slow.await()
                     val book = """{"id":"a","libraryId":"lib","seriesId":"s","seriesTitle":"S","media":{"status":"READY"},"metadata":{"title":"A"}}"""
-                    val series = """{"id":"s","libraryId":"lib","booksCount":1,"booksReadCount":0,"metadata":{"title":"S","readingDirection":"RIGHT_TO_LEFT"}}"""
+                    val series = """{"id":"s","libraryId":"lib","booksCount":1,"booksReadCount":0,"booksInProgressCount":0,"metadata":{"title":"S","readingDirection":"RIGHT_TO_LEFT"}}"""
                     val path = request.url.encodedPath
                     val answer = if (path.endsWith("/pages")) "[]" else if (path.endsWith("/series/s")) series else book
                     respond(answer, headers = headersOf(HttpHeaders.ContentType, "application/json"))

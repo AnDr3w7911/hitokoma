@@ -1884,7 +1884,7 @@ class AppTest : WholeAppTest() {
             waitFor("Page 42 of 180")
             fail {
                 compose.onNodeWithContentDescription("Back").performClick()
-                waitFor("3 books")
+                waitFor("1 of 3 read")
             }
             tap("Manga")
             waitFor("Page 42 of 180")

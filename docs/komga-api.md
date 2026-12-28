@@ -86,10 +86,9 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   book as PDF files, which Android can't show as images.
 - **A page count doesn't mean there are pages.** For an EPUB made of text, `media.pagesCount` is an estimate from the
   size of the text, and the page list is empty. An EPUB has page images only if `media.epubDivinaCompatible` is true.
-- **A started book isn't unread.** So `booksUnreadCount` of a series is 0 while the user is still in its last book. What's
-  left to read is `booksCount` without `booksReadCount`, and Komga's web page shows that number too. It counts every book:
-  also ebooks made of text, and deleted ones until Komga's trash is emptied. A book doesn't come with the counts of its
-  series.
+- **A started book isn't unread.** So `booksUnreadCount` of a series is 0 while the user is still in its last book. All of
+  a series is read once `booksReadCount` is as high as `booksCount`. The counts have every book in them: also ebooks made
+  of text, and deleted ones until Komga's trash is emptied. A book doesn't come with the counts of its series.
 - **A cover can be missing for now.** Komga answers 404 until it has made the cover, so don't cache that answer.
 - **A cover can change.** Depending on a library setting, a series shows the cover of its first unread book, so it
   changes as you read. The address stays the same.

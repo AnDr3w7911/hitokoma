@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -60,7 +61,7 @@ class ReadMarksTest : WholeAppTest() {
     }
 
     @Test
-    fun `a series shows how many of its books aren't finished, and has a tick once they all are`() {
+    fun `a series has a bar once it's started, and a tick once all of its books are read`() {
         // Komga doesn't call a book unread that was started, so it has nothing unread in the first series.
         komga.progress += listOf("one", "two").associateWith { FakeKomga.Progress(1, completed = true) }
         komga.progress["novel"] = FakeKomga.Progress(42)
@@ -68,14 +69,34 @@ class ReadMarksTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             openComics()
-            waitForState(cover("Space / Patrol?"), "1 left to read")
-            waitForState(cover("Manga"), "2 left to read")
-            waitForState(cover("Zebra"), "Read")
+            waitForState(cover("Space / Patrol?") and hasText("2 of 3 read"), "Started, 67%")
+            waitFor(hasReadBar(2 / 3f))
+            waitForState(cover("Manga") and hasText("1 of 3 read"), "Started, 33%")
+            waitFor(hasReadBar(1 / 3f))
+            waitForState(cover("Zebra") and hasText("1 book"), "Read")
             waitUntil { corner(cover("Zebra")).second > 0.2f }
-            val (whiteOfNumber, _) = corner(cover("Manga"))
-            val (whiteOfTick, darkOfTick) = corner(cover("Zebra"))
-            assertTrue("$whiteOfNumber", whiteOfNumber > 0.5f)
-            assertTrue("$whiteOfTick, $darkOfTick", whiteOfTick in 0.01f..0.2f && darkOfTick > 0.5f)
+            val (white, dark) = corner(cover("Zebra"))
+            assertTrue("$white, $dark", white in 0.01f..0.2f && dark > 0.5f)
+            assertEquals("Only a finished series has a tick", 0f to 0f, corner(cover("Manga")))
+        }
+    }
+
+    @Test
+    fun `a series is started once a book in it is, and has no mark before that`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openComics()
+            waitForState(cover("Space / Patrol?") and hasText("3 books"), "Unread")
+            compose.onNode(hasReadBar(0f)).assertDoesNotExist()
+            tap("Space / Patrol?")
+            tap("Issue 1")
+            waitFor(hasContentDescription("Page 1"))
+            compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
+            waitFor("2 of 3")
+            goBack()
+            goBack()
+            waitForState(cover("Space / Patrol?") and hasText("0 of 3 read"), "Started, 0%")
+            waitFor(hasReadBar(0f))
         }
     }
 
@@ -108,14 +129,14 @@ class ReadMarksTest : WholeAppTest() {
             signIn()
             waitForState(cover("Volume 2") and inRow("Continue reading"), "Started, 23%")
             waitForState(cover("Strip") and inRow("Recently added"), "Unread")
-            waitForState(cover("Manga") and inRow("Recent series"), "2 left to read")
-            waitForState(cover("Zebra") and inRow("Discover"), "1 left to read")
+            waitForState(cover("Manga") and inRow("Recent series"), "Started, 33%")
+            waitForState(cover("Zebra") and inRow("Discover"), "Unread")
             waitForState(cover("Volume 3") and inRow("Recently finished"), "Read")
             search("volume")
             waitForState(cover("Volume 1"), "Unread")
             waitForState(cover("Volume 2"), "Started, 23%")
             search("manga")
-            waitForState(cover("Manga"), "2 left to read")
+            waitForState(cover("Manga"), "Started, 33%")
         }
     }
 
@@ -131,12 +152,12 @@ class ReadMarksTest : WholeAppTest() {
             goBack()
             waitForState(cover("Volume 1"), "Read")
             goBack()
-            waitForState(cover("Manga"), "1 left to read")
+            waitForState(cover("Manga"), "Started, 67%")
             tap("Manga")
             holdAndTap("Volume 1", "Mark as unread")
             waitForState(cover("Volume 1"), "Unread")
             goBack()
-            waitForState(cover("Manga"), "2 left to read")
+            waitForState(cover("Manga"), "Started, 33%")
         }
     }
 
@@ -145,12 +166,12 @@ class ReadMarksTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             openComics()
-            waitForState(cover("Manga"), "2 left to read")
+            waitForState(cover("Manga"), "Started, 33%")
             openTab("Books")
             holdAndTap("Volume 1\n3 pages", "Mark as read")
             waitForState(cover("Volume 1\n3 pages"), "Read")
             openTab("Series")
-            waitForState(cover("Manga"), "1 left to read")
+            waitForState(cover("Manga"), "Started, 67%")
         }
     }
 
@@ -188,7 +209,7 @@ class ReadMarksTest : WholeAppTest() {
             }
             signIn()
             search("series")
-            waitForState(cover("Series 1"), "1 left to read")
+            waitForState(cover("Series 1"), "Unread")
             compose.onNode(cover("Series 1")).performClick()
             markInSeries("Mark as read")
             waitForState(cover("Series 1"), "Read")
@@ -196,7 +217,7 @@ class ReadMarksTest : WholeAppTest() {
             waitForState(cover("Series 1"), "Read")
             compose.onNode(cover("Series 1")).performClick()
             markInSeries("Mark as unread")
-            waitForState(cover("Series 1"), "1 left to read")
+            waitForState(cover("Series 1"), "Unread")
         }
     }
 
@@ -208,10 +229,10 @@ class ReadMarksTest : WholeAppTest() {
             tap("Manga")
             holdAndTap("Volume 1", "Mark as read")
             goBack()
-            waitForState(cover("Manga"), "1 left to read")
+            waitForState(cover("Manga"), "Started, 67%")
             komga.progress.remove("volume")
             scenario.moveToState(Lifecycle.State.STARTED).moveToState(Lifecycle.State.RESUMED)
-            waitForState(cover("Manga"), "2 left to read")
+            waitForState(cover("Manga"), "Started, 33%")
         }
     }
 
@@ -221,11 +242,11 @@ class ReadMarksTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             search("manga")
-            waitForState(cover("Manga") and inRow("Series"), "2 left to read")
+            waitForState(cover("Manga") and inRow("Series"), "Started, 33%")
             holdAndTap("Manga 1", "Mark as read")
-            waitForState(cover("Manga") and inRow("Series"), "1 left to read")
+            waitForState(cover("Manga") and inRow("Series"), "Started, 67%")
             holdAndTap("Manga 1", "Mark as unread")
-            waitForState(cover("Manga") and inRow("Series"), "2 left to read")
+            waitForState(cover("Manga") and inRow("Series"), "Started, 33%")
         }
     }
 
@@ -242,7 +263,7 @@ class ReadMarksTest : WholeAppTest() {
                 shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS)
             }
             waitABit()
-            compose.onNode(cover("Zebra") and hasStateDescription("1 left to read")).assertExists()
+            compose.onNode(cover("Zebra") and hasStateDescription("Unread")).assertExists()
             komga.readyToSave.complete(Unit)
             waitForState(cover("Zebra"), "Read")
         }
@@ -262,7 +283,7 @@ class ReadMarksTest : WholeAppTest() {
     }
 
     @Test
-    fun `Discover keeps its series, but shows what's left of them`() {
+    fun `Discover keeps its series, but shows how much of them was read`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             val series = cover("Space / Patrol?") and inRow("Discover")
             fun openSeries() {
@@ -271,16 +292,34 @@ class ReadMarksTest : WholeAppTest() {
                 compose.onNode(series).performScrollTo().performClick()
             }
             signIn()
-            waitForState(series, "3 left to read")
+            waitForState(series, "Unread")
             openSeries()
             holdAndTap("Issue 1", "Mark as read")
             goBack()
-            waitForState(series, "2 left to read")
+            waitForState(series, "Started, 33%")
             openSeries()
             holdAndTap("Issue 1", "Mark as unread")
             goBack()
-            waitForState(series, "3 left to read")
+            waitForState(series, "Unread")
             assertEquals(1, komga.randomPicks)
+        }
+    }
+
+    @Test
+    fun `Discover shows that a series isn't started any more, also when many others were read later`() {
+        val series = cover("Space / Patrol?") and inRow("Discover")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun comeBack() = scenario.moveToState(Lifecycle.State.STARTED).moveToState(Lifecycle.State.RESUMED)
+            signIn()
+            waitForState(series, "Unread")
+            komga.progress["one"] = FakeKomga.Progress(2)
+            comeBack()
+            waitForState(series, "Started, 0%")
+            komga.fillLibrary("usb", count = 20)
+            for (number in 1..20) komga.progress["usb$number-book"] = FakeKomga.Progress(1, completed = true)
+            komga.progress.remove("one")
+            comeBack()
+            waitForState(series, "Unread")
         }
     }
 
@@ -289,31 +328,31 @@ class ReadMarksTest : WholeAppTest() {
         val series = cover("Zebra") and inRow("Discover")
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            waitForState(series, "1 left to read")
+            waitForState(series, "Unread")
             komga.readyToSave = CompletableDeferred()
             holdAndTap("Strip", "Mark as read")
             compose.waitForIdle()
         }
         ActivityScenario.launch(MainActivity::class.java).use {
-            waitForState(series, "1 left to read") // It doesn't wait forever.
+            waitForState(series, "Unread") // It doesn't wait forever.
             komga.readyToSave.complete(Unit)
             waitForState(series, "Read")
         }
     }
 
     @Test
-    fun `a series stays as it was while Komga can't say what's left of it, and doesn't hold up the others`() {
+    fun `a series stays as it was while Komga can't say how much was read, and doesn't hold up the others`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             fun comeBack() = scenario.moveToState(Lifecycle.State.STARTED).moveToState(Lifecycle.State.RESUMED)
             fun discovered(title: String) = cover(title) and inRow("Discover")
             signIn()
             openComics()
-            waitForState(cover("Zebra"), "1 left to read")
+            waitForState(cover("Zebra"), "Unread")
             openTab("Home")
-            waitForState(discovered("Space / Patrol?"), "3 left to read")
+            waitForState(discovered("Space / Patrol?"), "Unread")
             komga.progress["one"] = FakeKomga.Progress(3, completed = true)
             comeBack()
-            waitForState(discovered("Space / Patrol?"), "2 left to read")
+            waitForState(discovered("Space / Patrol?"), "Started, 33%")
             komga.broken += "/api/v1/series/ser"
             komga.fillLibrary("usb", count = 20) // So many series were read later that this one isn't among the last.
             for (number in 1..20) komga.progress["usb$number-book"] = FakeKomga.Progress(1, completed = true)
@@ -321,10 +360,10 @@ class ReadMarksTest : WholeAppTest() {
             komga.progress.remove("one")
             comeBack()
             waitForState(discovered("Zebra"), "Read")
-            waitForState(discovered("Space / Patrol?"), "2 left to read")
+            waitForState(discovered("Space / Patrol?"), "Started, 33%")
             komga.broken.clear()
             comeBack()
-            waitForState(discovered("Space / Patrol?"), "3 left to read")
+            waitForState(discovered("Space / Patrol?"), "Unread")
 
             openTab("Books")
             holdAndTap("Issue 1\n3 pages", "Mark as read")
@@ -332,10 +371,10 @@ class ReadMarksTest : WholeAppTest() {
             komga.broken += "/api/v1/series/ser"
             openTab("Series")
             waitABit()
-            waitForState(cover("Space / Patrol?"), "3 left to read")
+            waitForState(cover("Space / Patrol?"), "Unread")
             komga.broken.clear()
             comeBack()
-            waitForState(cover("Space / Patrol?"), "2 left to read")
+            waitForState(cover("Space / Patrol?"), "Started, 33%")
         }
     }
 }

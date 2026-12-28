@@ -4,22 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
@@ -31,11 +25,8 @@ import kotlin.math.roundToInt
 sealed interface ReadState {
     data object Unread : ReadState
 
-    /** How much of the book was read, from 0 to 1. */
+    /** How much of the book was read, or how many of a series' books, from 0 to 1. */
     data class Started(val part: Float) : ReadState
-
-    /** How many books in the series aren't finished. */
-    data class Left(val books: Int) : ReadState
 
     data object Finished : ReadState
 }
@@ -53,9 +44,10 @@ val KomgaBook.readState: ReadState
 /** Null for a series without books. */
 val KomgaSeries.readState: ReadState?
     get() = when {
-        booksLeft > 0 -> ReadState.Left(booksLeft)
-        booksCount > 0 -> ReadState.Finished
-        else -> null
+        booksCount == 0 -> null
+        booksReadCount >= booksCount -> ReadState.Finished
+        booksReadCount + booksInProgressCount > 0 -> ReadState.Started(booksReadCount.toFloat() / booksCount)
+        else -> ReadState.Unread
     }
 
 /** What screen readers say about a [state]. */
@@ -63,21 +55,15 @@ val KomgaSeries.readState: ReadState?
 fun readStateText(state: ReadState): String = when (state) {
     ReadState.Unread -> stringResource(R.string.book_unread)
     is ReadState.Started -> stringResource(R.string.book_started, (state.part * 100).roundToInt().coerceAtMost(99))
-    is ReadState.Left -> pluralStringResource(R.plurals.books_left, state.books, state.books)
     ReadState.Finished -> stringResource(R.string.book_read)
 }
 
 /**
- * Shows a [state] on a cover. An unread book has no mark. Like the [ReadBar], the others are black and white in both
- * themes, so they don't get lost on any cover. Screen readers skip them, because the cell already says [readStateText].
+ * Shows a [state] on a cover. What's unread has no mark. Like the [ReadBar], the tick is black and white in both themes,
+ * so it doesn't get lost on any cover. Screen readers skip them, because the cell already says [readStateText].
  */
 @Composable
 fun BoxScope.ReadMark(state: ReadState, rightToLeft: Boolean) {
-    val corner = Modifier
-        .align(Alignment.TopEnd)
-        .padding(4.dp)
-        .clearAndSetSemantics {}
-        .background(Color.Black.copy(alpha = 0.75f), CircleShape)
     when (state) {
         ReadState.Unread -> {}
         is ReadState.Started -> {
@@ -85,22 +71,15 @@ fun BoxScope.ReadMark(state: ReadState, rightToLeft: Boolean) {
             val bottom = Modifier.align(Alignment.BottomCenter).semantics { hideFromAccessibility() }
             ReadBar(state.part, rightToLeft, bottom)
         }
-        is ReadState.Left -> Text(
-            state.books.toString(),
-            corner
-                .padding(2.dp)
-                .background(Color.White, CircleShape)
-                .widthIn(min = 24.dp)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-            color = Color.Black,
-            style = MaterialTheme.typography.labelLarge,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
         ReadState.Finished -> Icon(
             painterResource(R.drawable.ic_check),
             contentDescription = null,
-            corner.padding(4.dp).size(20.dp),
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp)
+                .background(Color.Black.copy(alpha = 0.75f), CircleShape)
+                .padding(4.dp)
+                .size(20.dp),
             tint = Color.White,
         )
     }
