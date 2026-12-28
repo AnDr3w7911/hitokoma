@@ -41,6 +41,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
 import java.io.IOException
 
 /** Goes to other parts of a manga in the overview of all its 180 pages. The user left it at page 42. */
@@ -334,9 +335,75 @@ class OverviewTest : WholeAppTest() {
             waitFor(page(42))
             compose.onNode(page(42)).requestFocus()
             openOverview()
-            compose.onNodeWithContentDescription("Back").assertIsFocused()
+            compose.onNode(cell(42)).assertIsFocused()
             compose.onRoot().performKeyInput { pressKey(Key.Enter) }
             waitForReader(42) // Its title would be hidden if the page had got the key.
+        }
+    }
+
+    @Test
+    fun `pressing a key twice doesn't leave the book, and closing the overview gives the focus back to its button`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            waitFor(page(42))
+            val button = compose.onNodeWithContentDescription("All pages")
+            button.requestFocus()
+            compose.mainClock.autoAdvance = false
+            repeat(2) {
+                compose.onRoot().performKeyInput { pressKey(Key.Enter) }
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeBy(100)
+            }
+            compose.mainClock.autoAdvance = true
+            waitFor(cell(42))
+            compose.onNode(cell(42)).assertIsFocused()
+            compose.onNode(cell(47)).requestFocus()
+            compose.onRoot().performKeyInput { pressKey(Key.Enter) }
+            waitForReader(47)
+            button.assertIsFocused()
+            compose.onRoot().performKeyInput { pressKey(Key.Enter) }
+            waitFor(cell(47))
+            compose.onNodeWithContentDescription("Back").requestFocus()
+            compose.onRoot().performKeyInput { pressKey(Key.Enter) }
+            waitForReader(47)
+            button.assertIsFocused()
+        }
+    }
+
+    @Test
+    fun `a tap on the page just before opening it doesn't hide the bars behind it`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            waitFor(page(42))
+            val button = compose.onNodeWithContentDescription("All pages").fetchSemanticsNode().boundsInRoot.center
+            compose.mainClock.autoAdvance = false
+            compose.onRoot().performTouchInput { click() }
+            compose.mainClock.advanceTimeBy(150)
+            compose.onRoot().performTouchInput { click(button) }
+            compose.mainClock.autoAdvance = true
+            waitFor(cell(42))
+            waitABit()
+            closeWithBack(scenario)
+        }
+    }
+
+    @Test
+    fun `can be restored in a low window for a book that has only one page by now`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            waitFor(page(42))
+            compose.onNodeWithContentDescription("All pages").performClick()
+            waitFor(cell(42))
+            scenario.savedState()
+        }
+        komga.replaceFile("volume2", pages = 1)
+        RuntimeEnvironment.setQualifiers("w640dp-h260dp-land")
+        restoreApp(state) {
+            waitFor(cell(1))
+            compose.onNode(scroller).assertDoesNotExist()
+            compose.onNode(cell(1)).performClick()
+            waitFor("1 of 1")
         }
     }
 

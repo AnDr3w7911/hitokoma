@@ -32,7 +32,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +52,7 @@ import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.ui.TitleBar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 
 /** How long a page has to stay on screen before Komga is asked for its picture. Those that only fly past aren't worth it. */
 private const val WAIT_MILLIS = 150L
@@ -77,6 +81,14 @@ fun PageOverview(
     /** Where the user moved the slider, until they scroll by hand. */
     var picked by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(grid) { snapshotFlow { grid.isScrollInProgress }.filter { it }.collect { picked = null } }
+    val focus = LocalFocusManager.current
+    val currentFocus = remember { FocusRequester() }
+    // With a keyboard, the focus goes along to the page the user is at. The reader would still get the keys otherwise.
+    LaunchedEffect(Unit) {
+        val shown = snapshotFlow { grid.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
+        focus.clearFocus()
+        if (shown.any { it.index == current }) currentFocus.requestFocus()
+    }
     Scaffold(topBar = { TitleBar(stringResource(R.string.reader_all_pages), onClose) }) { insets ->
         // The book decides the direction, not the phone's language.
         val direction = if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -93,7 +105,11 @@ fun PageOverview(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(urls.size) { PageCell(it, urls[it], isCurrent = it == current, thumbnails, onClick = { onGo(it) }) }
+                items(urls.size) {
+                    val isCurrent = it == current
+                    val modifier = if (isCurrent) Modifier.focusRequester(currentFocus) else Modifier
+                    PageCell(it, urls[it], isCurrent, thumbnails, onClick = { onGo(it) }, modifier)
+                }
             }
         }
         // The first page on the screen is always the first of its row, and never the last of the book. So with only
@@ -101,7 +117,8 @@ fun PageOverview(
         val page by remember {
             derivedStateOf { picked ?: if (grid.canScrollForward) grid.firstVisibleItemIndex else urls.lastIndex }
         }
-        if (grid.canScrollForward || grid.canScrollBackward) Box(Modifier.fillMaxSize().padding(insets)) {
+        val canScroll = grid.canScrollForward || grid.canScrollBackward
+        if (canScroll && urls.size > 2) Box(Modifier.fillMaxSize().padding(insets)) {
             PageSlider(
                 page = page,
                 pageCount = urls.size,
@@ -120,7 +137,14 @@ fun PageOverview(
 }
 
 @Composable
-private fun PageCell(index: Int, url: String, isCurrent: Boolean, thumbnails: PageThumbnails, onClick: () -> Unit) {
+private fun PageCell(
+    index: Int,
+    url: String,
+    isCurrent: Boolean,
+    thumbnails: PageThumbnails,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var picture by remember { mutableStateOf(thumbnails.inMemory(url)) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
@@ -137,7 +161,7 @@ private fun PageCell(index: Int, url: String, isCurrent: Boolean, thumbnails: Pa
     val shape = MaterialTheme.shapes.small
     val color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
-        Modifier
+        modifier
             .clip(shape)
             .clickable(onClick = onClick)
             .semantics {

@@ -9,6 +9,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -46,15 +47,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -206,9 +209,14 @@ private fun Book(
     }
     var showAll by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showAll) { showAll = false }
-    val focus = LocalFocusManager.current
-    // The page may have the focus, and would still get the keys below the overview.
-    LaunchedEffect(showAll) { if (showAll) focus.clearFocus() }
+    val overview = updateTransition(showAll, label = "overview")
+    // With a keyboard, the focus goes back to the button. Android would give it to the one that leaves the book.
+    val showAllFocus = remember { FocusRequester() }
+    var wasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(showAll) {
+        if (wasOpen && !showAll && pages.size > 2) showAllFocus.requestFocus()
+        wasOpen = showAll
+    }
     val scope = rememberCoroutineScope()
     model.newer?.let { newer ->
         NewerPageDialog(
@@ -244,7 +252,8 @@ private fun Book(
                 isPageLoaded = pager.currentPage in loaded,
                 shown = listOf(pager.currentPage, steps.savedStep(pager.currentPage), showBar, showAll, model.newer),
             )
-            .arrowKeys(panelSteps, rightToLeft), // After the one above, because it keeps these keys to itself.
+            .ignoreInput { showAll != overview.currentState } // After the one above, for which it still counts.
+            .arrowKeys(panelSteps, rightToLeft), // This one also keeps these keys to itself.
     ) {
         PagedReader(
             pages = pages,
@@ -259,8 +268,11 @@ private fun Book(
                 },
             ),
             onTap = {
-                showBar = !showBar
-                if (!showBar) steps.goToPanel(pager.currentPage)
+                // The page waits for a second tap before this. The user may have opened the overview meanwhile.
+                if (!showAll) {
+                    showBar = !showBar
+                    if (!showBar) steps.goToPanel(pager.currentPage)
+                }
             },
             onLoaded = { index, isLoaded -> if (isLoaded) loaded += index else loaded -= index },
             modifier = if (showAll) Modifier.covered() else Modifier,
@@ -290,25 +302,24 @@ private fun Book(
                 loadThumbnail = { thumbnails.load(book.thumbnails[it]) },
                 onGo = ::goTo,
                 onShowAll = { showAll = true },
+                showAllFocus = showAllFocus,
                 modifier = Modifier
                     .safeDrawingPadding() // Above Android's own buttons, and clear of a camera cutout.
                     .padding(16.dp),
             )
         }
-        AnimatedVisibility(showAll, enter = fadeIn(tween(FADE_MILLIS)), exit = fadeOut(tween(FADE_MILLIS))) {
-            Box(Modifier.ignoreTouches { transition.currentState != transition.targetState }) {
-                PageOverview(
-                    urls = book.thumbnails,
-                    current = pager.currentPage,
-                    rightToLeft = rightToLeft,
-                    thumbnails = thumbnails,
-                    onGo = {
-                        goTo(it)
-                        showAll = false
-                    },
-                    onClose = { showAll = false },
-                )
-            }
+        overview.AnimatedVisibility({ it }, enter = fadeIn(tween(FADE_MILLIS)), exit = fadeOut(tween(FADE_MILLIS))) {
+            PageOverview(
+                urls = book.thumbnails,
+                current = pager.currentPage,
+                rightToLeft = rightToLeft,
+                thumbnails = thumbnails,
+                onGo = {
+                    goTo(it)
+                    showAll = false
+                },
+                onClose = { showAll = false },
+            )
         }
     }
 }
@@ -318,15 +329,20 @@ private fun Modifier.covered() = clearAndSetSemantics {}
     .focusProperties { onEnter = { cancelFocusChange() } }
     .focusGroup()
 
-/** For something that fades in where the user just tapped. The second tap of a double tap would count on it. */
-private fun Modifier.ignoreTouches(isIgnoring: () -> Boolean) = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            val touches = awaitPointerEvent(PointerEventPass.Initial).changes
-            if (isIgnoring()) touches.forEach { it.consume() }
+/**
+ * For while something fades in or out where the user just tapped. The second tap of a double tap would count on what's
+ * there now, and so would a key that's pressed twice. The back key isn't meant for something on the screen.
+ */
+private fun Modifier.ignoreInput(isIgnoring: () -> Boolean) = this
+    .onPreviewKeyEvent { isIgnoring() && it.key != Key.Back }
+    .pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val touches = awaitPointerEvent(PointerEventPass.Initial).changes
+                if (isIgnoring()) touches.forEach { it.consume() }
+            }
         }
     }
-}
 
 /** A finger that touched, moved or left the screen, or a key press. Each one is new, also if it's the same as the last. */
 private class Touch(val isDown: Boolean)

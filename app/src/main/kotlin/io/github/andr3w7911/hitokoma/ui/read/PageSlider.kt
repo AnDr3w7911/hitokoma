@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -78,7 +80,8 @@ private class SliderInteractions(
 
 /**
  * Goes to any page of a book. While the user drags the slider, it shows a small picture of the page they'd get to, which
- * [loadThumbnail] gives or null if there's none. [onGo] is called once they let go. Another button calls [onShowAll].
+ * [loadThumbnail] gives or null if there's none. [onGo] is called once they let go. Another button calls [onShowAll]. It
+ * gets the focus with [showAllFocus].
  *
  * With [cameFrom], there's also a button to go to that page. See [PageSlider] for the rest.
  */
@@ -91,6 +94,7 @@ fun SkimBar(
     loadThumbnail: suspend (page: Int) -> CoilImage?,
     onGo: (page: Int) -> Unit,
     onShowAll: () -> Unit,
+    showAllFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     var target by remember { mutableStateOf<Int?>(null) }
@@ -110,7 +114,7 @@ fun SkimBar(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             PageSlider(page, pageCount, rightToLeft, onDrag = { target = it }, Modifier.weight(1f), onGo = onGo)
-            IconButton(onShowAll, Modifier.background(Dark, CircleShape)) {
+            IconButton(onShowAll, Modifier.background(Dark, CircleShape).focusRequester(showAllFocus)) {
                 Icon(painterResource(R.drawable.ic_grid), stringResource(R.string.reader_all_pages), tint = Color.White)
             }
         }
