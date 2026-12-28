@@ -5,7 +5,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyChild
@@ -406,6 +408,186 @@ class HomeTest : WholeAppTest() {
             tap("Try again")
             waitForRow("Continue reading", "Manga: Volume 2")
             waitForRow("Discover", "Space / Patrol?: 3 books", "Zebra: 1 book")
+        }
+    }
+
+    @Test
+    fun `every row has only what's in the picked library, whichever tab it was picked on`() {
+        komga.moveSeries("manga", libraryId = "usb")
+        komga.fillLibrary("usb", count = 1)
+        komga.progress.remove("volume2")
+        komga.progress["strip"] = FakeKomga.Progress(0)
+        fun assertOnlyFromUsb() {
+            waitForRow("Recently added", "Series 1: Book 1", "Manga: Volume 3", "Manga: Volume 2")
+            waitForRow("Continue reading")
+            waitForRow("Continue series", "Manga: Volume 1")
+            waitForRow("Recent series", "Series 1: 1 book", "Manga: 1 of 3 read")
+            waitForRow("Discover", "Series 1: 1 book")
+            waitForRow("Recently finished", "Manga: Volume 3")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitForRow("Continue reading", "Zebra: Strip")
+            waitForRow("Continue series", "Manga: Volume 1")
+            waitForRow("Discover", "Space / Patrol?: 3 books", "Series 1: 1 book")
+            tap("All libraries")
+            tap("USB stick")
+            assertOnlyFromUsb()
+            openTab("Series")
+            waitFor("Series 1")
+            compose.onNodeWithText("Zebra").assertDoesNotExist()
+            tap("USB stick")
+            tap("Comics")
+            waitFor("Zebra")
+            openTab("Home")
+            waitForRow("Recently added", "Zebra: Strip", "Space / Patrol?: Issue 1")
+            waitForRow("Continue reading", "Zebra: Strip")
+            waitForRow("Continue series")
+            waitForRow("Recent series", "Zebra: 0 of 1 read", "Space / Patrol?: 3 books")
+            waitForRow("Discover", "Space / Patrol?: 3 books")
+            waitForRow("Recently finished")
+            tap("Comics")
+            tap("USB stick")
+            assertOnlyFromUsb()
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            assertOnlyFromUsb()
+            waitFor("USB stick")
+        }
+    }
+
+    @Test
+    fun `Discover has new picks once the user picks a library, also the same one`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitForRow("Discover", "Space / Patrol?: 3 books", "Zebra: 1 book")
+            assertEquals(1, komga.randomPicks)
+            tap("All libraries")
+            tap("Comics")
+            waitForRow("Discover", "Space / Patrol?: 3 books", "Zebra: 1 book")
+            assertEquals(2, komga.randomPicks)
+            tap("Comics")
+            tap("Comics")
+            waitForRow("Discover", "Space / Patrol?: 3 books", "Zebra: 1 book")
+            assertEquals(3, komga.randomPicks)
+        }
+    }
+
+    @Test
+    fun `never shows rows of the library before, also when they arrive late`() {
+        komga.moveSeries("zebra", libraryId = "usb")
+        val late = CompletableDeferred<Unit>()
+        komga.readyToListRecent = late
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitUntil { komga.recentAsked == 1 }
+            var next = CompletableDeferred<Unit>()
+            komga.readyToListRecent = next
+            tap("All libraries")
+            tap("USB stick")
+            waitUntil { komga.recentAsked == 2 }
+            late.complete(Unit)
+            waitABit()
+            assertEquals(emptyList<String>(), row("Recent series"))
+            next.complete(Unit)
+            waitForRow("Recent series", "Zebra: 1 book")
+
+            next = CompletableDeferred()
+            komga.readyToListRecent = next
+            tap("USB stick")
+            tap("Comics")
+            waitUntil { komga.recentAsked == 3 }
+            assertEquals(emptyList<String>(), row("Recent series"))
+            next.complete(Unit)
+            waitForRow("Recent series", "Manga: 1 of 3 read", "Space / Patrol?: 3 books")
+        }
+    }
+
+    @Test
+    fun `shows the rows of the picked library without waiting for its name`() {
+        komga.moveSeries("zebra", libraryId = "usb")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("All libraries")
+            tap("USB stick")
+            waitForRow("Recent series", "Zebra: 1 book")
+        }
+        komga.readyToList = CompletableDeferred()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForRow("Recent series", "Zebra: 1 book")
+            compose.onNodeWithText("USB stick").assertDoesNotExist()
+            komga.readyToList.complete(Unit)
+            waitFor("USB stick")
+        }
+    }
+
+    @Test
+    fun `shows the rows if the libraries can't be loaded, and asks for those again when the user comes back`() {
+        komga.broken += "/api/v1/libraries"
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            waitForRow("Continue reading", "Manga: Volume 2")
+            compose.onNodeWithText("All libraries").assertDoesNotExist()
+            komga.broken.clear()
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitFor("All libraries")
+            assertEquals(listOf("Manga: Volume 2"), row("Continue reading"))
+        }
+    }
+
+    @Test
+    fun `shows the rows if the app was closed on the list of libraries, and that can't be loaded any more`() {
+        val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            tap("All libraries")
+            waitFor("USB stick")
+            scenario.savedState()
+        }
+        komga.broken += "/api/v1/libraries"
+        restoreApp(state) { waitForRow("Continue reading", "Manga: Volume 2") }
+    }
+
+    @Test
+    fun `shows all libraries when the picked one is gone, while the other tabs ask for another`() {
+        komga.moveSeries("zebra", libraryId = "usb")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("All libraries")
+            tap("Comics")
+            waitForRow("Recent series", "Manga: 1 of 3 read", "Space / Patrol?: 3 books")
+        }
+        komga.libraries.remove("lib")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForRow("Recent series", "Zebra: 1 book", "Manga: 1 of 3 read", "Space / Patrol?: 3 books")
+            waitFor("All libraries")
+            openTab("Series")
+            waitFor("Libraries")
+        }
+    }
+
+    @Test
+    fun `says so if the user can't see any library`() {
+        komga.libraries.clear()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitFor("This user can’t see any libraries.")
+            compose.onNodeWithText("All libraries").assert(hasClickAction().not())
+        }
+    }
+
+    @Test
+    fun `going back closes the list of libraries on Home`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            waitForRow("Continue reading", "Manga: Volume 2")
+            tap("All libraries")
+            waitFor("USB stick")
+            compose.onNodeWithText("All libraries").assertIsSelected()
+            compose.waitForIdle()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitForRow("Continue reading", "Manga: Volume 2")
+            compose.onNodeWithText("USB stick").assertDoesNotExist()
         }
     }
 

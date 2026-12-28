@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -270,12 +272,12 @@ class BooksTest : WholeAppTest() {
         komga.progress["one"] = FakeKomga.Progress(1)
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
+            tap("All libraries")
+            tap("Comics")
             waitFor("Issue 1") // Home has to be there before the lists get slow.
-            openTab("Books")
-            waitFor("Comics")
             val slow = CompletableDeferred<Unit>()
             komga.readyToListBooks = slow
-            tap("Comics")
+            openTab("Books")
             waitABit() // Komga looks the books up.
             markAsReadFromHome("Issue 1")
             waitUntil { komga.progress["one"]?.completed == true }
@@ -292,12 +294,12 @@ class BooksTest : WholeAppTest() {
         komga.progress["volume"] = FakeKomga.Progress(1)
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
+            tap("All libraries")
+            tap("Comics")
             waitFor("Issue 1") // Home has to be there before the lists get slow.
-            openTab("Books")
-            waitFor("Comics")
             val slow = CompletableDeferred<Unit>()
             komga.readyToListBooks = slow
-            tap("Comics")
+            openTab("Books")
             openFromHome("Issue 1")
             waitFor("1 of 3")
             goBack()
@@ -357,9 +359,17 @@ class BooksTest : WholeAppTest() {
             signIn()
             openTabOf("USB stick", tab = "Books")
             waitFor(cover("Strip"))
-            markAsReadFromHome("Issue 1")
-            waitUntil { komga.progress["one"]?.completed == true }
-            openTab("Books")
+            compose.onNodeWithContentDescription("Search").performClick() // Home doesn't have it either.
+            waitFor(hasSetTextAction())
+            compose.onNode(hasSetTextAction()).performTextReplacement("Issue 1")
+            val found = hasText("Issue 1") and hasClickAction() and !hasSetTextAction()
+            waitFor(found)
+            compose.onNode(found).performTouchInput { longClick() }
+            tap("Mark as read")
+            waitFor(found and hasStateDescription("Read")) // The search asks about it, but the list shouldn't.
+            waitABit()
+            komga.toldAbout.clear()
+            goBack()
             waitFor(cover("Strip"))
             waitABit()
             assertEquals(emptyList<String>(), komga.toldAbout)

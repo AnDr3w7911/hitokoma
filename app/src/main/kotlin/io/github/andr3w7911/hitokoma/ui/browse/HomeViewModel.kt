@@ -7,6 +7,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
+import io.github.andr3w7911.hitokoma.data.local.PickedLibrary
 import io.github.andr3w7911.hitokoma.ui.Load
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -18,7 +19,7 @@ import java.util.UUID
 import kotlin.time.Duration
 
 /**
- * What's in the rows on Home, from every library. A cover in memory is used without asking the server until the rows
+ * What's in the rows on Home. A cover in memory is used without asking the server until the rows
  * have loaded again, which is the next [visit].
  */
 data class HomeRows(
@@ -33,7 +34,11 @@ data class HomeRows(
     val isEmpty get() = listOf(started, next, added, recentSeries, discover, finished).all { it.isEmpty() }
 }
 
-class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSaver) : ViewModel() {
+class HomeViewModel(
+    private val library: PickedLibrary,
+    private val api: KomgaApi,
+    private val progress: ProgressSaver,
+) : ViewModel() {
     private val _state = MutableStateFlow<Load<HomeRows>>(Load.Loading)
     val state = _state.asStateFlow()
     private var job: Job? = null
@@ -82,12 +87,14 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
             }
         }
 
-        val started = row(old?.started) { api.startedBooks().withCovers() }
-        val next = row(old?.next) { api.nextBooks().withCovers() }
-        val added = row(old?.added) { api.newBooks().withCovers() }
-        val recentSeries = row(old?.recentSeries) { api.recentSeries().withCovers() }
-        val finished = row(old?.finished) { api.finishedBooks().withCovers() }
-        val picked = row(discover) { discover?.let { upToDate(it) } ?: api.randomUnreadSeries().withCovers() }.await()
+        val started = row(old?.started) { api.startedBooks(library.id).withCovers() }
+        val next = row(old?.next) { api.nextBooks(library.id).withCovers() }
+        val added = row(old?.added) { api.newBooks(library.id).withCovers() }
+        val recentSeries = row(old?.recentSeries) { api.recentSeries(library.id).withCovers() }
+        val finished = row(old?.finished) { api.finishedBooks(library.id).withCovers() }
+        val picked = row(discover) {
+            discover?.let { upToDate(it) } ?: api.randomUnreadSeries(library.id).withCovers()
+        }.await()
         discover = picked.ifEmpty { null } // Komga may still be looking for the first ones.
         val rows = HomeRows(started.await(), next.await(), added.await(), recentSeries.await(), picked, finished.await())
         failure?.let { if (!hasLoaded || rows.isEmpty) throw it }
@@ -100,7 +107,7 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
      * its book was marked as unread again.
      */
     private suspend fun upToDate(picked: List<Covered<KomgaSeries>>): List<Covered<KomgaSeries>> {
-        val lastRead = api.lastReadSeries().associateBy { it.id }
+        val lastRead = api.lastReadSeries(library.id).associateBy { it.id }
         return picked.map {
             val id = it.item.id
             when {

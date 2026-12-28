@@ -22,12 +22,14 @@ as small pictures, and tapping one goes there.
 
 **Home** is where the app opens, so you can carry on reading right away. It has rows of covers that scroll sideways: the
 books you're reading, the next book in a series once you've finished one, what's new in Komga, a few series you haven't
-started, and the books you finished last. Home covers all your libraries.
+started, and the books you finished last. Until you pick a library, they come from all of them.
 
-**Series**, **Books** and **Read lists** are the tabs for browsing. They show what's in one library, or in all of them, and
-the app remembers which you picked. Tap the library's name at the top to pick another one, or the same one again to see
-what's new in it. Books has every book, whatever its series. A read list opens to its books in the order it has in Komga,
-also those from other libraries.
+**Series**, **Books** and **Read lists** are the tabs for browsing. Books has every book, whatever its series. A read list
+opens to its books in the order it has in Komga, also those from other libraries.
+
+**To pick a library,** tap the name at the top of any of these tabs, also on Home. All four then show what's in that one,
+or in all of them, and the app remembers which you picked. With one library picked, Home leaves out a book you're reading
+in another. Pick the same one again to see what's new in it. Home then also has other series you haven't started.
 
 **To find something unread or new,** use the two buttons above Series and Books. The first sorts the list: series by title
 and books by series, or both by what was added last or by release date. Series can also go by which was updated last. A

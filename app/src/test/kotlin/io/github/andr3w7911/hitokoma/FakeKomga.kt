@@ -133,6 +133,15 @@ class FakeKomga(apiKey: String) {
     /** The libraries the user can see, by ID. */
     val libraries = ConcurrentSkipListMap(mapOf("lib" to "Comics", "usb" to "USB stick"))
 
+    /** Komga looks up the recent series right away, but answers only once this completes. */
+    @Volatile
+    var readyToListRecent = CompletableDeferred(Unit)
+
+    /** How often the app asked for the recent series. */
+    @Volatile
+    var recentAsked = 0
+        private set
+
     /** Komga lists the libraries only once this completes. */
     @Volatile
     var readyToList = CompletableDeferred(Unit)
@@ -326,13 +335,21 @@ class FakeKomga(apiKey: String) {
                 val ids = readLists[path.removeSurrounding("$READ_LISTS/", "/books").decodeURLPart()]
                 if (ids != null) respondJson(findBooksInReadList(request, ids)) else respondError(HttpStatusCode.NotFound)
             }
-            path == "$SERIES/list" -> respondJson(findSeries(request))
+            path == "$SERIES/list" -> {
+                val answer = findSeries(request)
+                if (request.url.parameters["sort"] == "lastModified,desc") {
+                    val ready = readyToListRecent
+                    recentAsked++
+                    ready.await()
+                }
+                respondJson(answer)
+            }
             path == "$BOOKS/list" -> {
                 val answer = findBooks(request)
                 readyToListBooks.await()
                 respondJson(answer)
             }
-            path == "$BOOKS/ondeck" -> respondJson(slice(request, booksOnDeck().map { it.toJson() }))
+            path == "$BOOKS/ondeck" -> respondJson(slice(request, booksOnDeck(request).map { it.toJson() }))
             path.startsWith("$BOOKS/") -> answerAboutBook(request)
             path.startsWith("$SERIES/") -> {
                 val one = series.find { path == "$SERIES/${it.id}" } ?: return@MockEngine respondError(HttpStatusCode.NotFound)
@@ -484,8 +501,13 @@ class FakeKomga(apiKey: String) {
         return slice(request, (ids - deleted.toSet()).map { id -> books.first { it.id == id }.toJson() })
     }
 
-    /** The first unread book of each series with a finished book and none in progress. That can be a deleted one. */
-    private fun booksOnDeck() = books.groupBy { it.seriesId }.values
+    /**
+     * The first unread book of each series with a finished book and none in progress, in one library or in all. That can be
+     * a deleted one.
+     */
+    private fun booksOnDeck(request: HttpRequestData) = books
+        .filter { request.url.parameters["library_id"] in listOf(null, it.libraryId) }
+        .groupBy { it.seriesId }.values
         .filter { series -> series.any { progress[it.id]?.completed == true } && series.none { progress[it.id]?.completed == false } }
         .mapNotNull { series -> series.find { progress[it.id] == null } }
 

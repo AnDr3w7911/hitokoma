@@ -354,8 +354,8 @@ class ReadMarksTest : WholeAppTest() {
             comeBack()
             waitForState(discovered("Space / Patrol?"), "Started, 33%")
             komga.broken += "/api/v1/series/ser"
-            komga.fillLibrary("usb", count = 20) // So many series were read later that this one isn't among the last.
-            for (number in 1..20) komga.progress["usb$number-book"] = FakeKomga.Progress(1, completed = true)
+            komga.fillLibrary("lib", count = 20) // So many series were read later that this one isn't among the last.
+            for (number in 1..20) komga.progress["lib$number-book"] = FakeKomga.Progress(1, completed = true)
             komga.progress["strip"] = FakeKomga.Progress(1, completed = true)
             komga.progress.remove("one")
             comeBack()

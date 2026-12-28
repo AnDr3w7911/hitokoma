@@ -100,15 +100,20 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
 
     suspend fun seriesById(seriesId: String): KomgaSeries = call("/api/v1/series/${seriesId.encodeURLPathPart()}")
 
-    /** The series that are new or were updated, the latest first. No more than [ROW_SIZE]. */
-    suspend fun recentSeries(): List<KomgaSeries> = firstSeries(sort = "lastModified,desc")
+    /**
+     * The series that are new or were updated, the latest first. Like the ones below, these are no more than [ROW_SIZE],
+     * from one library or from all of them if it's null.
+     */
+    suspend fun recentSeries(libraryId: String?): List<KomgaSeries> =
+        firstSeries(*inLibrary(libraryId), sort = "lastModified,desc")
 
-    /** The series the user has read in last, on any device, the latest first. No more than [ROW_SIZE]. */
-    suspend fun lastReadSeries(): List<KomgaSeries> = firstSeries(sort = "readDate,desc")
+    /** The series the user has read in last, on any device, the latest first. */
+    suspend fun lastReadSeries(libraryId: String?): List<KomgaSeries> =
+        firstSeries(*inLibrary(libraryId), sort = "readDate,desc")
 
-    /** Any series the user hasn't started. They're other ones each time, and no more than [ROW_SIZE]. */
-    suspend fun randomUnreadSeries(): List<KomgaSeries> =
-        firstSeries("readStatus" to "UNREAD", sort = "random,asc")
+    /** Any series the user hasn't started. They're other ones each time. */
+    suspend fun randomUnreadSeries(libraryId: String?): List<KomgaSeries> =
+        firstSeries(*inLibrary(libraryId), "readStatus" to "UNREAD", sort = "random,asc")
 
     /** The books in a series in order, [SLICE_SIZE] at a time. [index] starts at 0. */
     suspend fun books(seriesId: String, index: Int): KomgaSlice<KomgaBook> =
@@ -169,21 +174,24 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
 
     /**
      * The books the user has started, the last one they read first. Like the ones below, these are no more than
-     * [ROW_SIZE], and only books that have pages.
+     * [ROW_SIZE], and only books that have pages. They're from one library, or from all of them if it's null.
      */
-    suspend fun startedBooks(): List<KomgaBook> =
-        firstBooks("readStatus" to "IN_PROGRESS", sort = "readProgress.readDate,desc")
+    suspend fun startedBooks(libraryId: String?): List<KomgaBook> =
+        firstBooks(*inLibrary(libraryId), "readStatus" to "IN_PROGRESS", sort = "readProgress.readDate,desc")
 
     /** The books the user has finished, the latest first. */
-    suspend fun finishedBooks(): List<KomgaBook> =
-        firstBooks("readStatus" to "READ", sort = "readProgress.readDate,desc")
+    suspend fun finishedBooks(libraryId: String?): List<KomgaBook> =
+        firstBooks(*inLibrary(libraryId), "readStatus" to "READ", sort = "readProgress.readDate,desc")
 
     /**
      * The first unread book of each series where the user finished one and isn't in the middle of another. Only the
      * series they read last count.
      */
-    suspend fun nextBooks(): List<KomgaBook> = coroutineScope {
-        val next = call<KomgaSlice<KomgaBook>>("/api/v1/books/ondeck") { parameter("size", ROW_SIZE) }.content
+    suspend fun nextBooks(libraryId: String?): List<KomgaBook> = coroutineScope {
+        val next = call<KomgaSlice<KomgaBook>>("/api/v1/books/ondeck") {
+            parameter("library_id", libraryId) // Left out if it's null.
+            parameter("size", ROW_SIZE)
+        }.content
         // Komga only has one for each series, even if it's deleted or has no pages.
         next.map { async { if (it.hasPages && !it.deleted) it else nextWithPages(it.seriesId) } }.awaitAll().filterNotNull()
     }
@@ -193,7 +201,8 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
             .content.find { it.hasPages }
 
     /** The books that were added last. */
-    suspend fun newBooks(): List<KomgaBook> = firstBooks(sort = "createdDate,desc")
+    suspend fun newBooks(libraryId: String?): List<KomgaBook> =
+        firstBooks(*inLibrary(libraryId), sort = "createdDate,desc")
 
     suspend fun book(bookId: String, server: KomgaServer = currentServer()): KomgaBook =
         call("/api/v1/books/${bookId.encodeURLPathPart()}", server)

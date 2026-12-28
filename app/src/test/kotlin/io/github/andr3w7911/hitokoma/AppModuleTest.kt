@@ -8,6 +8,7 @@ import io.github.andr3w7911.hitokoma.data.local.PickedLibrary
 import io.github.andr3w7911.hitokoma.ui.browse.BookList
 import io.github.andr3w7911.hitokoma.ui.browse.BooksViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.FoundViewModel
+import io.github.andr3w7911.hitokoma.ui.browse.HomeViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.LibraryBooksViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.ReadListsViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
@@ -38,6 +39,7 @@ class AppModuleTest {
                 File::class,
             ),
             injections = injectedParameters(
+                definition<HomeViewModel>(PickedLibrary::class),
                 definition<SeriesViewModel>(PickedLibrary::class),
                 definition<LibraryBooksViewModel>(PickedLibrary::class),
                 definition<ReadListsViewModel>(PickedLibrary::class),
