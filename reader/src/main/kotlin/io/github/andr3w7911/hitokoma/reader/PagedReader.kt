@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -40,6 +41,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -145,11 +148,11 @@ fun PagedReader(
 ) {
     // Images in memory are used without asking the server, so only for as long as the book is open. It may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    // The book decides the direction, not the phone's language.
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    // The book decides the direction, not the phone's language. `reverseLayout` would do that too, but then the pager never
+    // stops moving once a page beside the one on screen gets the focus, and screen readers go back instead of forward.
+    CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         HorizontalPager(
             state = state,
-            reverseLayout = rightToLeft,
             beyondViewportPageCount = 1,
             key = { pages[it].number },
             userScrollEnabled = steps?.isTurning != true,
@@ -166,18 +169,21 @@ fun PagedReader(
             val isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f }
             val zoom = rememberZoom(isOffScreen)
             LaunchedEffect(steps) { snapshotFlow(isOffScreen).filter { it }.collect { steps?.goToPanel(index) } }
-            Page(
-                pages[index],
-                visit,
-                zoom,
-                steps,
-                index,
-                isCurrent = state.currentPage == index,
-                explain,
-                tapLabel,
-                onTap,
-                onLoaded = { onLoaded(index, it) },
-            )
+            // Only the order of the pages follows the book.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Page(
+                    pages[index],
+                    visit,
+                    zoom,
+                    steps,
+                    index,
+                    isCurrent = state.currentPage == index,
+                    explain,
+                    tapLabel,
+                    onTap,
+                    onLoaded = { onLoaded(index, it) },
+                )
+            }
         }
     }
 }
@@ -337,6 +343,14 @@ private fun Page(
             // `detectTaps` is for a loaded page. This is for one that isn't, and for screen readers.
             modifier = Modifier
                 .fillMaxSize()
+                // The arrow keys go to the pages beside this one. Tab doesn't, or it would only leave the book at its end.
+                .focusProperties {
+                    onEnter = {
+                        val isTab = requestedFocusDirection in listOf(FocusDirection.Next, FocusDirection.Previous)
+                        if (isTab && !isCurrent) cancelFocusChange()
+                    }
+                }
+                .focusGroup()
                 .clickable(
                     remember { MutableInteractionSource() },
                     indication = null,
