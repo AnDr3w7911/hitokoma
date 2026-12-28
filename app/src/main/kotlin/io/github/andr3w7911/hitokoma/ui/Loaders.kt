@@ -90,8 +90,10 @@ class ListLoader<T>(
     private fun load() {
         job = scope.launch {
             try {
+                var isFirst = true
                 do {
-                    val slice = nextSlice()
+                    val slice = nextSlice(isFirst)
+                    isFirst = false
                     val before = _state.value.items
                     val items = (before + slice.content.filter(keep)).distinctBy(id)
                     val complete = slice.last || slice.content.isEmpty()
@@ -108,12 +110,13 @@ class ListLoader<T>(
 
     /**
      * When something has left the list on the server, what comes after it has moved up, maybe into a slice that's already
-     * here. So if the list is shorter now, this goes back to a slice with something that's in the list. It doesn't notice
-     * if as many were added meanwhile. Going back after any change could go on for as long as a scan.
+     * here. So if the list has another length now, this goes back to a slice with something that's in the list. It
+     * doesn't notice if exactly as many were added. A longer list only counts for the slice that [isFirst] after the
+     * user scrolled down, because a scan may add something before every request.
      */
-    private suspend fun nextSlice(): KomgaSlice<T> {
+    private suspend fun nextSlice(isFirst: Boolean): KomgaSlice<T> {
         var slice = fetch(nextIndex)
-        if (slice.totalElements < total) {
+        if (slice.totalElements < total || (isFirst && slice.totalElements > total)) {
             val known = _state.value.items.map(id).toSet()
             while (nextIndex > 0 && slice.content.none { id(it) in known }) slice = fetch(--nextIndex)
         }

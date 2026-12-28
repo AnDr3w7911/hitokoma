@@ -99,15 +99,31 @@ class ListLoaderTest {
         assertEquals(listOf(0, 1, 2, 3, 2), asked)
     }
 
-    @Test fun `doesn't go back when items are added after what it has`() = runTest {
+    @Test fun `skips nothing when one has left and more were added`() = runTest {
         val items = ('a'..'d').map { it.toString() }.toMutableList()
         val loader = loader(items)
         runCurrent()
-        items += "e"
+        items -= "a"
+        items += listOf("e", "f")
+        do {
+            loader.loadMore()
+            runCurrent()
+        } while (!loader.state.value.complete)
+        assertEquals(('a'..'f').map { it.toString() }, loader.state.value.items)
+    }
+
+    @Test fun `gets on while the server adds something before each request`() = runTest {
+        val items = ('a'..'f').map { it.toString() }.toMutableList()
+        val loader = ListLoader<String>(this, id = { it }) { index ->
+            asked += index
+            items += "new ${asked.size}"
+            KomgaSlice(items.chunked(2)[index], last = false, totalElements = items.size)
+        }
+        runCurrent()
         loader.loadMore()
         runCurrent()
         assertEquals(('a'..'d').map { it.toString() }, loader.state.value.items)
-        assertEquals(listOf(0, 1), asked)
+        assertEquals(listOf(0, 1, 0, 1), asked)
     }
 
     @Test fun `only goes back if something has left`() = runTest {

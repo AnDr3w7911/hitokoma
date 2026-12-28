@@ -69,6 +69,20 @@ class ListChoiceTest : WholeAppTest() {
 
     private fun option(name: String) = hasText(name) and hasAnyAncestor(isPopup())
 
+    /** Picks a [library] and stops the clock as soon as [there] is something, while it's still opening. */
+    private fun pickUntil(library: String, there: SemanticsMatcher) {
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText(library).performClick()
+        // The clock may only move a little, however long it takes to load.
+        var pause = 10L
+        while (compose.onAllNodes(there).fetchSemanticsNodes().isEmpty()) {
+            check(pause < 10_000) { "It isn't there" }
+            Thread.sleep(pause)
+            compose.mainClock.advanceTimeByFrame()
+            pause *= 2
+        }
+    }
+
     /** Taps the chip that says this to screen readers, and then an option in its menu. */
     private fun choose(chip: String, option: String) {
         waitFor(hasContentDescription(chip))
@@ -401,22 +415,33 @@ class ListChoiceTest : WholeAppTest() {
             signIn()
             waitForLibraries()
             compose.waitForIdle()
-            compose.mainClock.autoAdvance = false
-            compose.onNodeWithText("All libraries").performClick()
-            // The clock may only move a little, however long it takes to read what was chosen before.
-            var pause = 10L
-            while (compose.onAllNodes(chip).fetchSemanticsNodes().isEmpty()) {
-                check(pause < 10_000) { "The chips aren't there" }
-                Thread.sleep(pause)
-                compose.mainClock.advanceTimeByFrame()
-                pause *= 2
-            }
+            pickUntil("All libraries", chip)
             compose.onNode(chip).performClick()
             compose.mainClock.autoAdvance = true
             waitABit()
             compose.onAllNodes(isPopup()).assertCountEquals(0)
             choose("Sorted by: Title", "Recently added")
             waitForSeries("Zebra", "Manga", "Space / Patrol?")
+        }
+    }
+
+    @Test
+    fun `an empty list isn't loaded twice when Komga answers before the library has opened`() {
+        val started = komga.progress.toMap()
+        komga.progress.clear()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openComics()
+            choose("Showing: Everything", "Reading")
+            waitFor("You’re not reading anything in this library.")
+            tap("Comics")
+            waitFor("All libraries")
+            compose.waitForIdle()
+            pickUntil("Comics", hasText("You’re not reading anything in this library."))
+            komga.progress += started // It would show these if it loaded again.
+            compose.mainClock.autoAdvance = true
+            waitABit()
+            compose.onNodeWithText("You’re not reading anything in this library.").assertIsDisplayed()
         }
     }
 
