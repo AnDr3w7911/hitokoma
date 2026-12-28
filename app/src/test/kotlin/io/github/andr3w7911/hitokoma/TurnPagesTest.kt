@@ -38,6 +38,16 @@ class TurnPagesTest : WholeAppTest() {
 
     private fun press(key: Key) = compose.onRoot().performKeyInput { pressKey(key) }
 
+    /** Faster than the screen is drawn, as when the app is busy for a moment. */
+    private fun pressAtOnce(keys: List<Key>) {
+        val view = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+        compose.runOnUiThread {
+            for (key in keys) for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                view.dispatchKeyEvent(KeyEvent(action, key.nativeKeyCode))
+            }
+        }
+    }
+
     /** Opens the book with a keyboard, which has the focus on the page at first. */
     private fun read(page: Int, open: () -> Unit, block: () -> Unit) {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
@@ -143,15 +153,30 @@ class TurnPagesTest : WholeAppTest() {
             compose.mainClock.autoAdvance = false
             compose.onRoot().performTouchInput { swipeRight(centerX - 50, centerX + 50, durationMillis = 50) }
             compose.mainClock.advanceTimeBy(16)
-            // Faster than the screen is drawn, as when the app is busy for a moment.
-            val view = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
-            compose.runOnUiThread {
-                for (key in keys) for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-                    view.dispatchKeyEvent(KeyEvent(action, key.nativeKeyCode))
-                }
-            }
+            pressAtOnce(keys)
             compose.mainClock.autoAdvance = true
             assertOnPage(page)
+        }
+    }
+
+    @Test
+    fun `pressing Page Up again on the first page doesn't lead back there later`() {
+        komga.progress["volume2"] = FakeKomga.Progress(1)
+        read(1, ::openManga2) {
+            compose.mainClock.autoAdvance = false
+            repeat(3) {
+                pressAtOnce(listOf(Key.PageUp))
+                compose.mainClock.advanceTimeByFrame()
+            }
+            compose.mainClock.autoAdvance = true
+            for (page in listOf(2, 3, 4)) {
+                press(Key.DirectionLeft)
+                assertOnPage(page)
+            }
+            for (page in listOf(3, 2)) {
+                press(Key.DirectionRight)
+                assertOnPage(page)
+            }
         }
     }
 

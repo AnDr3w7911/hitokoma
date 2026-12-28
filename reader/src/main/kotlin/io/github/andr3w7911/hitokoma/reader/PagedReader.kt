@@ -156,8 +156,8 @@ fun PagedReader(
 ) {
     // Images in memory are used without asking the server, so only for as long as the book is open. It may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    // The page that Page Down or Page Up went to. The arrow keys start from the page with the focus, so it has to get it.
-    var pageToFocus by remember { mutableStateOf<Int?>(null) }
+    // The arrow keys start from the page with the focus, so the one that Page Down or Page Up went to has to get it.
+    var pageTurn by remember { mutableStateOf<PageTurn?>(null) }
     // The book decides the direction, not the phone's language. `reverseLayout` would do that too, but then the pager never
     // stops moving once a page beside the one on screen gets the focus, and screen readers go back instead of forward.
     CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -174,7 +174,7 @@ fun PagedReader(
                 .pointerInput(steps, rightToLeft) {
                     if (steps != null) detectSwipes(steps, rightToLeft)
                 }
-                .pageKeys(state, isTurning = { steps?.isTurning == true }, onTurn = { pageToFocus = it })
+                .pageKeys(state, isTurning = { steps?.isTurning == true }, onTurn = { pageTurn = PageTurn(it) })
                 // Compose's "page left" and "page right" go the wrong way in manga. They can't be swapped, because its
                 // "scroll forward" uses them too. With this role, screen readers only get the ones that scroll.
                 .semantics { if (rightToLeft) role = Role.Carousel },
@@ -183,9 +183,11 @@ fun PagedReader(
             val isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f }
             val zoom = rememberZoom(isOffScreen)
             val focus = remember { FocusRequester() }
-            if (index == pageToFocus) LaunchedEffect(Unit) {
+            val turn = pageTurn
+            if (index == turn?.index) LaunchedEffect(turn) {
+                if (pageTurn != turn) return@LaunchedEffect // Another key was pressed since.
                 focus.requestFocus()
-                pageToFocus = null
+                pageTurn = null
             }
             LaunchedEffect(steps) { snapshotFlow(isOffScreen).filter { it }.collect { steps?.goToPanel(index) } }
             Page(
@@ -215,6 +217,9 @@ fun Modifier.arrowKeys(steps: PanelSteps?, rightToLeft: Boolean) = onPreviewKeyE
     if (event.type == KeyEventType.KeyDown) steps.step(forward = isRight != rightToLeft)
     true
 }
+
+/** A press of Page Down or Page Up. Each one is new, also if it leads to the same page as the last. */
+private class PageTurn(val index: Int)
 
 /** Page Down goes on and Page Up goes back. In manga, the pager itself would do the opposite. */
 private fun Modifier.pageKeys(state: PagerState, isTurning: () -> Boolean, onTurn: (index: Int) -> Unit) =
