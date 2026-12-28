@@ -89,7 +89,8 @@ class SignOutTest {
     }
     private val detections = PageDetections(detector, database.detections(), "version")
     private val places = ReadingPlaces(database.places(), scope)
-    private val signOut = SignOut(app, store, api, detections, places)
+    private val thumbnails = PageThumbnails(app)
+    private val signOut = SignOut(app, store, api, detections, places, thumbnails)
 
     @OptIn(DelicateCoilApi::class)
     @After
@@ -97,6 +98,7 @@ class SignOutTest {
         scope.cancel()
         database.close()
         stopKoin()
+        thumbnails.loader.diskCache?.shutdown() // Windows can't delete the test's folder while the cache has a file open.
         SingletonImageLoader.reset()
     }
 

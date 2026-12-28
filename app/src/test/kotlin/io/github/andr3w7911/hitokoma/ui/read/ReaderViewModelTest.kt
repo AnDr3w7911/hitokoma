@@ -61,7 +61,7 @@ class ReaderViewModelTest {
             Thread.sleep(10)
             runCurrent()
         }
-        assertEquals(Load.Ready(OpenBook(emptyList(), start = 0, rightToLeft = true)), model.state.value)
+        assertEquals(Load.Ready(OpenBook(emptyList(), emptyList(), start = 0, rightToLeft = true)), model.state.value)
         slow.complete(Unit)
         runCurrent()
         assertEquals(3, model.saved?.page)

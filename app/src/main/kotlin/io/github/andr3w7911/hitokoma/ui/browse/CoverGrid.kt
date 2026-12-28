@@ -201,7 +201,7 @@ private fun Cell(
                     .aspectRatio(COVER_RATIO)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             )
-            caption.progress?.let { ReadBar({ it }, rightToLeft, Modifier.align(Alignment.BottomCenter)) }
+            caption.progress?.let { ReadBar(it, rightToLeft, Modifier.align(Alignment.BottomCenter)) }
         }
         Text(
             caption.title,

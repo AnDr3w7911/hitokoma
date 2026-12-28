@@ -27,6 +27,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.longClick
@@ -1574,13 +1575,13 @@ class AppTest : WholeAppTest() {
             assertEquals(1, compose.onAllNodes(anyReadBar).fetchSemanticsNodes().size)
             tap("Volume 1")
             waitFor(hasContentDescription("Page 1"))
-            waitFor(hasReadBar(1 / 3f))
+            waitFor(slider and hasStateDescription("1 of 3"))
             compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeRight() }
-            waitFor(hasReadBar(2 / 3f))
+            waitFor(slider and hasStateDescription("2 of 3"))
             compose.onNodeWithContentDescription("Page 2").performClick()
-            waitUntil { compose.onAllNodes(anyReadBar).fetchSemanticsNodes().isEmpty() }
+            waitUntil { compose.onAllNodes(slider).fetchSemanticsNodes().isEmpty() }
             compose.onNodeWithContentDescription("Page 2").performClick()
-            waitFor(hasReadBar(2 / 3f))
+            waitFor(slider and hasStateDescription("2 of 3"))
         }
     }
 
@@ -1603,13 +1604,21 @@ class AppTest : WholeAppTest() {
         return bar[4, middle].luminance() to bar[bar.width - 5, middle].luminance()
     }
 
+    /** How bright the slider is at its left and right end. */
+    private fun endsOfSlider(): Pair<Float, Float> {
+        val bar = compose.onNode(slider).captureToImage().toPixelMap()
+        // On the first page, only the handle is bright there.
+        fun brightest(columns: IntRange) = columns.maxOf { bar[it, bar.height / 2].luminance() }
+        return brightest(8..14) to brightest(bar.width - 15..bar.width - 9)
+    }
+
     @Test
     fun `the bar fills in the direction the book is read, on the cover too`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openManga("Volume 2")
-            waitFor(hasReadBar(42 / 180f))
+            waitFor(slider and hasStateDescription("42 of 180"))
             waitFor(hasContentDescription("Page 42"))
-            endsOfReadBar().let { (left, right) -> assertTrue("$left, $right", right > 0.9f && left < 0.5f) }
+            endsOfSlider().let { (left, right) -> assertTrue("$left, $right", right > 0.9f && left < 0.5f) }
             compose.onNodeWithContentDescription("Back").performClick()
             waitFor("Page 42 of 180")
             endsOfReadBar().let { (left, right) -> assertTrue("$left, $right", right > 0.9f && left < 0.5f) }
@@ -1617,7 +1626,7 @@ class AppTest : WholeAppTest() {
             tap("Space / Patrol?")
             tap("Issue 1")
             waitFor(hasContentDescription("Page 1"))
-            endsOfReadBar().let { (left, right) -> assertTrue("$left, $right", left > 0.9f && right < 0.5f) }
+            endsOfSlider().let { (left, right) -> assertTrue("$left, $right", left > 0.9f && right < 0.5f) }
         }
     }
 

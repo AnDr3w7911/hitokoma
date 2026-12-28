@@ -43,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -66,6 +65,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.network.HttpException
+import io.github.andr3w7911.hitokoma.PageThumbnails
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.reader.PagedReader
 import io.github.andr3w7911.hitokoma.reader.arrowKeys
@@ -76,7 +76,6 @@ import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.MoreButton
-import io.github.andr3w7911.hitokoma.ui.ReadBar
 import io.github.andr3w7911.hitokoma.ui.ScreenDirection
 import io.github.andr3w7911.hitokoma.ui.TitleBar
 import io.github.andr3w7911.hitokoma.ui.markActions
@@ -84,6 +83,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlin.math.abs
@@ -102,6 +102,7 @@ fun ReaderScreen(
     onBack: () -> Unit,
     model: ReaderViewModel = koinViewModel { parametersOf(bookId, incognito) },
     panels: PanelsViewModel = koinViewModel(),
+    thumbnails: PageThumbnails = koinInject(),
 ) {
     LifecycleStartEffect(model) {
         onStopOrDispose { model.onStop() }
@@ -115,7 +116,7 @@ fun ReaderScreen(
             onMarkRead = dropUnlessResumed { model.markRead(); onBack() },
             onMarkUnread = dropUnlessResumed { model.markUnread(); onBack() },
         )
-        Book(book, title, incognito, actions, onBack, model, panels)
+        Book(book, title, incognito, actions, onBack, model, panels, thumbnails)
         return
     }
     if (state !is Load.Loading) ScreenDirection() // Meanwhile, it stays as it was when Android stopped the app.
@@ -130,7 +131,7 @@ fun ReaderScreen(
 }
 
 /**
- * The pages, with the title on top and a bar below for how much was read. A tap hides or shows both. In guided view,
+ * The pages, with the title on top and a slider below to go to another one. A tap hides or shows both. In guided view,
  * the whole page is shown together with them, and hiding them goes back to the panel and also hides the system bars. A
  * book that was left in guided view opens without them, at the panel the user was at.
  */
@@ -143,6 +144,7 @@ private fun Book(
     onBack: () -> Unit,
     model: ReaderViewModel,
     panels: PanelsViewModel,
+    thumbnails: PageThumbnails,
 ) {
     val pages = book.pages
     val rightToLeft = book.rightToLeft
@@ -172,6 +174,8 @@ private fun Book(
     ) { index ->
         panels.panelsOn(pages[index], rightToLeft)?.map { Rect(it.left, it.top, it.right, it.bottom) }
     }
+    // The user may have turned guided view off only just now.
+    fun panelOn(page: Int) = steps.savedStep(page) ?: if (isGuided) 0 else null
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     val activity = LocalActivity.current
     // When going back, the reader stops before the list is shown, as `onLeave` needs.
@@ -181,9 +185,7 @@ private fun Book(
             // Android also stops the reader to turn the phone, and then starts it again at this page.
             if (activity?.isChangingConfigurations == true) return@onStopOrDispose
             val page = pager.targetPage
-            // The user may have turned guided view off only just now.
-            val panel = steps.savedStep(page) ?: if (isGuided) 0 else null
-            if (dragged) model.onLeave(null) else model.onLeave(page, panel)
+            if (dragged) model.onLeave(null) else model.onLeave(page, panelOn(page))
         }
     }
     val scope = rememberCoroutineScope()
@@ -256,13 +258,23 @@ private fun Book(
             }
         }
         AnimatedVisibility(showBar, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-            ReadBar(
-                progress = { (pager.currentPage + pager.currentPageOffsetFraction + 1) / pages.size },
+            if (pages.size > 2) PageSlider(
+                page = pager.currentPage,
+                pageCount = pages.size,
                 rightToLeft = rightToLeft,
+                cameFrom = model.jump?.from,
+                loadThumbnail = { thumbnails.load(book.thumbnails[it]) },
+                onGo = { page ->
+                    val from = pager.targetPage
+                    if (page != from) {
+                        model.onJump(from, page, panelOn(from))
+                        // Right away, so that the page isn't taken for one the user turned to.
+                        pager.requestScrollToPage(page)
+                    }
+                },
                 modifier = Modifier
                     .safeDrawingPadding() // Above Android's own buttons, and clear of a camera cutout.
-                    .padding(16.dp)
-                    .clip(CircleShape),
+                    .padding(16.dp),
             )
         }
     }

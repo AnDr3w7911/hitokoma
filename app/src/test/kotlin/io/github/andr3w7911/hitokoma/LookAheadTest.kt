@@ -102,6 +102,27 @@ class LookAheadTest : WholeAppTest() {
     }
 
     @Test
+    fun `loads and looks at no page the slider only passes`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            waitUntil { lookedAt.size == 11 }
+            waitABit()
+            compose.onNode(slider).performTouchInput { down(center) }
+            repeat(5) {
+                compose.onNode(slider).performTouchInput { moveBy(Offset(-20f, 0f)) }
+                waitABit()
+            }
+            assertEquals((42..52).toList(), lookedAt)
+            val pages = komga.images.filter { !it.endsWith("/thumbnail") }
+            assertEquals((41..52).toList(), pagesIn(pages).sorted())
+            compose.onNode(slider).performTouchInput { cancel() }
+            slideTo(150)
+            waitUntil { lookedAt.size == 22 }
+            assertEquals((150..160).toList(), lookedAt.drop(11))
+        }
+    }
+
+    @Test
     fun `loads and looks at nothing while the user waits for a page`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openManga("Volume 2")

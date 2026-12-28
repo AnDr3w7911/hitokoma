@@ -33,6 +33,8 @@ data class KomgaBook(
     val metadata: Metadata,
     val readProgress: ReadProgress? = null,
     val deleted: Boolean = false,
+    /** Changes when the book gets another file, also when Komga removes pages from it. */
+    val fileLastModified: String = "",
 ) {
     @Serializable
     data class Media(
