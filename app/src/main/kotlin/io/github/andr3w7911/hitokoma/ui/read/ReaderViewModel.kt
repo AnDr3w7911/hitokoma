@@ -224,6 +224,14 @@ class ReaderViewModel(
         if (saved == null) saved = KomgaBook.ReadProgress(page, completed = false)
     }
 
+    /**
+     * Moves [reached] to a page the user read, which [isNext] to it if they turned there from it. Another one that's further
+     * on has to wait until Komga could tell how far it has.
+     */
+    private fun readAt(page: Int, isNext: Boolean) {
+        reached = if (leftAt == null || isNext) page else minOf(reached ?: page, page)
+    }
+
     private fun numberAt(index: Int) = (state.value as? Load.Ready)?.value?.pages?.getOrNull(index)?.number
 
     /**
@@ -240,7 +248,7 @@ class ReaderViewModel(
         val page = book.pages.getOrNull(index)?.number ?: return
         val before = shown
         shown = page
-        if (before == null) reached = leftAt?.page?.takeIf { jump != null } ?: page
+        if (before == null) reached = leftAt?.page ?: page
         if (page == before || before == null && book.pages.size > 1) return
         val wasLooking = isLooking
         if (index == jump?.from) jump = null
@@ -249,7 +257,7 @@ class ReaderViewModel(
             jump = jump?.copy(readOn = true)
             finished = false
         }
-        if (leftAt == null || before == reached) reached = page
+        readAt(page, isNext = before == reached)
         val atEnd = index == book.pages.lastIndex
         if (atEnd || !finished) saveReached(page)
         if (atEnd) finished = true
@@ -276,7 +284,7 @@ class ReaderViewModel(
         if (to != before?.from) return
         jump = null
         if (!before.readOn || marked) return
-        if (leftAt == null) reached = shown
+        shown?.let { readAt(it, isNext = false) }
         finished = before.wasFinished
         // Komga marks a book as read when it gets the last page.
         (if (before.wasRead) lastPage else shown)?.let { saveReached(it) }
