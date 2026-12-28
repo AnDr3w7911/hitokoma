@@ -676,6 +676,24 @@ class HomeTest : WholeAppTest() {
     }
 
     @Test
+    fun `tries again for the libraries also while an older request hangs`() {
+        komga.libraries.clear()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            waitFor("This user can’t see any libraries.")
+            waitABit()
+            komga.readyToList = CompletableDeferred()
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitABit()
+            komga.readyToList = CompletableDeferred(Unit)
+            komga.libraries["lib"] = "Comics"
+            tap("Try again")
+            waitForRow("Continue reading", "Manga: Volume 2")
+        }
+    }
+
+    @Test
     fun `going back closes the list of libraries on Home`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()

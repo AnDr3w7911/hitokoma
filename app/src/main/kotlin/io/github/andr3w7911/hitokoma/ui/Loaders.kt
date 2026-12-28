@@ -28,24 +28,23 @@ class Loader<T>(private val scope: CoroutineScope, private val fetch: suspend ()
     }
 
     fun load() {
-        if (job?.isActive == true) return
         _state.value = Load.Loading
         ask()
     }
 
     /** Loads it again. What's there stays until the answer comes, also if that's a failure. */
     fun refresh() {
-        job?.cancel() // It may still wait for an answer that can't come any more, if the phone changed networks.
         if (_state.value !is Load.Ready) _state.value = Load.Loading
         ask()
     }
 
     private fun ask() {
+        job?.cancel() // It may still wait for an answer that can't come any more, if the phone changed networks.
         job = scope.launch {
             try {
                 _state.value = Load.Ready(fetch())
             } catch (e: KomgaException) {
-                ensureActive() // It may have failed just before a refresh.
+                ensureActive() // It may have failed just before it was cancelled.
                 if (_state.value !is Load.Ready) _state.value = Load.Failed(e)
             }
         }
