@@ -13,6 +13,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.http.content.OutgoingContent
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.encodeURLPathPart
 import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CancellationException
@@ -218,6 +219,15 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     fun pageUrl(bookId: String, page: KomgaPage): String {
         val convert = if (page.mediaType in SHOWN_BY_ANDROID) "" else "?convert=jpeg"
         return url("/api/v1/books/${bookId.encodeURLPathPart()}/pages/${page.number}$convert")
+    }
+
+    /**
+     * A small picture of the page as JPEG, 300 pixels on its longest side. Komga makes it again for each request. It takes
+     * no notice of the date, which gives a page of another file another address.
+     */
+    fun pageThumbnailUrl(book: KomgaBook, page: KomgaPage): String {
+        val file = book.fileLastModified.encodeURLParameter()
+        return url("/api/v1/books/${book.id.encodeURLPathPart()}/pages/${page.number}/thumbnail?file=$file")
     }
 
     private fun url(path: String) = currentServer().url + path

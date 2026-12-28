@@ -70,7 +70,8 @@ val appModule = module {
     single { get<HitokomaDatabase>().detections() }
     single { get<HitokomaDatabase>().places() }
     single { ReadingPlaces(get(), CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
-    single { SignOut(androidContext(), get(), get(), get(), get()) }
+    single { PageThumbnails(androidContext()) }
+    single { SignOut(androidContext(), get(), get(), get(), get(), get()) }
     single {
         val store = get<ServerStore>()
         ProgressSaver(get(), get(), { store.current }, CoroutineScope(SupervisorJob() + Dispatchers.IO))

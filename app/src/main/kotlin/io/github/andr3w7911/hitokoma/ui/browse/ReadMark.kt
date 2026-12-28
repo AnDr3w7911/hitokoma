@@ -83,7 +83,7 @@ fun BoxScope.ReadMark(state: ReadState, rightToLeft: Boolean) {
         is ReadState.Started -> {
             // Otherwise, TalkBack would stop at the bar too, after it has already said how much was read.
             val bottom = Modifier.align(Alignment.BottomCenter).semantics { hideFromAccessibility() }
-            ReadBar({ state.part }, rightToLeft, bottom)
+            ReadBar(state.part, rightToLeft, bottom)
         }
         is ReadState.Left -> Text(
             state.books.toString(),

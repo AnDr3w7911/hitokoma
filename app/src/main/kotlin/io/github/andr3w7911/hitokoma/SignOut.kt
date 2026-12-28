@@ -22,6 +22,7 @@ class SignOut(
     private val api: KomgaApi,
     private val detections: PageDetections,
     private val places: ReadingPlaces,
+    private val thumbnails: PageThumbnails,
 ) {
     /** Once started, this finishes even if the screen it was started from closes. False if the key is still saved. */
     suspend operator fun invoke(): Boolean = withContext(NonCancellable + Dispatchers.IO) {
@@ -42,12 +43,13 @@ class SignOut(
         }
         detections.clear()
         places.clear()
-        val images = SingletonImageLoader.get(context)
-        images.memoryCache?.clear()
-        try {
-            images.diskCache?.clear()
-        } catch (_: IOException) {
-            // What's left can't be opened from the app, and makes way for new images.
+        for (images in listOf(SingletonImageLoader.get(context), thumbnails.loader)) {
+            images.memoryCache?.clear()
+            try {
+                images.diskCache?.clear()
+            } catch (_: IOException) {
+                // What's left can't be opened from the app, and makes way for new images.
+            }
         }
         true
     }

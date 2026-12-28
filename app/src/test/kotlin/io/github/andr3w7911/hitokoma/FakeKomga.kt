@@ -116,6 +116,10 @@ class FakeKomga(apiKey: String) {
     ) {
         /** An ebook made of text has none, although Komga estimates a number. */
         val pagesToShow get() = if (profile == "EPUB") 0 else pages
+
+        /** How often it got another file. */
+        @Volatile
+        var replaced = 0
     }
 
     private class Series(
@@ -176,7 +180,10 @@ class FakeKomga(apiKey: String) {
 
     /** Puts a file with another number of [pages] in a book's place. Komga then moves the saved page. */
     fun replaceFile(bookId: String, pages: Int) {
-        books.first { it.id == bookId }.pages = pages
+        books.first { it.id == bookId }.let {
+            it.pages = pages
+            it.replaced++
+        }
         progress.computeIfPresent(bookId) { _, saved -> saved.copy(page = if (saved.completed) pages else 1) }
     }
 
@@ -509,7 +516,7 @@ class FakeKomga(apiKey: String) {
             """{"page":${it.page},"completed":${it.completed},"lastModified":"${it.lastModified}"}"""
         }
         val series = """"libraryId":"$libraryId","seriesId":"$seriesId","seriesTitle":"${series.first { it.id == seriesId }.title}""""
-        return """{"id":"$id",$series,"media":$media,"metadata":{"title":"$title"},"readProgress":$saved,"deleted":${id in deleted}}"""
+        return """{"id":"$id",$series,"media":$media,"metadata":{"title":"$title"},"readProgress":$saved,"deleted":${id in deleted},"fileLastModified":"${Instant.ofEpochSecond(replaced.toLong())}"}"""
     }
 
     private val answers = mapOf(

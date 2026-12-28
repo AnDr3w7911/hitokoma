@@ -394,6 +394,15 @@ class KomgaApiTest {
         assertEquals("$base/2?convert=jpeg", api.pageUrl("b", KomgaPage(2, "image/jxl")))
     }
 
+    @Test fun `a small picture of a page has another address once the book has another file`() = runTest {
+        body = book("b/1").replaceFirst("{", """{"fileLastModified":"2026-12-21T08:00:00Z",""")
+        val book = api.book("b/1")
+        val base = "https://example.com/komga/api/v1/books/b%2F1/pages/2/thumbnail"
+        val page = KomgaPage(2, "image/jxl")
+        assertEquals("$base?file=2026-12-21T08%3A00%3A00Z", api.pageThumbnailUrl(book, page))
+        assertEquals("$base?file=", api.pageThumbnailUrl(book.copy(fileLastModified = ""), page))
+    }
+
     @Test fun `image requests carry the key, but only to the server`() = runTest {
         http.get(api.bookCoverUrl("b"))
         http.get("https://example.com/elsewhere")
