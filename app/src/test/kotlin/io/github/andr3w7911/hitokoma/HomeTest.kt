@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
@@ -72,7 +73,7 @@ class HomeTest : WholeAppTest() {
             signIn()
             waitForRow("Continue reading", "Manga: Volume 2")
             waitForRow("Recently added", "Zebra: Strip", "Manga: Volume 3", "Manga: Volume 2")
-            waitForRow("Recent series", "Zebra: 1 book", "Manga: 3 books", "Space / Patrol?: 2 books")
+            waitForRow("Recent series", "Zebra: 1 book", "Manga: 3 books", "Space / Patrol?: 3 books")
             waitForRow("Discover", "Zebra: 1 book")
             waitForRow("Recently finished", "Manga: Volume 3")
             compose.onNodeWithText("Continue series").assertDoesNotExist()
@@ -257,12 +258,17 @@ class HomeTest : WholeAppTest() {
     fun `shows what was read on another device when the user comes back, but keeps what Discover picked`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
-            waitForRow("Discover", "Space / Patrol?: 2 books", "Zebra: 1 book")
+            waitForRow("Discover", "Space / Patrol?: 3 books", "Zebra: 1 book")
             scenario.moveToState(Lifecycle.State.CREATED)
             komga.progress["strip"] = FakeKomga.Progress(1, completed = true)
+            komga.progress["novel"] = FakeKomga.Progress(312, completed = true) // The app can't open that one.
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitForRow("Recently finished", "Zebra: Strip", "Manga: Volume 3")
-            waitForRow("Discover", "Space / Patrol?: 2 books", "Zebra: 1 book")
+            waitForRow("Discover", "Space / Patrol?: 3 books", "Zebra: 1 book")
+            for (row in listOf("Discover", "Recent series")) {
+                waitFor(inRow(row) and hasText("Zebra") and hasStateDescription("Read"))
+                waitFor(inRow(row) and hasText("Space / Patrol?") and hasStateDescription("2 left to read"))
+            }
             assertEquals(1, komga.randomPicks)
         }
     }
@@ -399,7 +405,7 @@ class HomeTest : WholeAppTest() {
             komga.deleted -= everything.toSet()
             tap("Try again")
             waitForRow("Continue reading", "Manga: Volume 2")
-            waitForRow("Discover", "Space / Patrol?: 2 books", "Zebra: 1 book")
+            waitForRow("Discover", "Space / Patrol?: 3 books", "Zebra: 1 book")
         }
     }
 

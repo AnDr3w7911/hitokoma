@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -182,7 +183,7 @@ class BooksTest : WholeAppTest() {
             compose.onNodeWithContentDescription("Page 2").performTouchInput { swipeRight() }
             waitFor("3 of 3")
             goBack()
-            waitFor(cover("Volume 1") and cover("Read"))
+            waitFor(cover("Volume 1") and hasStateDescription("Read"))
             tapCover("Issue 1")
             waitFor(hasContentDescription("Page 1"))
             compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
@@ -197,7 +198,7 @@ class BooksTest : WholeAppTest() {
             signIn()
             openTabOf("Comics", tab = "Books")
             holdAndTapCover("Volume 1", "Mark as read")
-            waitFor(cover("Volume 1") and cover("Read"))
+            waitFor(cover("Volume 1") and hasStateDescription("Read"))
             openTab("Read lists")
             tapCover("Crossover")
             holdAndTapCover("Volume 2", "Reset progress")
@@ -278,7 +279,7 @@ class BooksTest : WholeAppTest() {
             openTab("Books")
             waitABit()
             slow.complete(Unit)
-            waitFor(cover("Issue 1") and cover("Read"))
+            waitFor(cover("Issue 1") and hasStateDescription("Read"))
         }
     }
 
@@ -307,7 +308,7 @@ class BooksTest : WholeAppTest() {
             komga.readyToSave.complete(Unit)
             waitUntil { komga.progress["one"]?.completed == true }
             openTab("Books")
-            waitFor(cover("Issue 1") and cover("Read"))
+            waitFor(cover("Issue 1") and hasStateDescription("Read"))
         }
     }
 
@@ -322,7 +323,7 @@ class BooksTest : WholeAppTest() {
             komga.readyToListBooks = slow
             scrollTo("Book 50")
             holdAndTapCover("Book 50", "Mark as read")
-            waitFor(cover("Book 50") and cover("Read"))
+            waitFor(cover("Book 50") and hasStateDescription("Read"))
             slow.complete(Unit)
             scrollTo("Book 60")
         }
@@ -341,7 +342,7 @@ class BooksTest : WholeAppTest() {
             tapCover("Crossover")
             waitForCovers(listOf("Space / Patrol?", "Issue 1", "3 pages"), listOf("Manga", "Volume 1", "3 pages"))
             komga.readyToSave.complete(Unit)
-            waitForCovers(listOf("Space / Patrol?", "Issue 1", "Read"), listOf("Manga", "Volume 1", "Read"))
+            waitUntil { compose.onAllNodes(anyCover and hasStateDescription("Read")).fetchSemanticsNodes().size == 2 }
         }
     }
 

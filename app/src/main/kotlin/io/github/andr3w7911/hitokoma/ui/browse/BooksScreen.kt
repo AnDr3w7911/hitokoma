@@ -30,7 +30,7 @@ fun BooksScreen(
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
         BookGrid(
             list = BookList.InSeries(seriesId),
-            caption = { Caption(it.metadata.title, detail(it), enabled = it.hasPages, progress = readPart(it)) },
+            caption = { Caption(it.metadata.title, detail(it), enabled = it.hasPages, readState = it.readState) },
             emptyText = stringResource(R.string.books_empty),
             onOpen = onOpen,
             insets = insets,
@@ -93,24 +93,17 @@ fun bookCaption(book: KomgaBook, vararg more: String?) = Caption(
     title = book.seriesTitle,
     detail = listOfNotNull(book.metadata.title.takeIf { it != book.seriesTitle }, *more).joinToString("\n"),
     enabled = book.hasPages,
-    progress = readPart(book),
+    readState = book.readState,
 )
 
-/** How much was read of a book that's started but not finished. */
-fun readPart(book: KomgaBook): Float? {
-    val saved = book.readProgress ?: return null
-    return if (saved.completed || !book.hasPages) null else saved.page.toFloat() / book.media.pagesCount
-}
-
-/** How many pages a book has, or how far the user got. */
+/** How many pages a book has, or which one the user got to. */
 @Composable
 fun detail(book: KomgaBook): String {
     val progress = book.readProgress
     val pages = book.media.pagesCount
     return when {
         !book.hasPages -> stringResource(R.string.book_no_pages)
-        progress == null -> pluralStringResource(R.plurals.book_pages, pages, pages)
-        progress.completed -> stringResource(R.string.book_read)
+        progress == null || progress.completed -> pluralStringResource(R.plurals.book_pages, pages, pages)
         else -> stringResource(R.string.book_in_progress, progress.page, pages)
     }
 }

@@ -29,6 +29,10 @@ the app remembers which you picked. Tap the library's name at the top to pick an
 what's new in it. Books has every book, sorted by series. A read list opens to its books in the order it has in Komga,
 also those from other libraries.
 
+**Marks on the covers** show how far you are. A finished book has a tick, a started one has a bar, and an unread one has
+nothing. On a series, the number is how many of its books you haven't finished, and a tick means you've read them all.
+Komga also counts text ebooks, which the app can't open, and deleted books until you empty its trash.
+
 **Search** is the magnifying glass at the top of each of these. It finds series, books and read lists by their title while
 you type, in all your libraries. Part of a word is enough, and the best match comes first. You see the first 20 of each,
 and "Show all" has the rest. Books without pages, such as most novels, are left out. A book's title often doesn't have the

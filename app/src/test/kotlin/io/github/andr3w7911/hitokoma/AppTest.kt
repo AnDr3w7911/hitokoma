@@ -613,7 +613,7 @@ class AppTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             openComics()
-            waitFor("2 books")
+            waitFor("1 book")
             tap("Space / Patrol?")
             waitFor("3 pages")
             compose.onNodeWithText("Issue 2").assertIsNotEnabled()
@@ -640,7 +640,7 @@ class AppTest : WholeAppTest() {
             tap("Comics")
             tap("Manga")
             waitFor("Page 42 of 180")
-            waitFor("Read")
+            waitFor(hasStateDescription("Read"))
         }
     }
 
@@ -726,7 +726,7 @@ class AppTest : WholeAppTest() {
             komga.savesProgress = true
             swipeToPreviousPage(from = 3)
             compose.onNodeWithContentDescription("Back").performClick()
-            waitFor("Read")
+            waitFor(hasStateDescription("Read"))
             assertEquals(listOf("one" to 2, "one" to 3), sentProgress("one"))
         }
     }
@@ -761,7 +761,7 @@ class AppTest : WholeAppTest() {
             komga.progress["one"] = FakeKomga.Progress(3, completed = true)
             scenario.moveToState(Lifecycle.State.RESUMED)
             compose.onNodeWithContentDescription("Back").performClick()
-            waitFor("Read")
+            waitFor(hasStateDescription("Read"))
             assertEquals(emptyList<Any>(), sentProgress("one"))
         }
     }
@@ -1476,7 +1476,7 @@ class AppTest : WholeAppTest() {
             tap("Issue 1")
             waitFor("1 of 3")
             compose.onNodeWithContentDescription("Back").performClick()
-            waitFor("Read")
+            waitFor(hasStateDescription("Read"))
         }
     }
 
@@ -1503,7 +1503,7 @@ class AppTest : WholeAppTest() {
         restoreApp(state) {
             swipeToNextPage(from = 2)
             compose.onNodeWithContentDescription("Back").performClick()
-            waitFor("Read")
+            waitFor(hasStateDescription("Read"))
         }
     }
 
@@ -1556,10 +1556,10 @@ class AppTest : WholeAppTest() {
             tap("Issue 1")
             swipeToNextPage(from = 2)
             compose.onNodeWithContentDescription("Back").performClick()
-            waitFor("Read")
+            waitFor(hasStateDescription("Read"))
             slow.complete(Unit)
             waitABit()
-            compose.onNodeWithText("Read").assertIsDisplayed()
+            compose.onNode(hasStateDescription("Read")).assertIsDisplayed()
         }
     }
 
@@ -1586,14 +1586,13 @@ class AppTest : WholeAppTest() {
     }
 
     @Test
-    fun `a book the app can't open has no bar, although it was started somewhere else`() {
+    fun `a book the app can't open has a bar too when it was started somewhere else`() {
         komga.progress["novel"] = FakeKomga.Progress(42)
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             openComics()
             tap("Space / Patrol?")
-            waitFor("Novel")
-            compose.onNode(anyReadBar).assertDoesNotExist()
+            waitFor(hasReadBar(42 / 312f))
         }
     }
 
@@ -1751,7 +1750,7 @@ class AppTest : WholeAppTest() {
             tap("Issue 1")
             waitFor("1 of 3")
             choose("Mark as read")
-            waitFor("Read")
+            waitFor(hasStateDescription("Read"))
             assertEquals("one" to 3, sentProgress("one").last())
             tap("Issue 1")
             waitFor("1 of 3")
@@ -1835,7 +1834,7 @@ class AppTest : WholeAppTest() {
             compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeRight() }
             waitFor("2 of 190")
             compose.onNodeWithContentDescription("Back").performClick()
-            waitFor("Read")
+            waitFor(hasStateDescription("Read"))
             assertEquals(emptyList<Any>(), sentProgress("volume3"))
         }
     }
@@ -1847,10 +1846,10 @@ class AppTest : WholeAppTest() {
             openComics()
             tap("Manga")
             holdAndTap("Volume 1", "Mark as read")
-            waitUntil { compose.onAllNodesWithText("Read").fetchSemanticsNodes().size == 2 } // Volume 3 was read before.
-            compose.onNodeWithText("3 pages").assertDoesNotExist()
+            waitUntil { compose.onAllNodes(hasStateDescription("Read")).fetchSemanticsNodes().size == 2 } // Volume 3 was read before.
+            compose.onNode(hasText("Volume 1") and hasStateDescription("Read")).assertIsDisplayed()
             holdAndTap("Volume 2", "Mark as read")
-            waitUntil { compose.onAllNodesWithText("Read").fetchSemanticsNodes().size == 3 }
+            waitUntil { compose.onAllNodes(hasStateDescription("Read")).fetchSemanticsNodes().size == 3 }
             compose.onNode(anyReadBar, useUnmergedTree = true).assertDoesNotExist()
             assertEquals(listOf("volume" to 3, "volume2" to 180), sentProgress("volume2"))
             compose.onNodeWithText("Volume 2").performTouchInput { longClick() }

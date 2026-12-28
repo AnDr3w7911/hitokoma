@@ -4,9 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.andr3w7911.hitokoma.ProgressSaver
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
+import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.komga.KomgaReadList
-import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.ui.ListLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -25,11 +25,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /** What has this [text] in its title, in every library. Each list is only loaded once something uses it. */
 class Found(val text: String, scope: CoroutineScope, api: KomgaApi, progress: ProgressSaver) {
-    val series by lazy {
-        ListLoader<Covered<KomgaSeries>>(scope, { it.item.id }) { index ->
-            api.findSeries(text, index).withCovers { api.seriesCoverUrl(it.id) }
-        }
-    }
+    val series by lazy { SeriesLoader(scope, api, progress) { index -> api.findSeries(text, index) } }
     // Without a limit on how far it looks for a book with pages. After 1000 results, Komga says that was all.
     val books by lazy {
         BookLoader(scope, api, progress, keep = { it.hasPages }) { index -> api.findBooks(text, index) }
@@ -42,6 +38,16 @@ class Found(val text: String, scope: CoroutineScope, api: KomgaApi, progress: Pr
 
     /** Loads the start of all lists at once. Waits until each has something to show, has nothing at all, or failed. */
     suspend fun awaitAll() = listOf(series.state, books.state, readLists.state).forEach { list -> list.first { !it.loading } }
+
+    fun markRead(book: KomgaBook) {
+        books.markRead(book)
+        series.refresh(book.id) // It may be on the same screen.
+    }
+
+    fun markUnread(book: KomgaBook) {
+        books.markUnread(book)
+        series.refresh(book.id)
+    }
 
     fun retry() {
         series.loadMore()
@@ -111,7 +117,9 @@ class SearchViewModel(private val api: KomgaApi, private val progress: ProgressS
 
     /** Has to be called each time the user gets to see the results, because they may have read one of the books. */
     fun onShown() {
-        _state.value.found?.books?.onShown()
+        val found = _state.value.found ?: return
+        found.series.onShown()
+        found.books.onShown()
     }
 
     private companion object {

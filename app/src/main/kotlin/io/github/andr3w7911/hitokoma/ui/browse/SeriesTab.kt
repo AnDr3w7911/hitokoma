@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
@@ -21,18 +23,41 @@ fun SeriesTab(
     // With a key, because each library has its own list.
     model: SeriesViewModel = koinViewModel(key = "series in $library") { parametersOf(library) },
 ) {
-    val list by model.state.collectAsStateWithLifecycle()
-    CoverGrid(
-        list = list,
-        id = { it.id },
-        caption = { seriesCaption(it, libraryName(it.libraryId)) },
+    SeriesGrid(
+        series = model.series,
+        libraryName = libraryName,
         emptyText = stringResource(if (library.id == null) R.string.all_libraries_empty else R.string.library_empty),
         onOpen = onOpen,
-        onLoadMore = model::loadMore,
+        insets = insets,
+    )
+}
+
+/** The covers of some [series], which show how many books are left when the user comes back from one. */
+@Composable
+fun SeriesGrid(
+    series: SeriesLoader,
+    libraryName: (libraryId: String) -> String?,
+    emptyText: String,
+    onOpen: (KomgaSeries) -> Unit,
+    insets: PaddingValues,
+) {
+    val shown by series.state.collectAsStateWithLifecycle()
+    // Not before the reader is gone, because it may still save a page when it goes.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { series.onShown() }
+    CoverGrid(
+        list = shown,
+        id = { it.id },
+        caption = { seriesCaption(it, libraryName(it.libraryId)) },
+        emptyText = emptyText,
+        onOpen = onOpen,
+        onLoadMore = series::loadMore,
         insets = insets,
     )
 }
 
 @Composable
-fun seriesCaption(series: KomgaSeries, libraryName: String? = null) =
-    Caption(series.metadata.title, listOfNotNull(bookCount(series.booksCount), libraryName).joinToString("\n"))
+fun seriesCaption(series: KomgaSeries, libraryName: String? = null) = Caption(
+    title = series.metadata.title,
+    detail = listOfNotNull(bookCount(series.booksCount), libraryName).joinToString("\n"),
+    readState = series.readState,
+)

@@ -15,12 +15,16 @@ data class KomgaSeries(
     val id: String,
     val libraryId: String,
     val booksCount: Int,
+    val booksReadCount: Int,
     val metadata: Metadata,
 ) {
     @Serializable
     data class Metadata(val title: String, val readingDirection: String = "")
 
     val rightToLeft get() = metadata.readingDirection == "RIGHT_TO_LEFT"
+
+    /** How many books aren't finished. Komga also sends `booksUnreadCount`, but that leaves out the ones that were started. */
+    val booksLeft get() = booksCount - booksReadCount
 }
 
 @Serializable

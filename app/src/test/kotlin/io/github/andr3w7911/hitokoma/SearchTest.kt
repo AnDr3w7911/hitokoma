@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.longClick
@@ -432,8 +433,8 @@ class SearchTest : WholeAppTest() {
             waitFor("Book 1\n1 page\nComics")
             compose.onNode(hasText("USB stick", substring = true)).assertDoesNotExist()
             holdAndTap("Book 1\n1 page\nComics", "Mark as read")
-            waitFor("Book 1\nRead\nComics")
-            tap("Book 1\nRead\nComics")
+            waitFor(hasStateDescription("Read"))
+            tap("Book 1\n1 page\nComics")
             waitFor("1 of 1")
         }
     }
