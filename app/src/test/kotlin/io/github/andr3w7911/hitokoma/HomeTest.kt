@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
@@ -341,6 +342,7 @@ class HomeTest : WholeAppTest() {
             komga.failure = null
             tap("Try again")
             waitForRow("Continue reading", "Manga: Volume 2")
+            waitFor("All libraries") // It has asked for those again too.
         }
     }
 
@@ -545,7 +547,64 @@ class HomeTest : WholeAppTest() {
             scenario.savedState()
         }
         komga.broken += "/api/v1/libraries"
-        restoreApp(state) { waitForRow("Continue reading", "Manga: Volume 2") }
+        restoreApp(state) {
+            waitForRow("Continue reading", "Manga: Volume 2")
+            komga.broken.clear()
+            openTab("Series")
+            openTab("Home")
+            waitFor("All libraries")
+            waitForRow("Continue reading", "Manga: Volume 2") // The list doesn't take their place now.
+        }
+    }
+
+    @Test
+    fun `asks for the libraries again if that failed while the user was away`() {
+        val asked = CompletableDeferred<Unit>()
+        komga.readyToList = asked
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            waitForRow("Continue reading", "Manga: Volume 2")
+            scenario.moveToState(Lifecycle.State.CREATED)
+            komga.readyToList = CompletableDeferred(Unit)
+            asked.completeExceptionally(SocketTimeoutException())
+            waitABit()
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitFor("All libraries")
+        }
+    }
+
+    @Test
+    fun `shows all libraries when the picked one goes while the app is open`() {
+        komga.moveSeries("zebra", libraryId = "usb")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            tap("All libraries")
+            tap("Comics")
+            waitForRow("Recent series", "Manga: 1 of 3 read", "Space / Patrol?: 3 books")
+            scenario.moveToState(Lifecycle.State.CREATED)
+            komga.libraries.remove("lib")
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitFor("All libraries")
+            waitForRow("Recent series", "Zebra: 1 book")
+        }
+    }
+
+    @Test
+    fun `starts at the top after a library was picked on another tab`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            tap("All libraries")
+            tap("Comics")
+            waitForRow("Recently finished", "Manga: Volume 3")
+            compose.onNode(isHeading() and hasText("Recently finished")).performScrollTo()
+            compose.onNode(isHeading() and hasText("Continue reading")).assertIsNotDisplayed()
+            openTab("Series")
+            tap("Comics")
+            tap("Comics")
+            openTab("Home")
+            waitForRow("Continue reading", "Manga: Volume 2")
+            compose.onNode(isHeading() and hasText("Continue reading")).assertIsDisplayed()
+        }
     }
 
     @Test
@@ -558,8 +617,11 @@ class HomeTest : WholeAppTest() {
             waitForRow("Recent series", "Manga: 1 of 3 read", "Space / Patrol?: 3 books")
         }
         komga.libraries.remove("lib")
+        komga.readyToList = CompletableDeferred()
         ActivityScenario.launch(MainActivity::class.java).use {
-            waitForRow("Recent series", "Zebra: 1 book", "Manga: 1 of 3 read", "Space / Patrol?: 3 books")
+            waitFor("There’s nothing to read here yet.")
+            komga.readyToList.complete(Unit)
+            waitForRow("Recent series", "Zebra: 1 book")
             waitFor("All libraries")
             openTab("Series")
             waitFor("Libraries")

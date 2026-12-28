@@ -73,6 +73,9 @@ class LibrariesViewModel(api: KomgaApi, private val store: ServerStore) : ViewMo
 
     fun retry() = loader.load()
 
+    /** Asks for the list again, because the picked library may be gone by now, or the list couldn't be loaded before. */
+    fun refresh() = loader.refresh()
+
     /** Takes effect at once, and is saved for the next time. The library is loaded again, also if it was picked already. */
     fun pick(library: PickedLibrary) {
         viewModelStore.clear()

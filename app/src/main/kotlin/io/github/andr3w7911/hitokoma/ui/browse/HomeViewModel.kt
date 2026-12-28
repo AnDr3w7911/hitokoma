@@ -19,8 +19,8 @@ import java.util.UUID
 import kotlin.time.Duration
 
 /**
- * What's in the rows on Home. A cover in memory is used without asking the server until the rows
- * have loaded again, which is the next [visit].
+ * What's in the rows on Home. A cover in memory is used without asking the server until the rows have loaded again,
+ * which is the next [visit].
  */
 data class HomeRows(
     val started: List<Covered<KomgaBook>>,

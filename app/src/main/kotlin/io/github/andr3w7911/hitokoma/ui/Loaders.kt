@@ -38,6 +38,19 @@ class Loader<T>(private val scope: CoroutineScope, private val fetch: suspend ()
             }
         }
     }
+
+    /** Loads it again. What's there stays until the answer comes, also if that's a failure. */
+    fun refresh() {
+        if (_state.value !is Load.Ready) return load()
+        if (job?.isActive == true) return
+        job = scope.launch {
+            try {
+                _state.value = Load.Ready(fetch())
+            } catch (_: KomgaException) {
+                // It's only older than it could be.
+            }
+        }
+    }
 }
 
 data class LoadedList<T>(

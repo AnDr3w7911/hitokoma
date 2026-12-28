@@ -9,6 +9,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,6 +55,9 @@ fun TabsScreen(
         isPicking = false
     }
     BackHandler(enabled = tab != Tab.Home) { open(Tab.Home) }
+    // When Android restores the app, Home shows its rows until the list is there. It shouldn't take their place then.
+    val showsRowsInstead = tab == Tab.Home && libraries == null
+    LaunchedEffect(showsRowsInstead) { if (showsRowsInstead) isPicking = false }
     Scaffold(
         topBar = {
             LibraryTitleBar(stringResource(tab.title), libraries, library, isPicking, onPick = { isPicking = true }) {
@@ -89,10 +93,8 @@ fun TabsScreen(
                 onPicked = { (Tab.entries - tab).forEach { tabs.removeState(it.name) } },
             ) { shown ->
                 when (tab) {
-                    // It shows its rows without the list of libraries, so nothing else would ask for that again.
-                    Tab.Home -> HomeTab(shown, insets, onOpenBook, onOpenSeries, onLoad = {
-                        if (state is Load.Failed) model.retry()
-                    })
+                    // If the library is gone, Komga only says that it's empty.
+                    Tab.Home -> HomeTab(shown, insets, onOpenBook, onOpenSeries, onLoad = model::refresh)
                     Tab.Series -> SeriesTab(shown, ::nameOf, insets, onOpenSeries)
                     Tab.Books -> BooksTab(shown, ::nameOf, insets, onOpenBook)
                     Tab.ReadLists -> ReadListsTab(shown, insets, onOpenReadList)

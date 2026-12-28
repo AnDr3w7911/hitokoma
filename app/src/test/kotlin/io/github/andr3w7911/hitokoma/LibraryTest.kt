@@ -243,6 +243,8 @@ class LibraryTest : WholeAppTest() {
 
     @Test
     fun `going back leads to Home right away if the picked library is gone`() {
+        komga.moveSeries("zebra", libraryId = "usb")
+        komga.progress["strip"] = FakeKomga.Progress(0)
         val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
             openComics()
