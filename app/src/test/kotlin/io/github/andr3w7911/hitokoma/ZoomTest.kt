@@ -309,7 +309,7 @@ class ZoomTest : WholeAppTest() {
             openIssue1()
             waitFor(hasContentDescription("Page 1"))
             page(1).requestFocus()
-            compose.onRoot().performKeyInput { pressKey(Key.Tab) }
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
             waitFor("2 of 3")
             compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
             waitFor("3 of 3")

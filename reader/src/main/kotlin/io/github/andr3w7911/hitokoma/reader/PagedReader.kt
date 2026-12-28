@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateRectAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -21,6 +22,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -40,6 +43,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -65,6 +70,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -145,11 +151,11 @@ fun PagedReader(
 ) {
     // Images in memory are used without asking the server, so only for as long as the book is open. It may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    // The book decides the direction, not the phone's language.
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    // The book decides the direction, not the phone's language. `reverseLayout` would do that too, but then the pager never
+    // stops moving once a page beside the one on screen gets the focus, and screen readers go back instead of forward.
+    CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         HorizontalPager(
             state = state,
-            reverseLayout = rightToLeft,
             beyondViewportPageCount = 1,
             key = { pages[it].number },
             userScrollEnabled = steps?.isTurning != true,
@@ -275,16 +281,20 @@ private fun Page(
             contentScale = ContentScale.Fit,
             loading = { Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() } },
             error = { failure ->
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(stringResource(R.string.reader_page_failed, page.number), color = Color.White)
-                    explain(failure.result.throwable)?.let { Text(it, color = Color.White, textAlign = TextAlign.Center) }
-                    Box(Modifier.fillMaxWidth(1 - 2 * SIDE), contentAlignment = Alignment.Center) {
-                        Button({ attempt++ }) {
-                            Text(stringResource(R.string.reader_retry), textAlign = TextAlign.Center)
+                // The text has the direction of its language, not the book's. With another layout direction than the pager's,
+                // a screen reader that asks for a page while it's turned would stop it halfway.
+                ProvideTextStyle(LocalTextStyle.current.copy(textDirection = TextDirection.Content)) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(stringResource(R.string.reader_page_failed, page.number), color = Color.White)
+                        explain(failure.result.throwable)?.let { Text(it, color = Color.White, textAlign = TextAlign.Center) }
+                        Box(Modifier.fillMaxWidth(1 - 2 * SIDE), contentAlignment = Alignment.Center) {
+                            Button({ attempt++ }) {
+                                Text(stringResource(R.string.reader_retry), textAlign = TextAlign.Center)
+                            }
                         }
                     }
                 }
@@ -337,6 +347,14 @@ private fun Page(
             // `detectTaps` is for a loaded page. This is for one that isn't, and for screen readers.
             modifier = Modifier
                 .fillMaxSize()
+                // The arrow keys go to the pages beside this one. Tab doesn't, or it would only leave the book at its end.
+                .focusProperties {
+                    onEnter = {
+                        val isTab = requestedFocusDirection in listOf(FocusDirection.Next, FocusDirection.Previous)
+                        if (isTab && !isCurrent) cancelFocusChange()
+                    }
+                }
+                .focusGroup()
                 .clickable(
                     remember { MutableInteractionSource() },
                     indication = null,
