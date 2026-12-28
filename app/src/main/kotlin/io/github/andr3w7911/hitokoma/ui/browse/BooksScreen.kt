@@ -50,20 +50,30 @@ fun BookGrid(
     rightToLeft: Boolean = false,
     // With a key, because one tab shows the books of several libraries.
     model: BooksViewModel = koinViewModel(key = "books $list") { parametersOf(list) },
+) = BookGrid(model.books, caption, emptyText, onOpen, insets, rightToLeft)
+
+@Composable
+fun BookGrid(
+    books: BookLoader,
+    caption: @Composable (KomgaBook) -> Caption,
+    emptyText: String,
+    onOpen: (book: KomgaBook, incognito: Boolean) -> Unit,
+    insets: PaddingValues,
+    rightToLeft: Boolean = false,
 ) {
-    val books by model.state.collectAsStateWithLifecycle()
+    val shown by books.state.collectAsStateWithLifecycle()
     // Not before the reader is gone, because it may still save a page when it goes.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.onShown() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { books.onShown() }
     CoverGrid(
-        list = books,
+        list = shown,
         id = { it.id },
         caption = caption,
         emptyText = emptyText,
         onOpen = { onOpen(it, false) },
-        onLoadMore = model::loadMore,
+        onLoadMore = books::loadMore,
         insets = insets,
         rightToLeft = rightToLeft,
-        actions = { bookActions(it, { onOpen(it, true) }, { model.markRead(it) }, { model.markUnread(it) }) },
+        actions = { bookActions(it, { onOpen(it, true) }, { books.markRead(it) }, { books.markUnread(it) }) },
     )
 }
 

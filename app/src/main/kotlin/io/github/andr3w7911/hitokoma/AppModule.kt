@@ -15,9 +15,11 @@ import io.github.andr3w7911.hitokoma.detection.PanelDetector
 import io.github.andr3w7911.hitokoma.ui.SignOutViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.BookList
 import io.github.andr3w7911.hitokoma.ui.browse.BooksViewModel
+import io.github.andr3w7911.hitokoma.ui.browse.FoundViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.HomeViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.ReadListsViewModel
+import io.github.andr3w7911.hitokoma.ui.browse.SearchViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
 import io.github.andr3w7911.hitokoma.ui.connect.ConnectViewModel
 import io.github.andr3w7911.hitokoma.ui.read.PanelsViewModel
@@ -88,6 +90,8 @@ val appModule = module {
     viewModel { (library: PickedLibrary) -> SeriesViewModel(library, get()) }
     viewModel { (library: PickedLibrary) -> ReadListsViewModel(library, get()) }
     viewModel { (list: BookList) -> BooksViewModel(list, get(), get()) }
+    viewModelOf(::SearchViewModel)
+    viewModel { (text: String) -> FoundViewModel(text, get(), get()) }
     viewModel { (bookId: String, incognito: Boolean) ->
         ReaderViewModel(bookId, incognito, get(), get(), get(), get())
     }

@@ -18,6 +18,7 @@ import io.github.andr3w7911.hitokoma.ui.ListLoader
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.LoadedList
 import io.github.andr3w7911.hitokoma.ui.Loader
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -74,7 +75,7 @@ class LibrariesViewModel(api: KomgaApi, private val store: ServerStore) : ViewMo
 /** Something with a cover: a series, a book or a read list. Its place stays blank if [coverUrl] is null. */
 data class Covered<T>(val item: T, val coverUrl: String?)
 
-private fun <T> KomgaSlice<T>.withCovers(coverUrl: (T) -> String?) =
+fun <T> KomgaSlice<T>.withCovers(coverUrl: (T) -> String?) =
     KomgaSlice(content.map { Covered(it, coverUrl(it)) }, last)
 
 class SeriesViewModel(library: PickedLibrary, api: KomgaApi) : ViewModel() {
@@ -102,15 +103,28 @@ sealed interface BookList {
     data class InReadList(val id: String) : BookList
 }
 
-class BooksViewModel(
-    private val list: BookList,
+class BooksViewModel(list: BookList, api: KomgaApi, progress: ProgressSaver) : ViewModel() {
+    val books = BookLoader(viewModelScope, api, progress) { index ->
+        when (list) {
+            is BookList.InSeries -> api.books(list.id, index)
+            is BookList.InLibrary -> api.libraryBooks(list.library.id, index)
+            is BookList.InReadList -> api.readListBooks(list.id, index)
+        }
+    }
+}
+
+/** Loads a list of books like a [ListLoader], and shows how far the user got in the ones they come back from. */
+class BookLoader(
+    private val scope: CoroutineScope,
     private val api: KomgaApi,
     private val progress: ProgressSaver,
-) : ViewModel() {
-    private val loader = ListLoader<Covered<KomgaBook>>(viewModelScope, { it.item.id }) { index ->
+    keep: (KomgaBook) -> Boolean = { true },
+    fetch: suspend (index: Int) -> KomgaSlice<KomgaBook>,
+) {
+    private val loader = ListLoader<Covered<KomgaBook>>(scope, { it.item.id }, { keep(it.item) }) { index ->
         // When Android restored the app in the reader, this list is only made once the user goes back.
         progress.awaitSent(limit = ProgressSaver.OPENING_LIMIT)
-        load(index).withCovers { api.bookCoverUrl(it.id) }
+        fetch(index).withCovers { api.bookCoverUrl(it.id) }
     }
     val state = loader.state
 
@@ -122,7 +136,7 @@ class BooksViewModel(
     private val refreshes = mutableMapOf<String, Job>()
 
     init {
-        viewModelScope.launch {
+        scope.launch {
             progress.touchedBooks.collect {
                 changed += it
                 last = it
@@ -130,15 +144,9 @@ class BooksViewModel(
         }
     }
 
-    private suspend fun load(index: Int) = when (list) {
-        is BookList.InSeries -> api.books(list.id, index)
-        is BookList.InLibrary -> api.libraryBooks(list.library.id, index)
-        is BookList.InReadList -> api.readListBooks(list.id, index)
-    }
-
     fun loadMore() = loader.loadMore()
 
-    /** Shows how far the user got in the books they come back from. */
+    /** Has to be called each time the user gets to see the list. */
     fun onShown() = (changed + setOfNotNull(last)).forEach { refresh(it) }
 
     fun markRead(book: KomgaBook) {
@@ -154,7 +162,7 @@ class BooksViewModel(
     /** Shows what Komga knows about a book once it has the last change to it. */
     private fun refresh(id: String) {
         refreshes[id]?.cancel() // Its answer would be older.
-        refreshes[id] = viewModelScope.launch {
+        refreshes[id] = scope.launch {
             do {
                 progress.awaitSent(id)
                 state.first { id in it || !it.loading } // What's still on its way may have the book as it was.

@@ -56,6 +56,14 @@
     <string name="book_in_progress">Page %1$d of %2$d</string>
     <string name="book_read">Read</string>
     <string name="book_no_pages">No pages to show</string>
+    <string name="search">Search</string>
+    <string name="search_hint">Series, books and read lists</string>
+    <string name="search_clear">Clear</string>
+    <string name="search_results">Results for “%1$s”</string>
+    <string name="search_empty">Nothing found for “%1$s”.</string>
+    <string name="search_all">%1$s with “%2$s”</string>
+    <string name="show_all">Show all</string>
+    <string name="show_all_of">Show all: %1$s</string>
     <string name="read_incognito">Read incognito</string>
     <string name="mark_read">Mark as read</string>
     <string name="mark_unread">Mark as unread</string>
