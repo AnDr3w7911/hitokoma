@@ -69,6 +69,12 @@ class PanelSteps internal constructor(
         goToPanel(page)
     }
 
+    /** Shows the page from its first panel, although the user may already have got further on it. */
+    fun startOver(page: Int) {
+        steps -= page
+        goToPanel(page)
+    }
+
     /** For [rememberPanelSteps], to go back to this panel later. Null if no step was taken to or on this page. */
     fun savedStep(page: Int): Int? = steps[page]
 
