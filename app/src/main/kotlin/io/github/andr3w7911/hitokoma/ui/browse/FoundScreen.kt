@@ -46,18 +46,13 @@ fun FoundScreen(
     val title = stringResource(R.string.search_all, stringResource(kind.title), text)
     Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
         when (kind) {
-            FoundKind.Series -> {
-                val series by model.found.series.state.collectAsStateWithLifecycle()
-                CoverGrid(
-                    list = series,
-                    id = { it.id },
-                    caption = { seriesCaption(it, nameOf(it.libraryId)) },
-                    emptyText = emptyText,
-                    onOpen = onOpenSeries,
-                    onLoadMore = model.found.series::loadMore,
-                    insets = insets,
-                )
-            }
+            FoundKind.Series -> SeriesGrid(
+                series = model.found.series,
+                libraryName = ::nameOf,
+                emptyText = emptyText,
+                onOpen = onOpenSeries,
+                insets = insets,
+            )
             FoundKind.Books -> BookGrid(
                 books = model.found.books,
                 caption = { bookCaption(it, detail(it), nameOf(it.libraryId)) },

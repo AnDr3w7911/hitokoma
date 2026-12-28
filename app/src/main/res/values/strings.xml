@@ -54,7 +54,14 @@
         <item quantity="other">%1$d pages</item>
     </plurals>
     <string name="book_in_progress">Page %1$d of %2$d</string>
+    <!-- What screen readers say about the mark on a cover. -->
+    <string name="book_unread">Unread</string>
+    <string name="book_started">Started, %1$d%%</string>
     <string name="book_read">Read</string>
+    <plurals name="books_left">
+        <item quantity="one">%1$d left to read</item>
+        <item quantity="other">%1$d left to read</item>
+    </plurals>
     <string name="book_no_pages">No pages to show</string>
     <string name="search">Search</string>
     <string name="search_hint">Series, books and read lists</string>

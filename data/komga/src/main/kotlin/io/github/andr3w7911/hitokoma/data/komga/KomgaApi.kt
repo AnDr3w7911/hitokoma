@@ -92,6 +92,9 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     /** The series that are new or were updated, the latest first. No more than [ROW_SIZE]. */
     suspend fun recentSeries(): List<KomgaSeries> = firstSeries(sort = "lastModified,desc")
 
+    /** The series the user has read in last, on any device, the latest first. No more than [ROW_SIZE]. */
+    suspend fun lastReadSeries(): List<KomgaSeries> = firstSeries(sort = "readDate,desc")
+
     /** Any series the user hasn't started. They're other ones each time, and no more than [ROW_SIZE]. */
     suspend fun randomUnreadSeries(): List<KomgaSeries> =
         firstSeries("readStatus" to "UNREAD", sort = "random,asc")

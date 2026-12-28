@@ -87,11 +87,32 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
         val added = row(old?.added) { api.newBooks().withCovers() }
         val recentSeries = row(old?.recentSeries) { api.recentSeries().withCovers() }
         val finished = row(old?.finished) { api.finishedBooks().withCovers() }
-        val picked = discover ?: row(null) { api.randomUnreadSeries().withCovers() }.await()
+        val picked = row(discover) { discover?.let { upToDate(it) } ?: api.randomUnreadSeries().withCovers() }.await()
         discover = picked.ifEmpty { null } // Komga may still be looking for the first ones.
         val rows = HomeRows(started.await(), next.await(), added.await(), recentSeries.await(), picked, finished.await())
         failure?.let { if (!hasLoaded || rows.isEmpty) throw it }
         rows
+    }
+
+    /**
+     * The series that were [picked], with how many of their books are left by now. The ones the user has read in since are
+     * among those they read in last, unless there are too many of them. One with a finished book may be missing there,
+     * because it was marked as unread again.
+     */
+    private suspend fun upToDate(picked: List<Covered<KomgaSeries>>): List<Covered<KomgaSeries>> {
+        val lastRead = api.lastReadSeries().associateBy { it.id }
+        return picked.map {
+            val id = it.item.id
+            when {
+                id in lastRead -> it.copy(item = lastRead.getValue(id))
+                it.item.booksReadCount == 0 -> it
+                else -> try {
+                    it.copy(item = api.seriesById(id))
+                } catch (_: KomgaException) {
+                    it // Komga may not have the series any more. The others are still right.
+                }
+            }
+        }
     }
 
     @JvmName("booksWithCovers")

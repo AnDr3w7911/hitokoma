@@ -125,7 +125,6 @@ class FakeKomga(apiKey: String) {
     private class Series(
         val id: String,
         val title: String,
-        val booksCount: Int,
         val direction: String = "",
         @Volatile var libraryId: String = "lib",
     )
@@ -143,14 +142,14 @@ class FakeKomga(apiKey: String) {
     }
 
     private val series = CopyOnWriteArrayList(listOf(
-        Series("ser", "Space / Patrol?", booksCount = 2, direction = "LEFT_TO_RIGHT"),
-        Series("manga", "Manga", booksCount = 3, direction = "RIGHT_TO_LEFT"),
-        Series("zebra", "Zebra", booksCount = 1),
+        Series("ser", "Space / Patrol?", direction = "LEFT_TO_RIGHT"),
+        Series("manga", "Manga", direction = "RIGHT_TO_LEFT"),
+        Series("zebra", "Zebra"),
     ))
 
     /** Adds many series to a library, called "Series 1" and so on, with a book in each that's called "Book 1" and so on. */
     fun fillLibrary(id: String, count: Int, ofText: Boolean = false) {
-        series += (1..count).map { Series("$id$it", "Series $it", booksCount = 1, libraryId = id) }
+        series += (1..count).map { Series("$id$it", "Series $it", libraryId = id) }
         books += (1..count).map { Book("$id$it-book", "$id$it", "Book $it", pages = 1, profile = if (ofText) "EPUB" else "DIVINA") }
     }
 
@@ -220,6 +219,13 @@ class FakeKomga(apiKey: String) {
     /** Komga looks a single book up right away, but answers only once this completes. */
     @Volatile
     var readyToTell = CompletableDeferred(Unit)
+
+    /** Komga looks a single series up right away, but answers only once this completes. */
+    @Volatile
+    var readyToTellSeries = CompletableDeferred(Unit)
+
+    /** The series the app asked for one at a time, by their ID. */
+    val toldAboutSeries = CopyOnWriteArrayList<String>()
 
     /** Komga looks up a list of books right away, but answers only once this completes. */
     @Volatile
@@ -321,8 +327,16 @@ class FakeKomga(apiKey: String) {
             }
             path == "$BOOKS/ondeck" -> respondJson(slice(request, booksOnDeck().map { it.toJson() }))
             path.startsWith("$BOOKS/") -> answerAboutBook(request)
+            path.startsWith("$SERIES/") -> {
+                val one = series.find { path == "$SERIES/${it.id}" } ?: return@MockEngine respondError(HttpStatusCode.NotFound)
+                val answer = one.toJson()
+                val ready = readyToTellSeries
+                toldAboutSeries += one.id
+                ready.await()
+                respondJson(answer)
+            }
             else -> {
-                val answer = answers[path] ?: series.find { path == "$SERIES/${it.id}" }?.toJson()
+                val answer = answers[path]
                 if (answer != null) respondJson(answer) else respondError(HttpStatusCode.NotFound)
             }
         }
@@ -372,6 +386,9 @@ class FakeKomga(apiKey: String) {
         val sorted = when (sort) {
             "metadata.titleSort,asc" -> found
             "lastModified,desc" -> found.reversed()
+            "readDate,desc" -> found.sortedByDescending { series ->
+                books.filter { it.seriesId == series.id }.mapNotNull { progress[it.id]?.lastModified }.maxOrNull() ?: Instant.MIN
+            }
             "random,asc" -> found.also { randomPicks++ }
             null if search != null -> found
             else -> error("Can't sort by $sort")
@@ -380,8 +397,13 @@ class FakeKomga(apiKey: String) {
         return answerSearch(text, slice(request, sorted.map { it.toJson() }, size = if (sort == "metadata.titleSort,asc") 2 else null))
     }
 
-    private fun Series.toJson() =
-        """{"id":"$id","libraryId":"$libraryId","booksCount":$booksCount,"metadata":{"title":"$title","readingDirection":"$direction"}}"""
+    private fun Series.toJson(): String {
+        val saved = books.filter { it.seriesId == id }.map { progress[it.id] }
+        val read = saved.count { it?.completed == true }
+        val started = saved.count { it?.completed == false }
+        val counts = """"booksCount":${saved.size},"booksReadCount":$read,"booksInProgressCount":$started,"booksUnreadCount":${saved.size - read - started}"""
+        return """{"id":"$id","libraryId":"$libraryId",$counts,"metadata":{"title":"$title","readingDirection":"$direction"}}"""
+    }
 
     private suspend fun findBooks(request: HttpRequestData): String {
         val where = request.where()

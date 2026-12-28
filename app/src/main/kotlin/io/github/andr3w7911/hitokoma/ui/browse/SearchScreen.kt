@@ -262,7 +262,7 @@ private fun Results(
             detailLines = 2, // The book's own title is what was searched.
             hasNotes = true,
             actions = {
-                bookActions(it, { onOpenBook(it, true) }, { found.books.markRead(it) }, { found.books.markUnread(it) })
+                bookActions(it, { onOpenBook(it, true) }, { found.markRead(it) }, { found.markUnread(it) })
             },
         )
         CoverRow(

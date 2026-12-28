@@ -14,14 +14,14 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Removing that key when signing out | `DELETE /api/v2/users/me/api-keys/{id}` |
 | Checking an address and key before saving them | `GET /api/v2/users/me` |
 | Libraries | `GET /api/v1/libraries` |
-| Series in one library or in all, recent ones, and random ones that weren't started | `POST /api/v1/series/list` |
-| One series, for its reading direction | `GET /api/v1/series/{id}` |
+| Series in one library or in all, recent ones, those read last, and random ones that weren't started | `POST /api/v1/series/list` |
+| One series, for its reading direction and how many books are left | `GET /api/v1/series/{id}` |
 | Books in a series, in one library or in all, new ones, and those started or finished | `POST /api/v1/books/list` |
 | The next book in each series with a finished one | `GET /api/v1/books/ondeck` |
 | Read lists with a book in one library, or all of them | `GET /api/v1/readlists` |
 | Finding series, books and read lists by title | The same three, with a text |
 | The books in a read list | `GET /api/v1/readlists/{id}/books` |
-| How far a book was read | `GET /api/v1/books/{id}` |
+| How far a book was read, and which series it's in | `GET /api/v1/books/{id}` |
 | Saving how far a book was read, or marking it as read | `PATCH /api/v1/books/{id}/read-progress` |
 | Marking a book as unread, or resetting its progress | `DELETE /api/v1/books/{id}/read-progress` |
 | A book's page list | `GET /api/v1/books/{id}/pages` |
@@ -86,6 +86,10 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   book as PDF files, which Android can't show as images.
 - **A page count doesn't mean there are pages.** For an EPUB made of text, `media.pagesCount` is an estimate from the
   size of the text, and the page list is empty. An EPUB has page images only if `media.epubDivinaCompatible` is true.
+- **A started book isn't unread.** So `booksUnreadCount` of a series is 0 while the user is still in its last book. What's
+  left to read is `booksCount` without `booksReadCount`, and Komga's web page shows that number too. It counts every book:
+  also ebooks made of text, and deleted ones until Komga's trash is emptied. A book doesn't come with the counts of its
+  series.
 - **A cover can be missing for now.** Komga answers 404 until it has made the cover, so don't cache that answer.
 - **A cover can change.** Depending on a library setting, a series shows the cover of its first unread book, so it
   changes as you read. The address stays the same.
@@ -114,6 +118,8 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   an ebook made of images has the same profile. So the app drops the others itself, and asks for more if few are left.
 - **Series can be sorted at random,** with `sort=random,asc`. The API description doesn't say so. Every request gives
   another order, so it only works for a list that's loaded in one go. Books can't be sorted that way.
+- **Series can be sorted by when they were read,** with `sort=readDate,desc`. The API description leaves that out too. What
+  counts is the book in it that was read last, on any device. Series that weren't started come at the end.
 - **Books can be sorted by their series,** with `sort=series,metadata.numberSort,asc`, where `asc` counts for both. The
   API description doesn't mention `series` either, but Komga's web page uses it. It's the sort title of the series.
 - **An unknown sort order isn't an error.** Komga leaves it out and answers in whatever order it likes.

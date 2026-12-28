@@ -107,7 +107,7 @@ private class RandomReading(private val test: TestScope, private val seed: Int) 
                 val path = request.url.encodedPath
                 val answer = when {
                     path.endsWith("/pages") -> (1..PAGES).joinToString(",", "[", "]") { """{"number":$it,"mediaType":"image/png"}""" }
-                    path.endsWith("/series/s") -> """{"id":"s","libraryId":"lib","booksCount":1,"metadata":{"title":"S"}}"""
+                    path.endsWith("/series/s") -> """{"id":"s","libraryId":"lib","booksCount":1,"booksReadCount":0,"metadata":{"title":"S"}}"""
                     else -> """{"id":"a","libraryId":"lib","seriesId":"s","seriesTitle":"S","media":{"status":"READY"},
                         "metadata":{"title":"A"},"readProgress":$progress}"""
                 }
