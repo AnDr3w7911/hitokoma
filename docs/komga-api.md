@@ -15,7 +15,7 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Checking an address and key before saving them | `GET /api/v2/users/me` |
 | Libraries | `GET /api/v1/libraries` |
 | Series in one library or in all, recent ones, and random ones that weren't started | `POST /api/v1/series/list` |
-| One series, for its reading direction | `GET /api/v1/series/{id}` |
+| One series, for its reading direction and how many books are left | `GET /api/v1/series/{id}` |
 | Books in a series, in one library or in all, new ones, and those started or finished | `POST /api/v1/books/list` |
 | The next book in each series with a finished one | `GET /api/v1/books/ondeck` |
 | Read lists with a book in one library, or all of them | `GET /api/v1/readlists` |
@@ -85,6 +85,10 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   book as PDF files, which Android can't show as images.
 - **A page count doesn't mean there are pages.** For an EPUB made of text, `media.pagesCount` is an estimate from the
   size of the text, and the page list is empty. An EPUB has page images only if `media.epubDivinaCompatible` is true.
+- **A started book isn't unread.** So `booksUnreadCount` of a series is 0 while the user is still in its last book. What's
+  left to read is `booksCount` without `booksReadCount`, and Komga's web page shows that number too. It counts every book:
+  also ebooks made of text, and deleted ones until Komga's trash is emptied. A book doesn't come with the counts of its
+  series.
 - **A cover can be missing for now.** Komga answers 404 until it has made the cover, so don't cache that answer.
 - **A cover can change.** Depending on a library setting, a series shows the cover of its first unread book, so it
   changes as you read. The address stays the same.

@@ -41,6 +41,13 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
     /** Kept, because Komga picks other ones each time. A cover the user has noticed should still be there later. */
     private var discover: List<Covered<KomgaSeries>>? = null
 
+    /** The books the user opened, read or marked since Komga was asked about the series in [discover]. */
+    private val touched = mutableListOf<String>()
+
+    init {
+        viewModelScope.launch { progress.touchedBooks.collect { touched += it } }
+    }
+
     /**
      * Has to be called each time Home is shown, because the user may have read something, here or on another device. The
      * rows stay as they were until the new ones are there, also if that fails.
@@ -87,11 +94,22 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
         val added = row(old?.added) { api.newBooks().withCovers() }
         val recentSeries = row(old?.recentSeries) { api.recentSeries().withCovers() }
         val finished = row(old?.finished) { api.finishedBooks().withCovers() }
-        val picked = discover ?: row(null) { api.randomUnreadSeries().withCovers() }.await()
+        val picked = discover?.takeIf { touched.isEmpty() } ?: row(discover) { discoverSeries() }.await()
         discover = picked.ifEmpty { null } // Komga may still be looking for the first ones.
         val rows = HomeRows(started.await(), next.await(), added.await(), recentSeries.await(), picked, finished.await())
         failure?.let { if (!hasLoaded || rows.isEmpty) throw it }
         rows
+    }
+
+    /** Picks some series, or gets the ones again that have a book in [touched]. */
+    private suspend fun discoverSeries(): List<Covered<KomgaSeries>> {
+        val asked = touched.toList()
+        val series = discover?.let { picked ->
+            val changed = asked.distinct().map { api.book(it).seriesId }
+            picked.map { if (it.item.id in changed) it.copy(item = api.seriesById(it.item.id)) else it }
+        } ?: api.randomUnreadSeries().withCovers()
+        touched.subList(0, asked.size).clear() // The user may have opened another one meanwhile.
+        return series
     }
 
     @JvmName("booksWithCovers")

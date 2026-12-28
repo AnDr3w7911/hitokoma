@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -78,13 +79,8 @@ data class Covered<T>(val item: T, val coverUrl: String?)
 fun <T> KomgaSlice<T>.withCovers(coverUrl: (T) -> String?) =
     KomgaSlice(content.map { Covered(it, coverUrl(it)) }, last)
 
-class SeriesViewModel(library: PickedLibrary, api: KomgaApi) : ViewModel() {
-    private val loader = ListLoader<Covered<KomgaSeries>>(viewModelScope, { it.item.id }) { index ->
-        api.series(library.id, index).withCovers { api.seriesCoverUrl(it.id) }
-    }
-    val state = loader.state
-
-    fun loadMore() = loader.loadMore()
+class SeriesViewModel(library: PickedLibrary, api: KomgaApi, progress: ProgressSaver) : ViewModel() {
+    val series = SeriesLoader(viewModelScope, api, progress) { index -> api.series(library.id, index) }
 }
 
 class ReadListsViewModel(library: PickedLibrary, api: KomgaApi) : ViewModel() {
@@ -113,18 +109,68 @@ class BooksViewModel(list: BookList, api: KomgaApi, progress: ProgressSaver) : V
     }
 }
 
-/** Loads a list of books like a [ListLoader], and shows how far the user got in the ones they come back from. */
+/** The books in a list, which can be marked. */
 class BookLoader(
-    private val scope: CoroutineScope,
-    private val api: KomgaApi,
+    scope: CoroutineScope,
+    api: KomgaApi,
     private val progress: ProgressSaver,
     keep: (KomgaBook) -> Boolean = { true },
     fetch: suspend (index: Int) -> KomgaSlice<KomgaBook>,
+) : ProgressLoader<KomgaBook>(
+    scope,
+    progress,
+    id = { it.id },
+    coverUrl = { api.bookCoverUrl(it.id) },
+    itemOf = { it },
+    ask = { api.book(it) },
+    keep = keep,
+    fetch = fetch,
 ) {
-    private val loader = ListLoader<Covered<KomgaBook>>(scope, { it.item.id }, { keep(it.item) }) { index ->
+    fun markRead(book: KomgaBook) {
+        progress.markRead(book.id)
+        refresh(book.id)
+    }
+
+    fun markUnread(book: KomgaBook) {
+        progress.markUnread(book.id)
+        refresh(book.id)
+    }
+}
+
+/** The series in a list, with how many of their books are left to read. */
+class SeriesLoader(
+    scope: CoroutineScope,
+    api: KomgaApi,
+    progress: ProgressSaver,
+    fetch: suspend (index: Int) -> KomgaSlice<KomgaSeries>,
+) : ProgressLoader<KomgaSeries>(
+    scope,
+    progress,
+    id = { it.id },
+    coverUrl = { api.seriesCoverUrl(it.id) },
+    itemOf = { api.book(it).seriesId },
+    ask = { api.seriesById(it) },
+    fetch = fetch,
+)
+
+/**
+ * Loads a list like a [ListLoader], and shows how far the user got in what they come back from. [itemOf] has the ID of
+ * the item that a book belongs to, and [ask] gets that item again.
+ */
+abstract class ProgressLoader<T>(
+    private val scope: CoroutineScope,
+    private val progress: ProgressSaver,
+    private val id: (T) -> String,
+    private val coverUrl: (T) -> String,
+    private val itemOf: suspend (bookId: String) -> String,
+    private val ask: suspend (id: String) -> T,
+    keep: (T) -> Boolean = { true },
+    fetch: suspend (index: Int) -> KomgaSlice<T>,
+) {
+    private val loader = ListLoader<Covered<T>>(scope, { id(it.item) }, { keep(it.item) }) { index ->
         // When Android restored the app in the reader, this list is only made once the user goes back.
         progress.awaitSent(limit = ProgressSaver.OPENING_LIMIT)
-        fetch(index).withCovers { api.bookCoverUrl(it.id) }
+        fetch(index).withCovers(coverUrl)
     }
     val state = loader.state
 
@@ -133,7 +179,12 @@ class BookLoader(
 
     /** The one the user opened or marked last. It's always asked about: another device may get further in it. */
     private var last: String? = null
+
+    /** By book. */
     private val refreshes = mutableMapOf<String, Job>()
+
+    /** The refresh that asked last about each item. */
+    private val asking = mutableMapOf<String, Job>()
 
     init {
         scope.launch {
@@ -149,33 +200,26 @@ class BookLoader(
     /** Has to be called each time the user gets to see the list. */
     fun onShown() = (changed + setOfNotNull(last)).forEach { refresh(it) }
 
-    fun markRead(book: KomgaBook) {
-        progress.markRead(book.id)
-        refresh(book.id)
-    }
-
-    fun markUnread(book: KomgaBook) {
-        progress.markUnread(book.id)
-        refresh(book.id)
-    }
-
-    /** Shows what Komga knows about a book once it has the last change to it. */
-    private fun refresh(id: String) {
-        refreshes[id]?.cancel() // Its answer would be older.
-        refreshes[id] = scope.launch {
-            do {
-                progress.awaitSent(id)
-                state.first { id in it || !it.loading } // What's still on its way may have the book as it was.
-            } while (id in progress.unsentBooks) // It may have changed again meanwhile.
-            changed -= id // Before asking, because the user may read on before the answer is there.
-            if (id !in state.value) return@launch // If it's loaded later, it comes with the change.
+    /** Shows what Komga knows about a book's item once it has the last change to that book. */
+    protected fun refresh(bookId: String) {
+        refreshes[bookId]?.cancel() // Its answer would be older.
+        refreshes[bookId] = scope.launch {
             try {
-                loader.replace(Covered(api.book(id), api.bookCoverUrl(id)))
+                val itemId = itemOf(bookId)
+                do {
+                    progress.awaitSent(bookId)
+                    state.first { itemId in it || !it.loading } // What's still on its way may have the item as it was.
+                } while (bookId in progress.unsentBooks) // It may have changed again meanwhile.
+                changed -= bookId // Before asking, because the user may read on before the answer is there.
+                if (itemId !in state.value) return@launch // If it's loaded later, it comes with the change.
+                asking.put(itemId, coroutineContext.job)?.cancel() // It may have asked before this book changed.
+                val item = ask(itemId)
+                loader.replace(Covered(item, coverUrl(item)))
             } catch (_: KomgaException) {
-                changed += id // The list stays as it was, until it's shown again.
+                changed += bookId // The list stays as it was, until it's shown again.
             }
         }
     }
 
-    private operator fun LoadedList<Covered<KomgaBook>>.contains(id: String) = items.any { it.item.id == id }
+    private operator fun LoadedList<Covered<T>>.contains(itemId: String) = items.any { id(it.item) == itemId }
 }

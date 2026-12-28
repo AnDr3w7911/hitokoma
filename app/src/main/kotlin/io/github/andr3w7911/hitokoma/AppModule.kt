@@ -87,7 +87,7 @@ val appModule = module {
     viewModelOf(::SignOutViewModel)
     viewModelOf(::HomeViewModel)
     viewModelOf(::LibrariesViewModel)
-    viewModel { (library: PickedLibrary) -> SeriesViewModel(library, get()) }
+    viewModel { (library: PickedLibrary) -> SeriesViewModel(library, get(), get()) }
     viewModel { (library: PickedLibrary) -> ReadListsViewModel(library, get()) }
     viewModel { (list: BookList) -> BooksViewModel(list, get(), get()) }
     viewModelOf(::SearchViewModel)

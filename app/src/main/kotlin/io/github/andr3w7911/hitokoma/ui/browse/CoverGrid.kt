@@ -26,7 +26,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -34,6 +33,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -50,19 +51,18 @@ import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.LoadedList
-import io.github.andr3w7911.hitokoma.ui.ReadBar
 import java.util.UUID
 import kotlin.math.ceil
 
 /**
- * What a cell shows under its cover, and with [progress] a bar on it, from 0 to 1. A cell that isn't [enabled] is dimmed.
- * It can't be opened, and offers no actions. The [note] is one more line, which is there however long the [detail] is.
+ * What a cell shows under its cover, and with [readState] a mark on it. A cell that isn't [enabled] is dimmed. It can't be
+ * opened, and offers no actions. The [note] is one more line, which is there however long the [detail] is.
  */
 data class Caption(
     val title: String,
     val detail: String,
     val enabled: Boolean = true,
-    val progress: Float? = null,
+    val readState: ReadState? = null,
     val note: String? = null,
 )
 
@@ -172,6 +172,7 @@ private fun Cell(
     val context = LocalPlatformContext.current
     // Stays on screen while the server is asked about it again on another visit.
     var shown by remember(coverUrl) { mutableStateOf<MemoryCache.Key?>(null) }
+    val spokenState = caption.readState?.let { readStateText(it) }
     Column(
         Modifier
             .clip(MaterialTheme.shapes.small)
@@ -181,6 +182,7 @@ private fun Cell(
                 onLongClick = onLongClick,
                 onClick = dropUnlessResumed(block = onClick),
             )
+            .semantics { if (spokenState != null) stateDescription = spokenState }
             .alpha(if (caption.enabled) 1f else 0.5f),
         verticalArrangement = Arrangement.spacedBy(SPACE),
     ) {
@@ -201,7 +203,7 @@ private fun Cell(
                     .aspectRatio(COVER_RATIO)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             )
-            caption.progress?.let { ReadBar({ it }, rightToLeft, Modifier.align(Alignment.BottomCenter)) }
+            caption.readState?.let { ReadMark(it, rightToLeft) }
         }
         Text(
             caption.title,
