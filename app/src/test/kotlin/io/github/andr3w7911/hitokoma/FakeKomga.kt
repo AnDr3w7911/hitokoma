@@ -26,6 +26,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.time.Instant
+import java.time.LocalDate
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentSkipListMap
@@ -152,6 +153,12 @@ class FakeKomga(apiKey: String) {
         series += (1..count).map { Series("$id$it", "Series $it", libraryId = id) }
         books += (1..count).map { Book("$id$it-book", "$id$it", "Book $it", pages = 1, profile = if (ofText) "EPUB" else "DIVINA") }
     }
+
+    /** When books came out, by their ID. Komga doesn't know that of the others. */
+    val releaseDates = ConcurrentHashMap<String, LocalDate>()
+
+    /** The IDs of series whose files changed after every series was added, the latest last. */
+    val updatedSeries = CopyOnWriteArrayList<String>()
 
     /** The IDs of the books in each read list, by its name, which is also its ID. */
     val readLists = ConcurrentSkipListMap<String, List<String>>()
@@ -350,15 +357,38 @@ class FakeKomga(apiKey: String) {
         val slices = items.chunked(size ?: request.url.parameters["size"]!!.toInt())
         val index = request.url.parameters["page"]?.toInt() ?: 0
         val content = slices.getOrNull(index).orEmpty().joinToString(",", "[", "]")
-        return """{"content":$content,"last":${index >= slices.lastIndex}}"""
+        return """{"content":$content,"last":${index >= slices.lastIndex},"totalElements":${items.size}}"""
     }
 
-    /** The values a search asks for, by field. All of them leave out what's deleted. */
+    /** The values a search asks for, by field, or "not" and one it doesn't want. All of them leave out what's deleted. */
     private suspend fun HttpRequestData.where(): Map<String, String> {
         val condition = Json.parseToJsonElement(body.toByteArray().decodeToString()).jsonObject.getValue("condition")
         val fields = condition.jsonObject.getValue("allOf").jsonArray.flatMap { it.jsonObject.entries }
         check(fields.any { it.key == "deleted" })
-        return fields.mapNotNull { (field, how) -> how.jsonObject["value"]?.let { field to it.jsonPrimitive.content } }.toMap()
+        return fields.filter { it.key != "deleted" }.associate { (field, how) ->
+            val value = how.jsonObject.getValue("value").jsonPrimitive.content
+            field to if (how.jsonObject.getValue("operator").jsonPrimitive.content == "isNot") "not $value" else value
+        }
+    }
+
+    /** Whether something with this [status] has the one a search asks for, if any. */
+    private fun hasStatus(status: String, wanted: String?) = when (wanted) {
+        null -> true
+        "not READ" -> status != "READ"
+        "UNREAD", "IN_PROGRESS", "READ" -> status == wanted
+        else -> error("Can't look for $wanted")
+    }
+
+    private fun readStatus(book: Book) = when (progress[book.id]?.completed) {
+        null -> "UNREAD"
+        true -> "READ"
+        false -> "IN_PROGRESS"
+    }
+
+    /** In between, a series is in progress, even if none of its books is. One without books is unread. */
+    private fun readStatus(series: Series): String {
+        val ofBooks = books.filter { it.seriesId == series.id }.map(::readStatus).distinct()
+        return ofBooks.singleOrNull() ?: if (ofBooks.isEmpty()) "UNREAD" else "IN_PROGRESS"
     }
 
     /** The text a search is for, if any, or else null. */
@@ -377,15 +407,20 @@ class FakeKomga(apiKey: String) {
         val where = request.where()
         val text = request.text()
         val search = text?.let { FakeSearch(it, field = "title") }
-        val started = books.filter { progress[it.id] != null }.map { it.seriesId }
+        // They were added in the order of their titles.
         val found = series.filter {
             it.id !in deleted && where["libraryId"] in listOf(null, it.libraryId) && search?.finds(it.title) != false &&
-                (where["readStatus"] == null || where["readStatus"] == "UNREAD" && it.id !in started)
+                hasStatus(readStatus(it), where["readStatus"])
         }
-        val sort = request.url.parameters["sort"]
+        val sort = request.url.parameters["sort"] // The first one. The others only matter for the same date.
         val sorted = when (sort) {
             "metadata.titleSort,asc" -> found
-            "lastModified,desc" -> found.reversed()
+            "createdDate,desc" -> found.reversed()
+            "lastModified,desc" -> found.reversed().sortedByDescending { updatedSeries.lastIndexOf(it.id) }
+            // The date of its earliest book. Without one, it comes last.
+            "booksMetadata.releaseDate,desc" -> found.sortedByDescending { series ->
+                books.filter { it.seriesId == series.id }.mapNotNull { releaseDates[it.id] }.minOrNull()
+            }
             "readDate,desc" -> found.sortedByDescending { series ->
                 books.filter { it.seriesId == series.id }.mapNotNull { progress[it.id]?.lastModified }.maxOrNull() ?: Instant.MIN
             }
@@ -414,17 +449,12 @@ class FakeKomga(apiKey: String) {
                 where["libraryId"] in listOf(null, book.libraryId) &&
                 where["seriesId"] in listOf(null, book.seriesId) &&
                 where["mediaStatus"] in listOf(null, book.status) &&
-                when (where["readStatus"]) {
-                    null -> true
-                    "UNREAD" -> progress[book.id] == null
-                    "IN_PROGRESS" -> progress[book.id]?.completed == false
-                    "READ" -> progress[book.id]?.completed == true
-                    else -> false
-                }
+                hasStatus(readStatus(book), where["readStatus"])
         }
         val sorted = when (val sort = request.url.parameters["sort"]) {
             "metadata.numberSort,asc", "series,metadata.numberSort,asc" -> found
             "createdDate,desc" -> found.reversed()
+            "metadata.releaseDate,desc" -> found.sortedByDescending { releaseDates[it.id] } // Without a date, it comes last.
             "readProgress.readDate,desc" -> found.sortedByDescending { progress.getValue(it.id).lastModified }
             null if search != null -> found
             else -> error("Can't sort by $sort")

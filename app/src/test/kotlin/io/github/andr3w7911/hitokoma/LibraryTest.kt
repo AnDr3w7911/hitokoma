@@ -15,19 +15,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.core.app.ActivityScenario
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
 import org.koin.dsl.module
-import java.io.IOException
 
 /** Picking a library, and what the tabs show of it, in the real app. */
 class LibraryTest : WholeAppTest() {
@@ -284,15 +279,7 @@ class LibraryTest : WholeAppTest() {
 
     @Test
     fun `shows the library also if the phone is too full to remember it`() {
-        val storage = object : DataStore<Preferences> {
-            override val data = MutableStateFlow(emptyPreferences())
-            var isFull = false
-
-            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
-                if (isFull) throw IOException("No space left on device")
-                return transform(data.value).also { data.value = it }
-            }
-        }
+        val storage = FillableStorage()
         loadKoinModules(module { single { ServerStore(storage, get(), CoroutineScope(Dispatchers.IO)) } })
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()

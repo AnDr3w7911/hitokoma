@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +18,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +71,8 @@ data class Caption(
 
 /**
  * Covers in a grid that asks for more as the user scrolls. Their bars fill in the direction the books are read. Pressing
- * and holding a cover offers its [actions], if it has any.
+ * and holding a cover offers its [actions], if it has any. If there are none because the user left them out,
+ * [onShowEverything] brings them back.
  */
 @Composable
 fun <T> CoverGrid(
@@ -80,16 +84,19 @@ fun <T> CoverGrid(
     onLoadMore: () -> Unit,
     insets: PaddingValues,
     rightToLeft: Boolean = false,
+    onShowEverything: (() -> Unit)? = null,
     actions: @Composable (T) -> List<Action> = { emptyList() },
 ) {
     // Covers in memory are used without asking the server, so only until the list is closed. They may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     val error = list.error
     if (list.items.isEmpty()) {
-        val modifier = Modifier.padding(insets)
+        // It scrolls, because large text doesn't fit on a phone that's held sideways.
+        val modifier = Modifier.padding(insets).fillMaxSize().verticalScroll(rememberScrollState())
         when {
             error != null -> CenteredError(error, modifier, onRetry = onLoadMore)
-            list.complete -> CenteredMessage(emptyText, modifier)
+            list.complete ->
+                CenteredMessage(emptyText, modifier, stringResource(R.string.show_everything), onRetry = onShowEverything)
             else -> CenteredProgress(modifier)
         }
         return

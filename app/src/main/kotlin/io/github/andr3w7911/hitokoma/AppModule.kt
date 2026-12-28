@@ -18,6 +18,7 @@ import io.github.andr3w7911.hitokoma.ui.browse.BooksViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.FoundViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.HomeViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.LibrariesViewModel
+import io.github.andr3w7911.hitokoma.ui.browse.LibraryBooksViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.ReadListsViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SearchViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
@@ -88,7 +89,8 @@ val appModule = module {
     viewModelOf(::SignOutViewModel)
     viewModelOf(::HomeViewModel)
     viewModelOf(::LibrariesViewModel)
-    viewModel { (library: PickedLibrary) -> SeriesViewModel(library, get(), get()) }
+    viewModel { (library: PickedLibrary) -> SeriesViewModel(library, get(), get(), get()) }
+    viewModel { (library: PickedLibrary) -> LibraryBooksViewModel(library, get(), get(), get()) }
     viewModel { (library: PickedLibrary) -> ReadListsViewModel(library, get()) }
     viewModel { (list: BookList) -> BooksViewModel(list, get(), get()) }
     viewModelOf(::SearchViewModel)

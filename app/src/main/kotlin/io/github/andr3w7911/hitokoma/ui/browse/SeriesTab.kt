@@ -4,12 +4,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
+import io.github.andr3w7911.hitokoma.data.komga.ListOrder
 import io.github.andr3w7911.hitokoma.data.local.PickedLibrary
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -24,14 +24,25 @@ fun SeriesTab(
     // With a key, because each library has its own list.
     model: SeriesViewModel = koinViewModel(key = "series in $library") { parametersOf(library) },
 ) {
-    SeriesGrid(
-        series = model.series,
-        libraryName = libraryName,
-        emptyText = stringResource(if (library.id == null) R.string.all_libraries_empty else R.string.library_empty),
-        onOpen = onOpen,
-        insets = insets,
-    )
+    val choice by model.choice.collectAsStateWithLifecycle()
+    ChosenList(choice, ORDERS, onChoose = model::choose, insets) { shown, belowChips ->
+        SeriesGrid(
+            series = model.series,
+            libraryName = libraryName,
+            emptyText = emptyText(library, shown.filter),
+            onOpen = onOpen,
+            insets = belowChips,
+            onShowEverything = showEverything(shown, model::choose),
+        )
+    }
 }
+
+private val ORDERS = mapOf(
+    ListOrder.Title to R.string.order_title,
+    ListOrder.Added to R.string.order_added,
+    ListOrder.Updated to R.string.order_updated,
+    ListOrder.Released to R.string.order_released,
+)
 
 /** The covers of some [series], which show how many books were read when the user comes back from one. */
 @Composable
@@ -41,10 +52,11 @@ fun SeriesGrid(
     emptyText: String,
     onOpen: (KomgaSeries) -> Unit,
     insets: PaddingValues,
+    onShowEverything: (() -> Unit)? = null,
 ) {
     val shown by series.state.collectAsStateWithLifecycle()
     // Not before the reader is gone, because it may still save a page when it goes.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { series.onShown() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { series.onShown(isFiltered = onShowEverything != null) }
     CoverGrid(
         list = shown,
         id = { it.id },
@@ -53,6 +65,7 @@ fun SeriesGrid(
         onOpen = onOpen,
         onLoadMore = series::loadMore,
         insets = insets,
+        onShowEverything = onShowEverything,
     )
 }
 

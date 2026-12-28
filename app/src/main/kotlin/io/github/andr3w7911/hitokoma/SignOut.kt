@@ -12,8 +12,8 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /**
- * Forgets the server, its key, the library that was picked on it, every image saved from it, what was found on its pages
- * and where the user was in its books.
+ * Forgets the server, its key, the library that was picked on it, how the user wanted to see the lists, every image saved
+ * from it, what was found on its pages and where the user was in its books.
  * Komga forgets the key too, if the app made it.
  */
 class SignOut(

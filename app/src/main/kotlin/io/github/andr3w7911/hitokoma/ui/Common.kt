@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,6 +46,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -139,17 +143,31 @@ fun BackButton(onBack: () -> Unit) {
     }
 }
 
-/** Something the user can choose in a menu. */
-class Action(val label: String, val onClick: () -> Unit)
+/** Something the user can choose in a menu. If it's one of several settings, [isChosen] tells which one is on. */
+class Action(val label: String, val onClick: () -> Unit, val isChosen: Boolean? = null)
 
 /** The [actions] stay as they were when the menu opened, so none changes just before the user taps it. */
 @Composable
 fun ActionMenu(open: Boolean, actions: List<Action>, onDismiss: () -> Unit) {
-    DropdownMenu(open, onDismiss) {
+    DropdownMenu(open, onDismiss, if (actions.any { it.isChosen != null }) Modifier.selectableGroup() else Modifier) {
         // This is only here while the menu can be seen, so the next time it starts with the newest actions.
         val shown = remember { actions }
         for (action in shown) {
-            DropdownMenuItem(text = { Text(action.label) }, onClick = { onDismiss(); action.onClick() })
+            val isChosen = action.isChosen
+            DropdownMenuItem(
+                text = { Text(action.label) },
+                onClick = { onDismiss(); action.onClick() },
+                modifier = if (isChosen == null) {
+                    Modifier
+                } else {
+                    Modifier.semantics { role = Role.RadioButton; selected = isChosen }
+                },
+                trailingIcon = if (isChosen == true) {
+                    { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
+                } else {
+                    null
+                },
+            )
         }
     }
 }

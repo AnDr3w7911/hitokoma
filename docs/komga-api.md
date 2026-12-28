@@ -108,7 +108,10 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   activity, covers and pages included. So scrolling through a list of 50 books adds more than 50 lines.
 - **Lists count from 0, pages from 1.** `page=0` is the first part of a list of series or books. `/pages/1` is the first
   page of a book.
-- **Lists can shift.** If something is added while the user scrolls, an item can come back in the next part.
+- **Lists can shift.** If something is added while the user scrolls, an item can come back in the next part. If something
+  leaves the list, such as a book that's finished in a list of unfinished ones, the next part skips one instead. Every part
+  comes with `totalElements`, the length of the whole list. When that has changed, the app goes back until it finds
+  something it already has.
 - **Deleted items are still listed.** Files that went missing stay in Komga until its trash is emptied. The searches
   leave them out with a `deleted` condition.
 - **The next book can be a deleted one,** or one without pages. `/books/ondeck` has the first unread book of each series,
@@ -123,6 +126,16 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
 - **Books can be sorted by their series,** with `sort=series,metadata.numberSort,asc`, where `asc` counts for both. The
   API description doesn't mention `series` either, but Komga's web page uses it. It's the sort title of the series.
 - **An unknown sort order isn't an error.** Komga leaves it out and answers in whatever order it likes.
+- **Many series and books have the same date.** Komga saves when something was added in whole seconds, and a scan adds many
+  in each. Without another order, what has the same date can come in any order, also in another one for the next part of
+  the list. So the app sends a second `sort`, such as `sort=createdDate,desc&sort=metadata.titleSort,asc`.
+- **What has no release date comes last,** if the newest is first. The other way around it comes first.
+- **A series has the release date of its earliest book.** So one that began long ago stays far down the list, also when it
+  gets a new book.
+- **`lastModified` of a series follows its files.** It changes when its folder does, such as when a book is added, replaced
+  or deleted. Reading it or changing its details in Komga doesn't count.
+- **`lastModified` of a book says little.** When a book is added to a series or deleted from it, Komga numbers all of its
+  books again, and that changes the date of each. So does working out the hash of a file. The app doesn't offer that order.
 - **Not every book is ready.** Only `media.status` of `READY` can be opened. The others are `UNKNOWN` (not analyzed
   yet), `OUTDATED`, `ERROR` and `UNSUPPORTED`.
 - **Some formats need converting.** Pages are sent as they're stored. Add `?convert=jpeg` for a format Android 10 can't
@@ -132,8 +145,7 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
 - **Komga itself speaks plain HTTP,** on port 25600 unless changed. HTTPS usually comes from a reverse proxy in front of
   it. The address can also have a base path, such as `https://example.com/komga`.
 
-A search body looks like this. `seriesId` works the same way for books, and so does `readStatus`, which is `UNREAD`,
-`IN_PROGRESS` or `READ`:
+A search body looks like this. `seriesId` works the same way for books, and so does `readStatus`:
 
 ```json
 {
@@ -145,6 +157,13 @@ A search body looks like this. `seriesId` works the same way for books, and so d
   }
 }
 ```
+
+`readStatus` is `UNREAD`, `IN_PROGRESS` or `READ`. The operator `isNot` works too, so what isn't finished is
+`{"operator": "isNot", "value": "READ"}`. For a series, the status comes from its books:
+
+- **`UNREAD`:** none of them was started. That includes a series without books.
+- **`READ`:** all of them are finished. That includes ebooks made of text, and deleted ones until Komga's trash is emptied.
+- **`IN_PROGRESS`:** anything in between. The user may have finished one book and not be in the middle of any.
 
 ## Finding titles
 

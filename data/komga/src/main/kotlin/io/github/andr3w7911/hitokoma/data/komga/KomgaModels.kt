@@ -70,6 +70,6 @@ data class KomgaReadList(val id: String, val name: String, val bookIds: List<Str
 @Serializable
 data class KomgaPage(val number: Int, val mediaType: String)
 
-/** One part of a long list. */
+/** One part of a long list. [totalElements] is how many there are in the whole list. */
 @Serializable
-data class KomgaSlice<T>(val content: List<T>, val last: Boolean)
+data class KomgaSlice<T>(val content: List<T>, val last: Boolean, val totalElements: Int = 0)
