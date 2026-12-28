@@ -33,6 +33,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 
@@ -60,7 +61,7 @@ class ReaderViewModelTest {
             tasks += block
             if (hasLaunched) return
             hasLaunched = true
-            while (!context.job.isCompleted) tasks.take().run()
+            while (!context.job.isCompleted) (tasks.poll(10, TimeUnit.SECONDS) ?: error("It never finished")).run()
         }
     }
 
