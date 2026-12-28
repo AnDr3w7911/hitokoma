@@ -23,9 +23,12 @@ class ReadStateTest {
     }
 
     @Test fun `a series without books isn't read`() {
-        fun series(books: Int, read: Int) = KomgaSeries("s", "lib", books, read, KomgaSeries.Metadata("S"))
+        fun series(books: Int, read: Int, started: Int = 0) =
+            KomgaSeries("s", "lib", books, read, started, KomgaSeries.Metadata("S"))
         assertEquals(null, series(books = 0, read = 0).readState)
-        assertEquals(ReadState.Left(1), series(books = 2, read = 1).readState)
+        assertEquals(ReadState.Unread, series(books = 2, read = 0).readState)
+        assertEquals(ReadState.Started(0f), series(books = 2, read = 0, started = 1).readState)
+        assertEquals(ReadState.Started(0.5f), series(books = 2, read = 1).readState)
         assertEquals(ReadState.Finished, series(books = 2, read = 2).readState)
     }
 }

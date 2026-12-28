@@ -95,9 +95,9 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
     }
 
     /**
-     * The series that were [picked], with how many of their books are left by now. The ones the user has read in since are
-     * among those they read in last, unless there are too many of them. One with a finished book may be missing there,
-     * because it was marked as unread again.
+     * The series that were [picked], with how many of their books were read by now. The ones the user has read in since are
+     * among those they read in last, unless there are too many of them. One that was started may be missing there, because
+     * its book was marked as unread again.
      */
     private suspend fun upToDate(picked: List<Covered<KomgaSeries>>): List<Covered<KomgaSeries>> {
         val lastRead = api.lastReadSeries().associateBy { it.id }
@@ -105,7 +105,7 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
             val id = it.item.id
             when {
                 id in lastRead -> it.copy(item = lastRead.getValue(id))
-                it.item.booksReadCount == 0 -> it
+                it.item.readState == ReadState.Unread -> it
                 else -> try {
                     it.copy(item = api.seriesById(id))
                 } catch (_: KomgaException) {
