@@ -198,6 +198,9 @@ class KomgaApiTest {
         assertEquals(4, books[2].readProgress?.page)
     }
 
+    /** By number, and those with the same one by the name of their file. */
+    private val inOrder = listOf("metadata.numberSort,asc", "name,asc")
+
     @Test fun `lists books that aren't deleted, in order`() = runTest {
         body = """{"content":[],"last":true}"""
         api.books("ser", index = 1)
@@ -206,7 +209,7 @@ class KomgaApiTest {
         assertEquals("/komga/api/v1/books/list", request.url.encodedPath)
         assertEquals("1", request.url.parameters["page"])
         assertEquals("50", request.url.parameters["size"])
-        assertEquals("metadata.numberSort,asc", request.url.parameters["sort"])
+        assertEquals(inOrder, request.url.parameters.getAll("sort"))
         assertEquals(
             Json.parseToJsonElement("""{"condition":{"allOf":[{"seriesId":{"operator":"is","value":"ser"}},{"deleted":{"operator":"isFalse"}}]}}"""),
             Json.parseToJsonElement(request.body.toByteArray().decodeToString()),
@@ -371,6 +374,7 @@ class KomgaApiTest {
             """/komga/api/v1/books/list metadata.numberSort,asc 20 [$ready, {"seriesId":{"operator":"is","value":"s"}}, {"readStatus":{"operator":"is","value":"UNREAD"}}]""",
             requests.last().search(),
         )
+        assertEquals(inOrder, requests.last().url.parameters.getAll("sort"))
     }
 
     private suspend fun nextInSeries(id: String, number: Float): String? {
@@ -384,7 +388,7 @@ class KomgaApiTest {
         assertEquals("b", nextInSeries("annual", number = 1f))
         assertEquals("If this one is deleted", "b", nextInSeries("gone", number = 1f))
         val request = requests.first()
-        assertEquals(listOf("metadata.numberSort,asc", "name,asc"), request.url.parameters.getAll("sort"))
+        assertEquals(inOrder, request.url.parameters.getAll("sort"))
         val fromHere = """{"anyOf":[{"numberSort":{"operator":"is","value":1.0}},{"numberSort":{"operator":"greaterThan","value":1.0}}]}"""
         assertEquals(
             """/komga/api/v1/books/list metadata.numberSort,asc 20 [{"seriesId":{"operator":"is","value":"s"}}, $fromHere]""",

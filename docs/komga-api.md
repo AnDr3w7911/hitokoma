@@ -123,8 +123,8 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   same one, because the number may come from the file's own details: an issue and an annual, or a file that was renamed
   and its old copy that's deleted. The app would never get to the second of them. So it searches the series for books with
   that number or a higher one, and takes the one after the book that's open. That also leaves out deleted books.
-- **Books with the same number come in any order,** unless there's a second `sort`. The app sends `name,asc`, which is the
-  file name. The API description doesn't have it.
+- **Books with the same number come in any order,** unless there's a second `sort`. For one series, the app sends
+  `name,asc`, which is the file name. The API description doesn't have it.
 - **A library that's gone isn't an error.** Asking for what's in it gives an empty list. The same goes for a library that
   the user may not see any more.
 - **Komga can't leave out ebooks made of text.** A search can ask for `mediaStatus` `READY` and for a `mediaProfile`, but
@@ -174,6 +174,18 @@ A search body looks like this. `seriesId` works the same way for books, and so d
 - **`UNREAD`:** none of them was started. That includes a series without books.
 - **`READ`:** all of them are finished. That includes ebooks made of text, and deleted ones until Komga's trash is emptied.
 - **`IN_PROGRESS`:** anything in between. The user may have finished one book and not be in the middle of any.
+
+The number of a book in its series is `numberSort`. It has `greaterThan`, but nothing for "or the same". So to find books
+from a number on, the app puts an `anyOf` in the `allOf`:
+
+```json
+{
+  "anyOf": [
+    { "numberSort": { "operator": "is", "value": 2.0 } },
+    { "numberSort": { "operator": "greaterThan", "value": 2.0 } }
+  ]
+}
+```
 
 ## Finding titles
 

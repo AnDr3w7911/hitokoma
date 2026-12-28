@@ -170,6 +170,12 @@ fun PagedReader(
             userScrollEnabled = steps?.isTurning != true,
             modifier = modifier
                 .fillMaxSize()
+                .onPreviewKeyEvent { event ->
+                    // The pager turns pages with this key itself, but the focus stays on the page where it was.
+                    if (event.key != Key.PageDown || state.currentPage < pages.size) return@onPreviewKeyEvent false
+                    if (event.isFirstPress && state.isAtEnd) onPastEnd()
+                    true
+                }
                 .pointerInput(steps, rightToLeft) {
                     if (steps != null) detectSideTaps { isRight -> steps.step(forward = isRight != rightToLeft) }
                 }
@@ -178,7 +184,7 @@ fun PagedReader(
                 },
         ) { index ->
             if (index == pages.size) {
-                End(isCurrent = state.currentPage == index, state, rightToLeft, tapLabel, onTap, onPastEnd, end)
+                End(isCurrent = state.currentPage == index, state, rightToLeft, steps, tapLabel, onTap, onPastEnd, end)
                 return@HorizontalPager
             }
             // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
@@ -215,6 +221,7 @@ fun Modifier.arrowKeys(steps: PanelSteps?, rightToLeft: Boolean) = onPreviewKeyE
 }
 
 private val KeyEvent.isRepeated get() = nativeKeyEvent.repeatCount > 0
+private val KeyEvent.isFirstPress get() = type == KeyEventType.KeyDown && !isRepeated
 
 /** What comes after the last page. Going on from there works like turning a page, also with a keyboard. */
 @Composable
@@ -222,6 +229,7 @@ private fun End(
     isCurrent: Boolean,
     state: PagerState,
     rightToLeft: Boolean,
+    steps: PanelSteps?,
     tapLabel: String,
     onTap: () -> Unit,
     onPastEnd: () -> Unit,
@@ -235,9 +243,8 @@ private fun End(
                 detectSwipesPast(state) { isLeft -> if (isLeft != rightToLeft) latestOnPastEnd() }
             }
             .onPreviewKeyEvent { event ->
-                val goesOn = event.key == Key.PageDown ||
-                    event.key == if (rightToLeft) Key.DirectionLeft else Key.DirectionRight
-                if (goesOn && event.type == KeyEventType.KeyDown && !event.isRepeated && state.isAtEnd) onPastEnd()
+                val goesOn = event.key == if (rightToLeft) Key.DirectionLeft else Key.DirectionRight
+                if (goesOn && event.isFirstPress && state.isAtEnd) onPastEnd()
                 goesOn
             }
             .focusWhile(isCurrent)
@@ -246,9 +253,23 @@ private fun End(
                 indication = null,
                 onClickLabel = tapLabel,
                 onClick = onTap,
-            ),
+            )
+            .stepActions(steps),
         contentAlignment = Alignment.Center,
     ) { content() }
+}
+
+/** Lets a screen reader go from panel to panel. */
+@Composable
+private fun Modifier.stepActions(steps: PanelSteps?): Modifier {
+    val nextPanel = stringResource(R.string.reader_next_panel)
+    val previousPanel = stringResource(R.string.reader_previous_panel)
+    return semantics {
+        if (steps != null) customActions = listOf(
+            CustomAccessibilityAction(nextPanel) { steps.step(forward = true); true },
+            CustomAccessibilityAction(previousPanel) { steps.step(forward = false); true },
+        )
+    }
 }
 
 /** The arrow keys go to the pages beside the current one. Tab doesn't, or it would only leave the book at its end. */
@@ -324,8 +345,6 @@ private fun Page(
 ) {
     val panel = steps?.panelOn(index)
     val latestOnTap by rememberUpdatedState(onTap)
-    val nextPanel = stringResource(R.string.reader_next_panel)
-    val previousPanel = stringResource(R.string.reader_previous_panel)
     var attempt by remember { mutableIntStateOf(0) }
     val context = LocalPlatformContext.current
     key(attempt) {
@@ -418,12 +437,7 @@ private fun Page(
                     // count as a tap here.
                     onClick = { if (steps?.isTurning != true) onTap() },
                 )
-                .semantics {
-                    if (steps != null) customActions = listOf(
-                        CustomAccessibilityAction(nextPanel) { steps.step(forward = true); true },
-                        CustomAccessibilityAction(previousPanel) { steps.step(forward = false); true },
-                    )
-                },
+                .stepActions(steps),
         )
     }
 }

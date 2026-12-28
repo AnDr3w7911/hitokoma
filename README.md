@@ -16,7 +16,8 @@ There's no webtoon mode yet.
 
 **At the end of a book,** go on as if there were another page. You see what you've finished and the next book in the
 series, and going on once more opens it. A book you opened from a read list goes on in that list, but for now only until
-you close it. Going back always leads to where you opened the first book. If you read incognito, so is the next book.
+you close it. Going back always leads to where you opened the first book. If you read incognito,
+the next book opens incognito too.
 
 **To find another part of a book,** drag the slider at the bottom. A small picture shows the page you'd go to. Looking
 around doesn't change your progress in Komga: that only happens once you go on to the next page from there. Until you

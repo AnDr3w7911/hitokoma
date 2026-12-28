@@ -5,7 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
@@ -15,13 +18,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.core.view.WindowCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.andr3w7911.hitokoma.detection.Detection
@@ -32,6 +38,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.abs
@@ -80,6 +87,8 @@ class NextBookTest : WholeAppTest() {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Back").performClick()
     }
+
+    private fun ActivityScenario<MainActivity>.goBack() = onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
     private fun waitForListOfManga() {
         waitFor("Manga")
@@ -172,7 +181,7 @@ class NextBookTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             readMangaToTheEnd()
             waitFor("Next in Manga")
-            touch { swipeUp() }
+            touch { swipeUp(startY = 640f, endY = 400f) }
             touch {
                 down(centerLeft)
                 repeat(5) { moveBy(Offset(20f, 0f)) }
@@ -180,11 +189,12 @@ class NextBookTest : WholeAppTest() {
             }
             touch {
                 down(centerLeft)
-                moveBy(Offset(15f, 0f))
+                moveBy(Offset(15f, 40f))
                 up()
             }
             waitABit()
             assertTrue(isShown("You’ve finished Volume 1"))
+            compose.onNodeWithText("3 of 3").assertIsDisplayed()
         }
     }
 
@@ -437,6 +447,42 @@ class NextBookTest : WholeAppTest() {
         }
     }
 
+    @Test
+    fun `leaving while the end moves into place finishes the book too, after only looking at the last page`() {
+        komga.replaceFile("volume", pages = 20)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 1")
+            waitForPage(1, of = 20)
+            slideTo(20)
+            waitForPage(20, of = 20)
+            compose.mainClock.autoAdvance = false
+            compose.onRoot().performTouchInput { swipeRight(startX = 40f, endX = right - 40f, durationMillis = 100) }
+            compose.mainClock.advanceTimeBy(32)
+            scenario.goBack()
+            compose.mainClock.autoAdvance = true
+            waitForListOfManga()
+            assertEquals("volume" to 20, sentProgress("volume").lastOrNull())
+        }
+    }
+
+    @Test
+    fun `the title and the slider don't cover the end on a phone that's held sideways`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            readMangaToTheEnd()
+            RuntimeEnvironment.setQualifiers("w740dp-h360dp-land")
+            scenario.recreate()
+            waitFor("Next in Manga")
+            fun boundsOf(what: SemanticsMatcher) = compose.onNode(what, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            waitUntil { boundsOf(hasText("You’ve finished Volume 1")).height > 0f }
+            assertTrue(boundsOf(hasText("You’ve finished Volume 1")).top >= boundsOf(hasContentDescription("Back")).bottom)
+            repeat(2) { touch { swipe(Offset(60f, 260f), Offset(60f, 80f)) } } // Beside the cover works too.
+            val button = boundsOf(hasText("Read"))
+            assertTrue(button.height > 0f && button.bottom <= compose.onNode(slider).fetchSemanticsNode().boundsInRoot.top)
+            touch { click(button.center) }
+            waitFor("1 of 2")
+        }
+    }
+
     private val top = PageBox(0.05f, 0.05f, 0.95f, 0.45f, score = 1f)
     private val bottom = PageBox(0.05f, 0.5f, 0.95f, 0.95f, score = 1f)
 
@@ -494,6 +540,93 @@ class NextBookTest : WholeAppTest() {
             tapLeft()
             waitForPanel(2, top)
             assertEquals("volume2" to 2, sentProgress("volume2").last())
+        }
+    }
+
+    /** Reads the only page of the first volume, up to its last panel. */
+    private fun readOnePageInGuidedView() {
+        findPanels()
+        komga.replaceFile("volume", pages = 1)
+        openManga("Volume 1")
+        waitFor(hasContentDescription("Guided view"))
+        compose.onNodeWithContentDescription("Guided view").performClick()
+        waitForPanel(1, top)
+        tapLeft()
+        waitForPanel(1, bottom)
+        waitFor("Next in Manga")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `a screen reader gets to the end and back, and with the title there the next book opens with it too`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            readOnePageInGuidedView()
+            compose.onNodeWithContentDescription("Page 1").performCustomAccessibilityActionWithLabel("Next panel")
+            waitForEnd(of = "Volume 1")
+            compose.onNodeWithText("You’ve finished Volume 1").performCustomAccessibilityActionWithLabel("Previous panel")
+            waitForPanel(1, bottom)
+            tapLeft()
+            waitForEnd(of = "Volume 1")
+            touch { click(Offset(centerX, 100f)) }
+            waitFor("1 of 1")
+            waitFor(SemanticsMatcher("hides the title") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Hide the title and progress" })
+            goOn()
+            waitForPage(1, of = 2)
+            assertTrue("It's shown whole", boundsOf(1).width < 361f)
+        }
+    }
+
+    @Test
+    fun `swiping on from the end forgets the panel the book was left at`() {
+        findPanels()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 1")
+            waitFor(hasContentDescription("Guided view"))
+            compose.onNodeWithContentDescription("Guided view").performClick()
+            waitForPanel(1, top)
+            tapLeft()
+            waitForPanel(1, bottom)
+            scenario.goBack()
+            waitForListOfManga()
+            tap("Volume 1")
+            waitForPanel(1, bottom)
+            tapLeft()
+            for (page in 2..3) for (panel in listOf(top, bottom)) {
+                waitForPanel(page, panel)
+                tapLeft()
+            }
+            waitForEnd(of = "Volume 1")
+            waitFor("Next in Manga")
+            goOn()
+            waitForPanel(1, top)
+            assertEquals("volume" to 3, sentProgress("volume").last())
+            scenario.goBack()
+            waitForListOfManga()
+            komga.progress.remove("volume") // As if it was marked as unread on another device.
+            tap("Volume 1")
+            waitForPage(1, of = 3)
+        }
+    }
+
+    @Test
+    fun `the clock is still light on black after going on in guided view`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            readOnePageInGuidedView()
+            tapLeft()
+            waitForEnd(of = "Volume 1")
+            compose.mainClock.autoAdvance = false
+            compose.onRoot().performTouchInput { click(Offset(20f, centerY)) }
+            repeat(12) { // The next book is there before the last one has faded out.
+                Thread.sleep(20)
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeByFrame()
+            }
+            compose.mainClock.autoAdvance = true
+            waitForPanel(1, top)
+            waitABit()
+            scenario.onActivity {
+                assertFalse(WindowCompat.getInsetsController(it.window, it.window.decorView).isAppearanceLightStatusBars)
+            }
         }
     }
 
@@ -555,6 +688,28 @@ class NextBookTest : WholeAppTest() {
             assertTrue(isShown("You’ve finished Volume 1"))
             press(Key.DirectionLeft)
             waitForPage(1, of = 2)
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `Page Down goes on to the next book too`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        komga.readLists["Crossover"] = listOf("one", "strip")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openReadList("Crossover")
+            tapInList("Issue 1")
+            waitForPage(1, of = 3)
+            compose.onNodeWithContentDescription("Page 1").requestFocus()
+            press(Key.PageDown)
+            waitForPage(2, of = 3)
+            press(Key.PageDown)
+            waitForPage(3, of = 3)
+            press(Key.PageDown)
+            waitForEnd(of = "Issue 1")
+            waitFor("Next in Crossover")
+            press(Key.PageDown)
+            waitForPage(1, of = 1)
         }
     }
 

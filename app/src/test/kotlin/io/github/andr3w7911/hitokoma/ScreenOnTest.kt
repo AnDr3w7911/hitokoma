@@ -210,6 +210,21 @@ class ScreenOnTest : WholeAppTest() {
     }
 
     @Test
+    fun `the end of the book doesn't keep the screen on, but the last page does`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openIssue1()
+            for (page in 1..3) {
+                waitFor("$page of 3")
+                scenario.waitUntilKeptOn()
+                touch { swipeLeft() }
+            }
+            waitUntil { !scenario.isKeptOn() }
+            touch { swipeRight() }
+            scenario.waitUntilKeptOn()
+        }
+    }
+
+    @Test
     fun `turning the phone keeps the screen on, and it still goes dark later`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openIssue1()

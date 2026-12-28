@@ -4,6 +4,8 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -96,13 +98,14 @@ class NextBookViewModel(
 /**
  * Says that the user has finished the book with this [title], and shows the next one. [onGoOn] opens that, or tries again
  * if it couldn't be found. It's looked for as soon as this is beside the page on screen, and once more when it [isShown]
- * if that failed.
+ * if that failed. The [bars] are what covers the edges of the screen, besides what Android shows there.
  */
 @Composable
 fun EndOfBook(
     title: String,
     rightToLeft: Boolean,
     isShown: Boolean,
+    bars: PaddingValues,
     model: NextBookViewModel,
     onGoOn: () -> Unit,
     onClose: () -> Unit,
@@ -114,8 +117,13 @@ fun EndOfBook(
             CompositionLocalProvider(LocalContentColor provides Color.White) {
                 Column(
                     // It scrolls, because it doesn't fit on a phone that's held sideways.
-                    modifier = Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier
+                        .fillMaxSize() // So that a swipe anywhere scrolls it.
+                        .safeDrawingPadding()
+                        .padding(bars)
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val large = MaterialTheme.typography.titleLarge

@@ -17,6 +17,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.areNavigationBarsVisible
 import androidx.compose.foundation.layout.areStatusBarsVisible
@@ -104,6 +105,11 @@ private const val BARS_MILLIS = 3_000L
 
 /** How long the screen stays on without a touch. */
 private const val SCREEN_ON_MILLIS = 5 * 60_000L
+
+/** What the title covers, and the slider with the room around it. A button to go back adds to that. */
+private val TitleHeight = 64.dp
+private val SliderHeight = 80.dp
+private val GoBackHeight = 56.dp
 
 @Composable
 internal fun ReaderScreen(
@@ -224,8 +230,12 @@ private fun Book(
         onStopOrDispose {
             // Android also stops the reader to turn the phone, and then starts it again at this page.
             if (activity?.isChangingConfigurations == true) return@onStopOrDispose
+            // The swipe that goes on to the next book holds the end, but can't move it.
+            val isAtEnd = pager.currentPage > pages.lastIndex && abs(pager.currentPageOffsetFraction) < 0.01f
+            if (dragged && !isAtEnd) return@onStopOrDispose model.onLeave(null)
+            if (pager.targetPage > pages.lastIndex) model.onEndShown()
             val page = pager.targetPage.coerceAtMost(pages.lastIndex)
-            if (dragged) model.onLeave(null) else model.onLeave(page, panelOn(page))
+            model.onLeave(page, panelOn(page))
         }
     }
     fun goTo(page: Int) {
@@ -266,9 +276,9 @@ private fun Book(
     }
     val isAtPanels = isGuided && !showBar
     val panelSteps = steps.takeIf { isAtPanels }
-    // Not while it fades out after the user went back. Then the next screen decides about the bars and the direction.
+    // Not while it fades out after the user went back or on. Then the next screen decides about the bars and the direction.
     val isOpen = lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
-    if (!showBar) LightStatusIcons()
+    if (isOpen && !showBar) LightStatusIcons()
     if (isOpen && isAtPanels) HideSystemBars()
     val canTurn = isAtPanels && canTurnScreen()
     if (isOpen) ScreenDirection(if (canTurn) direction else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
@@ -277,7 +287,7 @@ private fun Book(
             .fillMaxSize()
             .background(Color.Black)
             .keepScreenOnWhileReading(
-                isPageLoaded = pager.currentPage in loaded,
+                isPageLoaded = pager.currentPage in loaded, // Never at the end, where there's nothing left to read.
                 shown = listOf(pager.currentPage, steps.savedStep(pager.currentPage), showBar, showAll, model.newer),
             )
             .ignoreInput { showAll != overview.currentState } // After the one above, for which it still counts.
@@ -290,7 +300,8 @@ private fun Book(
             explain = { explain(it) },
             tapLabel = stringResource(
                 when {
-                    isGuided -> if (showBar) R.string.reader_show_panel else R.string.reader_show_page
+                    isGuided && pager.currentPage <= pages.lastIndex ->
+                        if (showBar) R.string.reader_show_panel else R.string.reader_show_page
                     showBar -> R.string.reader_hide_bar
                     else -> R.string.reader_show_bar
                 },
@@ -307,7 +318,20 @@ private fun Book(
             modifier = if (showAll) Modifier.covered() else Modifier,
             steps = panelSteps,
         ) {
-            EndOfBook(route.title, rightToLeft, isShown = pager.currentPage > pages.lastIndex, next, goOn, onBack)
+            val below = when {
+                pages.size <= 2 -> 0.dp
+                model.jump == null -> SliderHeight
+                else -> SliderHeight + GoBackHeight
+            }
+            EndOfBook(
+                title = route.title,
+                rightToLeft = rightToLeft,
+                isShown = pager.currentPage > pages.lastIndex,
+                bars = if (showBar) PaddingValues(top = TitleHeight, bottom = below) else PaddingValues(),
+                model = next,
+                onGoOn = goOn,
+                onClose = onBack,
+            )
         }
         AnimatedVisibility(canTurn, Modifier.align(Alignment.BottomEnd), enter = fadeIn(), exit = fadeOut()) {
             TurnButton(onTurn = { direction = it })

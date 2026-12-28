@@ -108,6 +108,7 @@
     <!-- The name of a series or a read list. -->
     <string name="end_next">Next in %1$s</string>
     <string name="end_last">That was the last book in %1$s</string>
+    <!-- The button that opens the next book. -->
     <string name="end_read">Read</string>
     <string name="end_close">Close book</string>
     <string name="newer_page">Go to page %1$d?</string>

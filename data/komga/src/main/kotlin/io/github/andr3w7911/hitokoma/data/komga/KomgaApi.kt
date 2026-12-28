@@ -195,7 +195,7 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
 
     /** The same for books, but [SLICE_SIZE] at a time, because many can be ebooks made of text, which have no pages. */
     suspend fun findBooks(text: String, index: Int): KomgaSlice<KomgaBook> = find(text, "title") {
-        searchBooks(sort = null, index = index, size = SLICE_SIZE, text = it)
+        searchBooks(sort = emptyList(), index = index, size = SLICE_SIZE, text = it)
     }
 
     /** The same for read lists, by their name. [ROW_SIZE] at a time. */
@@ -235,7 +235,7 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     }
 
     private suspend fun nextWithPages(seriesId: String): KomgaBook? =
-        searchBooks("seriesId" to seriesId, "readStatus" to "UNREAD", sort = "metadata.numberSort,asc", index = 0)
+        searchBooks("seriesId" to seriesId, "readStatus" to "UNREAD", sort = IN_SERIES, index = 0)
             .content.find { it.hasPages }
 
     /** The books that were added last. */
@@ -313,7 +313,7 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     private suspend fun firstBooks(vararg where: Pair<String, String>, sort: String): List<KomgaBook> {
         val found = mutableListOf<KomgaBook>()
         for (index in 0 until MAX_SEARCHES) {
-            val slice = searchBooks(*where, sort = sort, index = index)
+            val slice = searchBooks(*where, sort = listOf(sort), index = index)
             found += slice.content.filter { it.hasPages }
             if (found.size >= ROW_SIZE || slice.last) break
         }
@@ -323,14 +323,12 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     /** Books that Komga could read. That includes ebooks made of text. */
     private suspend fun searchBooks(
         vararg where: Pair<String, String>,
-        sort: String?,
+        sort: List<String>,
         index: Int,
         size: Int = ROW_SIZE,
         text: String? = null,
-    ): KomgaSlice<KomgaBook> {
-        val order = listOfNotNull(sort)
-        return search(BOOKS, "mediaStatus" to "READY", *where, sort = order, index = index, size = size, text = text)
-    }
+    ): KomgaSlice<KomgaBook> =
+        search(BOOKS, "mediaStatus" to "READY", *where, sort = sort, index = index, size = size, text = text)
 
     /**
      * Finds what isn't deleted and has these values for the fields in [where]. What's the same in one [sort] order goes by
