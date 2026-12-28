@@ -56,43 +56,6 @@ class ReaderViewModel(
     var saved by mutableStateOf<KomgaBook.ReadProgress?>(null)
         private set
 
-    private val loader = Loader(viewModelScope) {
-        // When a book is reopened right away, Komga may not have its last page yet.
-        progress.awaitSent(bookId, limit = ProgressSaver.OPENING_LIMIT)
-        val book = api.book(bookId)
-        val saved = book.readProgress
-        val (komgaPages, series) = coroutineScope {
-            // Only the series has the reading direction.
-            val series = async { api.seriesById(book.seriesId) }
-            api.pages(bookId) to series.await()
-        }
-        val pages = komgaPages.map { ReaderPage(it.number, api.pageUrl(bookId, it)) }
-        // A book that was read starts over.
-        val start = if (saved == null || saved.completed) 0 else pages.indexAt(saved.page)
-        // Komga has another page if another device got further.
-        val place = places.find(bookId)?.takeIf { saved?.completed != true && it.page == pages.getOrNull(start)?.number }
-        this.saved = saved
-        // The book may have got shorter before Android restored the app.
-        if (jump?.from !in pages.indices) jump = null
-        OpenBook(pages, komgaPages.map { api.pageThumbnailUrl(book, it) }, start, series.rightToLeft, place?.panel)
-    }
-    val state = loader.state
-
-    init {
-        progress.onOpened(bookId)
-        viewModelScope.launch {
-            progress.savedPages.collect { (id, page) ->
-                if (id != bookId) return@collect
-                // One that's held back can have the same number, and an older one may still follow this.
-                if (page == unsaved && page == lastSent) unsaved = null
-                val pages = (state.value as? Load.Ready)?.value?.pages ?: return@collect
-                saved = KomgaBook.ReadProgress(page, page == pages.lastOrNull()?.number)
-                // Those sent before it can't arrive any more.
-                leftAt = leftAt?.let { it.copy(had = saved, sent = it.sent.drop(it.sent.lastIndexOf(page) + 1)) }
-            }
-        }
-    }
-
     private var shown: Int? = null
 
     /**
@@ -153,6 +116,45 @@ class ReaderViewModel(
 
     /** True once the user left before the first page was shown. What was loaded may be old by the time they see it. */
     private var leftEarly = false
+
+    // This and the `init` below come after everything they use. If Komga's answers are there at once, the book is loaded
+    // before the lines after this have run.
+    private val loader = Loader(viewModelScope) {
+        // When a book is reopened right away, Komga may not have its last page yet.
+        progress.awaitSent(bookId, limit = ProgressSaver.OPENING_LIMIT)
+        val book = api.book(bookId)
+        val saved = book.readProgress
+        val (komgaPages, series) = coroutineScope {
+            // Only the series has the reading direction.
+            val series = async { api.seriesById(book.seriesId) }
+            api.pages(bookId) to series.await()
+        }
+        val pages = komgaPages.map { ReaderPage(it.number, api.pageUrl(bookId, it)) }
+        // A book that was read starts over.
+        val start = if (saved == null || saved.completed) 0 else pages.indexAt(saved.page)
+        // Komga has another page if another device got further.
+        val place = places.find(bookId)?.takeIf { saved?.completed != true && it.page == pages.getOrNull(start)?.number }
+        this.saved = saved
+        // The book may have got shorter before Android restored the app.
+        if (jump?.from !in pages.indices) jump = null
+        OpenBook(pages, komgaPages.map { api.pageThumbnailUrl(book, it) }, start, series.rightToLeft, place?.panel)
+    }
+    val state = loader.state
+
+    init {
+        progress.onOpened(bookId)
+        viewModelScope.launch {
+            progress.savedPages.collect { (id, page) ->
+                if (id != bookId) return@collect
+                // One that's held back can have the same number, and an older one may still follow this.
+                if (page == unsaved && page == lastSent) unsaved = null
+                val pages = (state.value as? Load.Ready)?.value?.pages ?: return@collect
+                saved = KomgaBook.ReadProgress(page, page == pages.lastOrNull()?.number)
+                // Those sent before it can't arrive any more.
+                leftAt = leftAt?.let { it.copy(had = saved, sent = it.sent.drop(it.sent.lastIndexOf(page) + 1)) }
+            }
+        }
+    }
 
     fun retry() = loader.load()
 
