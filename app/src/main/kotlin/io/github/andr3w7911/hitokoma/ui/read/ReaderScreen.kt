@@ -4,9 +4,11 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -52,6 +54,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -77,6 +80,7 @@ import io.github.andr3w7911.hitokoma.ui.Action
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
+import io.github.andr3w7911.hitokoma.ui.FADE_MILLIS
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.MoreButton
 import io.github.andr3w7911.hitokoma.ui.ScreenDirection
@@ -201,12 +205,17 @@ private fun Book(
         pager.requestScrollToPage(page)
     }
     var showAll by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showAll) { showAll = false }
+    val focus = LocalFocusManager.current
+    // The page may have the focus, and would still get the keys below the overview.
+    LaunchedEffect(showAll) { if (showAll) focus.clearFocus() }
     val scope = rememberCoroutineScope()
     model.newer?.let { newer ->
         NewerPageDialog(
             page = newer + 1,
             onGo = {
                 showAll = false
+                steps.startOver(newer)
                 scope.launch {
                     pager.scrollToPage(newer)
                     model.onWentToNewer(newer)
@@ -233,7 +242,7 @@ private fun Book(
             .background(Color.Black)
             .keepScreenOnWhileReading(
                 isPageLoaded = pager.currentPage in loaded,
-                shown = listOf(pager.currentPage, steps.savedStep(pager.currentPage), showBar, model.newer),
+                shown = listOf(pager.currentPage, steps.savedStep(pager.currentPage), showBar, showAll, model.newer),
             )
             .arrowKeys(panelSteps, rightToLeft), // After the one above, because it keeps these keys to itself.
     ) {
@@ -286,18 +295,20 @@ private fun Book(
                     .padding(16.dp),
             )
         }
-        AnimatedVisibility(showAll, enter = fadeIn(), exit = fadeOut()) {
-            PageOverview(
-                urls = book.thumbnails,
-                current = pager.currentPage,
-                rightToLeft = rightToLeft,
-                thumbnails = thumbnails,
-                onGo = {
-                    if (showAll) goTo(it) // Not again while it fades out.
-                    showAll = false
-                },
-                onClose = { showAll = false },
-            )
+        AnimatedVisibility(showAll, enter = fadeIn(tween(FADE_MILLIS)), exit = fadeOut(tween(FADE_MILLIS))) {
+            Box(Modifier.ignoreTouches { transition.currentState != transition.targetState }) {
+                PageOverview(
+                    urls = book.thumbnails,
+                    current = pager.currentPage,
+                    rightToLeft = rightToLeft,
+                    thumbnails = thumbnails,
+                    onGo = {
+                        goTo(it)
+                        showAll = false
+                    },
+                    onClose = { showAll = false },
+                )
+            }
         }
     }
 }
@@ -306,6 +317,16 @@ private fun Book(
 private fun Modifier.covered() = clearAndSetSemantics {}
     .focusProperties { onEnter = { cancelFocusChange() } }
     .focusGroup()
+
+/** For something that fades in where the user just tapped. The second tap of a double tap would count on it. */
+private fun Modifier.ignoreTouches(isIgnoring: () -> Boolean) = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val touches = awaitPointerEvent(PointerEventPass.Initial).changes
+            if (isIgnoring()) touches.forEach { it.consume() }
+        }
+    }
+}
 
 /** A finger that touched, moved or left the screen, or a key press. Each one is new, also if it's the same as the last. */
 private class Touch(val isDown: Boolean)

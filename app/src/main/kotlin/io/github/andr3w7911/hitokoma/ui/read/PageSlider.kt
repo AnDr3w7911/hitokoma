@@ -109,7 +109,7 @@ fun SkimBar(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            PageSlider(page, pageCount, rightToLeft, onDrag = { target = it }, Modifier.weight(1f), onGo)
+            PageSlider(page, pageCount, rightToLeft, onDrag = { target = it }, Modifier.weight(1f), onGo = onGo)
             IconButton(onShowAll, Modifier.background(Dark, CircleShape)) {
                 Icon(painterResource(R.drawable.ic_grid), stringResource(R.string.reader_all_pages), tint = Color.White)
             }
@@ -120,6 +120,7 @@ fun SkimBar(
 /**
  * Picks a [page] of a book, in the direction it's read. [onDrag] tells each one it gets to, and null once the user isn't
  * moving it any more. If they let go of it, [onGo] is called with the last one. All of these are indexes, which start at 0.
+ * The [label] says what it does, for screen readers.
  *
  * The book needs at least 3 pages, because a key or a screen reader can't move Material's slider between only 2.
  */
@@ -131,6 +132,7 @@ fun PageSlider(
     rightToLeft: Boolean,
     onDrag: (page: Int?) -> Unit,
     modifier: Modifier = Modifier,
+    label: String = stringResource(R.string.reader_go_to_page),
     onGo: (page: Int) -> Unit = {},
 ) {
     /** Where the slider is while the user moves it. */
@@ -141,7 +143,6 @@ fun PageSlider(
     }
     val shown = target ?: page
     val position = stringResource(R.string.reader_position, shown + 1, pageCount)
-    val label = stringResource(R.string.reader_go_to_page)
     val colors = SliderDefaults.colors(
         thumbColor = Color.White,
         activeTrackColor = Color.White,

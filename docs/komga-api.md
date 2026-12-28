@@ -60,7 +60,7 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
 - **Komga's web reader does that by just opening a finished book,** because it starts at page 1 and sends every page it
   shows. Hitokoma also starts at page 1, but sends nothing until the user turns a page, except for a book with a
   single page. After the last page it sends no earlier one until the book is opened again, so turning back leaves it read.
-  Only going on reading in another part of the book, with the slider, ends that. Reading incognito sends nothing at all.
+  Only going on reading in another part of the book ends that. Reading incognito sends nothing at all.
 - **A book can be marked as read without knowing its last page,** with `{"completed": true}`. Komga then saves the last
   page itself.
 - **Unread and reset are the same.** `DELETE` on the same address removes the progress, and with it the page. It gives 204
@@ -94,10 +94,10 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   saved image, and Komga answers 304 if it's still right. Only the search for panels uses a saved page without asking,
   because the reader asks when it shows the page.
 - **Small pictures of pages are made again for each request,** from the full page. The `ETag` is worked out from the
-  finished picture, so a 304 costs Komga as much as sending it. So the app asks for 4 at a time at most, only for
-  pages that stay on the screen for a moment, and uses a saved one without asking. It puts the book's `fileLastModified`
-  in the address, as `?file=`, which Komga ignores. When the file is replaced, the address changes and the old picture
-  isn't used any more.
+  finished picture, so a 304 costs Komga as much as sending it. So the app asks for one at a time while the slider
+  is dragged. The overview of all pages asks for up to 4, and only for pages that stay on the screen for a moment. Saved
+  ones are used without asking. The app puts the book's `fileLastModified` in the address, as `?file=`, which Komga
+  ignores. When the file is replaced, the address changes and the old picture isn't used any more.
 - **The date of a page doesn't help.** Pages also come with `Last-Modified`, but Komga ignores `If-Modified-Since` next to
   `If-None-Match`. On its own, with `Accept: image/*`, it gives 500 if the page hasn't changed. So the app only sends
   the `ETag`.

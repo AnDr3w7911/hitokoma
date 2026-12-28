@@ -45,6 +45,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.andr3w7911.hitokoma.data.local.ReadingSettings
@@ -978,6 +979,33 @@ class GuidedViewTest : WholeAppTest() {
             slideTo(100)
             waitForPanel(100, wholePage)
             tapCenter()
+            waitForPanel(100, topRight)
+        }
+    }
+
+    @Test
+    fun `the page of another device starts at its first panel, also if the user has looked at it before`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openManga("Volume 2")
+            turnOn()
+            waitForPanel(42, topRight)
+            tapCenter()
+            slideTo(100)
+            waitForPanel(100, wholePage)
+            tapCenter()
+            waitForPanel(100, topRight)
+            tapLeft()
+            waitForPanel(100, topLeft)
+            tapCenter()
+            tap("Back to page 42")
+            waitForPanel(42, wholePage)
+            tapCenter()
+            waitForPanel(42, topRight)
+            scenario.moveToState(Lifecycle.State.CREATED)
+            komga.progress["volume2"] = FakeKomga.Progress(100)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitFor("Go to page 100?")
+            tap("Go")
             waitForPanel(100, topRight)
         }
     }

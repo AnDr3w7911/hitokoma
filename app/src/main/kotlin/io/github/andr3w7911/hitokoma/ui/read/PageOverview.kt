@@ -1,6 +1,5 @@
 package io.github.andr3w7911.hitokoma.ui.read
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,33 +28,41 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.asPainter
 import io.github.andr3w7911.hitokoma.PageThumbnails
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.ui.TitleBar
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
 
 /** How long a page has to stay on screen before Komga is asked for its picture. Those that only fly past aren't worth it. */
 private const val WAIT_MILLIS = 150L
+
+/** When to try again if that failed. */
+private const val RETRY_MILLIS = 10_000L
 
 /** Room for the slider, which goes over the pages. */
 private val SliderSpace = 80.dp
 
 /**
  * All pages of a book as small pictures from these [urls], in the direction it's read. It starts at the [current] page,
- * and a slider scrolls it fast. Tapping a page calls [onGo]. Pages are indexes, which start at 0.
+ * and a slider scrolls it fast. Tapping a page calls [onGo], and the back button [onClose]. Pages are indexes, which
+ * start at 0.
  */
 @Composable
 fun PageOverview(
@@ -66,8 +73,10 @@ fun PageOverview(
     onGo: (page: Int) -> Unit,
     onClose: () -> Unit,
 ) {
-    BackHandler(onBack = onClose)
     val grid = rememberLazyGridState(initialFirstVisibleItemIndex = current)
+    /** Where the user moved the slider, until they scroll by hand. */
+    var picked by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(grid) { snapshotFlow { grid.isScrollInProgress }.filter { it }.collect { picked = null } }
     Scaffold(topBar = { TitleBar(stringResource(R.string.reader_all_pages), onClose) }) { insets ->
         // The book decides the direction, not the phone's language.
         val direction = if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -87,15 +96,24 @@ fun PageOverview(
                 items(urls.size) { PageCell(it, urls[it], isCurrent = it == current, thumbnails, onClick = { onGo(it) }) }
             }
         }
-        // The page at the top. At the end of the book, that would never be the last one.
-        val page by remember { derivedStateOf { if (grid.canScrollForward) grid.firstVisibleItemIndex else urls.lastIndex } }
+        // The first page on the screen is always the first of its row, and never the last of the book. So with only
+        // that, small steps with a key or a screen reader would get nowhere.
+        val page by remember {
+            derivedStateOf { picked ?: if (grid.canScrollForward) grid.firstVisibleItemIndex else urls.lastIndex }
+        }
         if (grid.canScrollForward || grid.canScrollBackward) Box(Modifier.fillMaxSize().padding(insets)) {
             PageSlider(
                 page = page,
                 pageCount = urls.size,
                 rightToLeft = rightToLeft,
-                onDrag = { if (it != null) grid.requestScrollToItem(it) },
+                onDrag = {
+                    if (it != null) {
+                        picked = it
+                        grid.requestScrollToItem(it)
+                    }
+                },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                label = stringResource(R.string.reader_scroll_to_page),
             )
         }
     }
@@ -104,10 +122,16 @@ fun PageOverview(
 @Composable
 private fun PageCell(index: Int, url: String, isCurrent: Boolean, thumbnails: PageThumbnails, onClick: () -> Unit) {
     var picture by remember { mutableStateOf(thumbnails.inMemory(url)) }
-    LaunchedEffect(Unit) {
-        if (picture != null) return@LaunchedEffect
-        delay(WAIT_MILLIS)
-        picture = thumbnails.load(url)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var wait = WAIT_MILLIS
+            while (picture == null) {
+                delay(wait)
+                picture = thumbnails.load(url)
+                wait = RETRY_MILLIS
+            }
+        }
     }
     val description = stringResource(R.string.reader_page, index + 1)
     val shape = MaterialTheme.shapes.small
@@ -133,8 +157,7 @@ private fun PageCell(index: Int, url: String, isCurrent: Boolean, thumbnails: Pa
         ) {
             picture?.let { Image(it.asPainter(LocalContext.current), contentDescription = null, Modifier.fillMaxSize()) }
         }
-        // The description has it too.
-        Text("${index + 1}", Modifier.clearAndSetSemantics {}, color, style = MaterialTheme.typography.bodySmall)
+        Text("${index + 1}", color = color, style = MaterialTheme.typography.bodySmall)
     }
 }
 
