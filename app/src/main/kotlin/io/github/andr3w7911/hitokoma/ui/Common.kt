@@ -122,7 +122,11 @@ fun TitleBar(
                 Row(
                     Modifier
                         .clip(MaterialTheme.shapes.small)
-                        .clickable(onClickLabel = titleAction, role = Role.Button, onClick = onTitle)
+                        .clickable(
+                            onClickLabel = titleAction,
+                            role = Role.Button,
+                            onClick = dropUnlessResumed(block = onTitle),
+                        )
                         .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

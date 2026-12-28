@@ -398,13 +398,13 @@ class AppTest : WholeAppTest() {
 
     @Test
     fun `recovers from failures while browsing`() {
+        komga.broken += "/api/v1/libraries"
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
-            komga.failure = SocketTimeoutException()
             openTab("Series")
-            waitFor(hasText("Can’t reach the server.", substring = true))
+            waitFor(hasText("Komga had a problem", substring = true))
             compose.onNodeWithText("Libraries").assertDoesNotExist() // That's the title of their list, which isn't there.
-            komga.failure = null
+            komga.broken.clear()
             tap("Try again")
             waitFor("Comics")
             komga.failure = SocketTimeoutException()

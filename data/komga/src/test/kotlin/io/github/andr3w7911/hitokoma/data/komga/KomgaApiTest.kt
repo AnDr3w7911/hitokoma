@@ -308,12 +308,12 @@ class KomgaApiTest {
 
     @Test fun `asks for the books and series on Home, from every library`() = runTest {
         body = """{"content":[],"last":true}"""
-        api.startedBooks()
-        api.finishedBooks()
-        api.newBooks()
-        api.recentSeries()
-        api.lastReadSeries()
-        api.randomUnreadSeries()
+        api.startedBooks(libraryId = null)
+        api.finishedBooks(libraryId = null)
+        api.newBooks(libraryId = null)
+        api.recentSeries(libraryId = null)
+        api.lastReadSeries(libraryId = null)
+        api.randomUnreadSeries(libraryId = null)
         assertEquals(
             listOf(
                 """/komga/api/v1/books/list readProgress.readDate,desc 20 [$ready, {"readStatus":{"operator":"is","value":"IN_PROGRESS"}}]""",
@@ -327,29 +327,45 @@ class KomgaApiTest {
         )
     }
 
+    @Test fun `asks for the books and series on Home from one library`() = runTest {
+        body = """{"content":[],"last":true}"""
+        api.startedBooks("lib")
+        api.finishedBooks("lib")
+        api.newBooks("lib")
+        api.recentSeries("lib")
+        api.lastReadSeries("lib")
+        api.randomUnreadSeries("lib")
+        val inLibrary = """{"libraryId":{"operator":"is","value":"lib"}}"""
+        assertEquals(6, requests.size)
+        for (request in requests) assertTrue(request.search(), inLibrary in request.search())
+        requests.clear()
+        api.nextBooks("lib")
+        assertEquals("https://example.com/komga/api/v1/books/ondeck?library_id=lib&size=20", requests.single().url.toString())
+    }
+
     @Test fun `looks further for books with pages, without showing one twice`() = runTest {
         val novels = List(19) { book("novel$it", profile = "EPUB") }
         earlierBodies += slice(novels + book("a"), last = false)
         body = slice(listOf(book("a"), book("b")), last = true)
-        assertEquals(listOf("a", "b"), api.newBooks().map { it.id })
+        assertEquals(listOf("a", "b"), api.newBooks(libraryId = null).map { it.id })
         assertEquals(listOf("0", "1"), requests.map { it.url.parameters["page"] })
     }
 
     @Test fun `has no more books than fit in a row, and doesn't look through all the novels`() = runTest {
         body = slice(List(15) { book("${requests.size}-$it") }, last = false)
         earlierBodies += slice(List(15) { book("first$it") }, last = false)
-        assertEquals(20, api.newBooks().size)
+        assertEquals(20, api.newBooks(libraryId = null).size)
         assertEquals(2, requests.size)
         requests.clear()
         body = slice(List(20) { book("novel$it", profile = "EPUB") }, last = false)
-        assertEquals(emptyList<KomgaBook>(), api.newBooks())
+        assertEquals(emptyList<KomgaBook>(), api.newBooks(libraryId = null))
         assertEquals(5, requests.size)
     }
 
     @Test fun `finds another next book if Komga's is deleted or has no pages`() = runTest {
         earlierBodies += slice(listOf(book("a"), book("gone", deleted = true)), last = true)
         body = slice(listOf(book("novel", profile = "EPUB"), book("b"), book("c")), last = true)
-        assertEquals(listOf("a", "b"), api.nextBooks().map { it.id })
+        assertEquals(listOf("a", "b"), api.nextBooks(libraryId = null).map { it.id })
         assertEquals("https://example.com/komga/api/v1/books/ondeck?size=20", requests.first().url.toString())
         assertEquals(
             """/komga/api/v1/books/list metadata.numberSort,asc 20 [$ready, {"seriesId":{"operator":"is","value":"s"}}, {"readStatus":{"operator":"is","value":"UNREAD"}}]""",

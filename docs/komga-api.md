@@ -17,7 +17,7 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Series in one library or in all, recent ones, those read last, and random ones that weren't started | `POST /api/v1/series/list` |
 | One series, for its reading direction and how many books are left | `GET /api/v1/series/{id}` |
 | Books in a series, in one library or in all, new ones, and those started or finished | `POST /api/v1/books/list` |
-| The next book in each series with a finished one | `GET /api/v1/books/ondeck` |
+| The next book in each series with a finished one, in one library or in all | `GET /api/v1/books/ondeck` |
 | Read lists with a book in one library, or all of them | `GET /api/v1/readlists` |
 | Finding series, books and read lists by title | The same three, with a text |
 | The books in a read list | `GET /api/v1/readlists/{id}/books` |
@@ -117,6 +117,8 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
 - **The next book can be a deleted one,** or one without pages. `/books/ondeck` has the first unread book of each series,
   whatever its state, and no second choice. If the app can't open it, it searches that series for the next one it can.
   A series that's in the middle of a book isn't in `/books/ondeck` at all.
+- **A library that's gone isn't an error.** Asking for what's in it gives an empty list. The same goes for a library that
+  the user may not see any more.
 - **Komga can't leave out ebooks made of text.** A search can ask for `mediaStatus` `READY` and for a `mediaProfile`, but
   an ebook made of images has the same profile. So the app drops the others itself, and asks for more if few are left.
 - **Series can be sorted at random,** with `sort=random,asc`. The API description doesn't say so. Every request gives

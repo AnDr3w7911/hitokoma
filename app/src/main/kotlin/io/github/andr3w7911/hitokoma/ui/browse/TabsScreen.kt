@@ -3,13 +3,13 @@ package io.github.andr3w7911.hitokoma.ui.browse
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,13 +18,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaReadList
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
-import io.github.andr3w7911.hitokoma.data.local.PickedLibrary
+import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.SignOutMenu
-import io.github.andr3w7911.hitokoma.ui.TitleBar
+import org.koin.compose.viewmodel.koinViewModel
 
 private enum class Tab(@StringRes val title: Int, @DrawableRes val icon: Int) {
     Home(R.string.home, R.drawable.ic_home),
@@ -33,28 +34,35 @@ private enum class Tab(@StringRes val title: Int, @DrawableRes val icon: Int) {
     ReadLists(R.string.read_lists, R.drawable.ic_read_list),
 }
 
-/** Where the app opens. Each tab stays as the user left it. All but Home show the library the user picked. */
+/** Where the app opens. Each tab stays as the user left it, and they all show the library the user picked. */
 @Composable
 fun TabsScreen(
     onOpenBook: (book: KomgaBook, incognito: Boolean) -> Unit,
     onOpenSeries: (KomgaSeries) -> Unit,
     onOpenReadList: (KomgaReadList) -> Unit,
     onSearch: () -> Unit,
+    model: LibrariesViewModel = koinViewModel(),
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var isPicking by rememberSaveable { mutableStateOf(false) }
     val tabs = rememberSaveableStateHolder()
-    BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
+    val state by model.state.collectAsStateWithLifecycle()
+    val libraries = (state as? Load.Ready)?.value
+    val onHome by model.onHome.collectAsStateWithLifecycle()
+    val library = if (tab == Tab.Home) onHome else libraries?.picked
+    fun open(other: Tab) {
+        tab = other
+        isPicking = false
+    }
+    BackHandler(enabled = tab != Tab.Home) { open(Tab.Home) }
+    // When Android restores the app, Home shows its rows until the list is there. It shouldn't take their place then.
+    val showsRowsInstead = tab == Tab.Home && libraries == null
+    LaunchedEffect(showsRowsInstead) { if (showsRowsInstead) isPicking = false }
     Scaffold(
         topBar = {
-            val actions: @Composable RowScope.() -> Unit = {
+            LibraryTitleBar(stringResource(tab.title), libraries, library, isPicking, onPick = { isPicking = true }) {
                 SearchButton(onSearch)
                 SignOutMenu()
-            }
-            if (tab == Tab.Home) {
-                TitleBar(stringResource(tab.title), actions = actions)
-            } else {
-                LibraryTitleBar(stringResource(tab.title), isPicking, onPick = { isPicking = true }, actions)
             }
         },
         bottomBar = {
@@ -62,10 +70,7 @@ fun TabsScreen(
                 for (entry in Tab.entries) {
                     NavigationBarItem(
                         selected = entry == tab,
-                        onClick = {
-                            tab = entry
-                            isPicking = false
-                        },
+                        onClick = { open(entry) },
                         icon = { Icon(painterResource(entry.icon), contentDescription = null) },
                         label = { Text(stringResource(entry.title), textAlign = TextAlign.Center) }, // Large text needs two lines.
                     )
@@ -73,25 +78,27 @@ fun TabsScreen(
             }
         },
     ) { insets ->
-        /** [content] also gets a way to look up a library's name, which only gives one if they're all shown. */
-        @Composable
-        fun Library(content: @Composable (PickedLibrary, nameOf: (libraryId: String) -> String?) -> Unit) = InLibrary(
-            insets,
-            isPicking,
-            onDone = { isPicking = false },
-            // The other tabs show the picked library too, so they also start at the top.
-            onPicked = { (Tab.entries - Tab.Home - tab).forEach { tabs.removeState(it.name) } },
-        ) { library, libraries ->
-            content(library) { id -> if (library.id == null) libraries.nameOf(id) else null }
-        }
+        /** The name of the library that something is in, but only if they're all shown. */
+        fun nameOf(libraryId: String) = if (library?.id == null) libraries?.nameOf(libraryId) else null
 
         // By name, because the hash of the enum itself changes when Android restarts the app. Nothing would be restored.
         tabs.SaveableStateProvider(tab.name) {
-            when (tab) {
-                Tab.Home -> HomeTab(insets, onOpenBook, onOpenSeries)
-                Tab.Series -> Library { library, nameOf -> SeriesTab(library, nameOf, insets, onOpenSeries) }
-                Tab.Books -> Library { library, nameOf -> BooksTab(library, nameOf, insets, onOpenBook) }
-                Tab.ReadLists -> Library { library, _ -> ReadListsTab(library, insets, onOpenReadList) }
+            InLibrary(
+                model,
+                library,
+                insets,
+                isPicking,
+                onDone = { isPicking = false },
+                // The other tabs show the picked library too, so they also start at the top.
+                onPicked = { (Tab.entries - tab).forEach { tabs.removeState(it.name) } },
+            ) { shown ->
+                when (tab) {
+                    // If the library is gone, Komga only says that it's empty.
+                    Tab.Home -> HomeTab(shown, insets, onOpenBook, onOpenSeries, onLoad = model::refresh)
+                    Tab.Series -> SeriesTab(shown, ::nameOf, insets, onOpenSeries)
+                    Tab.Books -> BooksTab(shown, ::nameOf, insets, onOpenBook)
+                    Tab.ReadLists -> ReadListsTab(shown, insets, onOpenReadList)
+                }
             }
         }
     }
