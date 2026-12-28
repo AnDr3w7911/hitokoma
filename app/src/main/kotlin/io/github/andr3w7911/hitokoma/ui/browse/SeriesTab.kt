@@ -3,6 +3,7 @@ package io.github.andr3w7911.hitokoma.ui.browse
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.res.pluralStringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,7 +44,7 @@ private val ORDERS = mapOf(
     ListOrder.Released to R.string.order_released,
 )
 
-/** The covers of some [series], which show how many books are left when the user comes back from one. */
+/** The covers of some [series], which show how many books were read when the user comes back from one. */
 @Composable
 fun SeriesGrid(
     series: SeriesLoader,
@@ -68,9 +69,21 @@ fun SeriesGrid(
     )
 }
 
+/** The bar on the cover fills from the left for manga too, like the one on a book among those of other series. */
 @Composable
 fun seriesCaption(series: KomgaSeries, libraryName: String? = null) = Caption(
     title = series.metadata.title,
-    detail = listOfNotNull(bookCount(series.booksCount), libraryName).joinToString("\n"),
+    detail = listOfNotNull(detail(series), libraryName).joinToString("\n"),
     readState = series.readState,
 )
+
+/** How many books a series has, and how many of them were read while the user is in the middle of it. */
+@Composable
+private fun detail(series: KomgaSeries): String {
+    val books = series.booksCount
+    return when (series.readState) {
+        is ReadState.Started ->
+            pluralStringResource(R.plurals.series_in_progress, books, series.booksReadCount, books)
+        else -> bookCount(books)
+    }
+}

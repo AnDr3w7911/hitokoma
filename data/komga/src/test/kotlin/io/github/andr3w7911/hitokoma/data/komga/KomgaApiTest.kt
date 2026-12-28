@@ -117,7 +117,8 @@ class KomgaApiTest {
         val slice = api.series("lib", index = 2)
         assertTrue(slice.last)
         assertTrue(slice.content.single().rightToLeft)
-        assertEquals("Started books are left too", 5, slice.content.single().booksLeft)
+        assertEquals(4, slice.content.single().booksReadCount)
+        assertEquals(2, slice.content.single().booksInProgressCount)
         val request = requests.single()
         assertEquals(HttpMethod.Post, request.method)
         assertEquals("/komga/api/v1/series/list", request.url.encodedPath)
@@ -132,7 +133,7 @@ class KomgaApiTest {
     }
 
     @Test fun `lists the series of every library, and says which one each is in`() = runTest {
-        body = """{"content":[{"id":"0A","libraryId":"0LIB","booksCount":3,"booksReadCount":0,"metadata":{"title":"Manga"}}],"last":true}"""
+        body = """{"content":[{"id":"0A","libraryId":"0LIB","booksCount":3,"booksReadCount":0,"booksInProgressCount":0,"metadata":{"title":"Manga"}}],"last":true}"""
         assertEquals("0LIB", api.series(null, index = 0).content.single().libraryId)
         assertEquals(
             Json.parseToJsonElement("""{"condition":{"allOf":[{"deleted":{"operator":"isFalse"}}]}}"""),
@@ -357,7 +358,7 @@ class KomgaApiTest {
     }
 
     @Test fun `finds the reading direction of one series`() = runTest {
-        body = """{"id":"s/1","libraryId":"lib","booksCount":3,"booksReadCount":0,"metadata":{"title":"Manga","readingDirection":"RIGHT_TO_LEFT"}}"""
+        body = """{"id":"s/1","libraryId":"lib","booksCount":3,"booksReadCount":0,"booksInProgressCount":0,"metadata":{"title":"Manga","readingDirection":"RIGHT_TO_LEFT"}}"""
         assertTrue(api.seriesById("s/1").rightToLeft)
         assertEquals("https://example.com/komga/api/v1/series/s%2F1", requests.single().url.toString())
     }

@@ -64,6 +64,10 @@
         <item quantity="one">%1$d book</item>
         <item quantity="other">%1$d books</item>
     </plurals>
+    <plurals name="series_in_progress">
+        <item quantity="one">%1$d of %2$d read</item>
+        <item quantity="other">%1$d of %2$d read</item>
+    </plurals>
     <plurals name="book_pages">
         <item quantity="one">%1$d page</item>
         <item quantity="other">%1$d pages</item>
@@ -73,10 +77,6 @@
     <string name="book_unread">Unread</string>
     <string name="book_started">Started, %1$d%%</string>
     <string name="book_read">Read</string>
-    <plurals name="books_left">
-        <item quantity="one">%1$d left to read</item>
-        <item quantity="other">%1$d left to read</item>
-    </plurals>
     <string name="book_no_pages">No pages to show</string>
     <string name="search">Search</string>
     <string name="search_hint">Series, books and read lists</string>
