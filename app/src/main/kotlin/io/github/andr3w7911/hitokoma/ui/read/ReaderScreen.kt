@@ -4,12 +4,16 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -43,8 +47,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -52,6 +60,7 @@ import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
@@ -74,6 +83,7 @@ import io.github.andr3w7911.hitokoma.ui.Action
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
+import io.github.andr3w7911.hitokoma.ui.FADE_MILLIS
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.MoreButton
 import io.github.andr3w7911.hitokoma.ui.ScreenDirection
@@ -131,9 +141,10 @@ fun ReaderScreen(
 }
 
 /**
- * The pages, with the title on top and a slider below to go to another one. A tap hides or shows both. In guided view,
- * the whole page is shown together with them, and hiding them goes back to the panel and also hides the system bars. A
- * book that was left in guided view opens without them, at the panel the user was at.
+ * The pages, with the title on top and a slider below to go to another one. Beside it, a button shows all of them. A tap
+ * on the page hides or shows both bars. In guided view, the whole page is shown together with them, and hiding them goes
+ * back to the panel and also hides the system bars. A book that was left in guided view opens without them, at the panel
+ * the user was at.
  */
 @Composable
 private fun Book(
@@ -188,11 +199,31 @@ private fun Book(
             if (dragged) model.onLeave(null) else model.onLeave(page, panelOn(page))
         }
     }
+    fun goTo(page: Int) {
+        val from = pager.targetPage
+        if (page == from) return
+        if (page != model.jump?.from) steps.startOver(page)
+        model.onJump(from, page, panelOn(from))
+        // Right away, so that the page isn't taken for one the user turned to.
+        pager.requestScrollToPage(page)
+    }
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showAll) { showAll = false }
+    val overview = updateTransition(showAll, label = "overview")
+    // With a keyboard, the focus goes back to the button. Android would give it to the one that leaves the book.
+    val showAllFocus = remember { FocusRequester() }
+    var wasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(showAll) {
+        if (wasOpen && !showAll && pages.size > 2) showAllFocus.requestFocus()
+        wasOpen = showAll
+    }
     val scope = rememberCoroutineScope()
     model.newer?.let { newer ->
         NewerPageDialog(
             page = newer + 1,
             onGo = {
+                showAll = false
+                steps.startOver(newer)
                 scope.launch {
                     pager.scrollToPage(newer)
                     model.onWentToNewer(newer)
@@ -219,9 +250,10 @@ private fun Book(
             .background(Color.Black)
             .keepScreenOnWhileReading(
                 isPageLoaded = pager.currentPage in loaded,
-                shown = listOf(pager.currentPage, steps.savedStep(pager.currentPage), showBar, model.newer),
+                shown = listOf(pager.currentPage, steps.savedStep(pager.currentPage), showBar, showAll, model.newer),
             )
-            .arrowKeys(panelSteps, rightToLeft), // After the one above, because it keeps these keys to itself.
+            .ignoreInput { showAll != overview.currentState } // After the one above, for which it still counts.
+            .arrowKeys(panelSteps, rightToLeft), // This one also keeps these keys to itself.
     ) {
         PagedReader(
             pages = pages,
@@ -236,16 +268,20 @@ private fun Book(
                 },
             ),
             onTap = {
-                showBar = !showBar
-                if (!showBar) steps.goToPanel(pager.currentPage)
+                // The page waits for a second tap before this. The user may have opened the overview meanwhile.
+                if (!showAll) {
+                    showBar = !showBar
+                    if (!showBar) steps.goToPanel(pager.currentPage)
+                }
             },
             onLoaded = { index, isLoaded -> if (isLoaded) loaded += index else loaded -= index },
+            modifier = if (showAll) Modifier.covered() else Modifier,
             steps = panelSteps,
         )
         AnimatedVisibility(canTurn, Modifier.align(Alignment.BottomEnd), enter = fadeIn(), exit = fadeOut()) {
             TurnButton(onTurn = { direction = it })
         }
-        AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(showBar && !showAll, enter = fadeIn(), exit = fadeOut()) {
             TitleBar(title, onBack) {
                 if (incognito) {
                     Icon(painterResource(R.drawable.ic_incognito), stringResource(R.string.incognito), Modifier.padding(end = 8.dp))
@@ -257,28 +293,56 @@ private fun Book(
                 if (!incognito) MoreButton(actions)
             }
         }
-        AnimatedVisibility(showBar, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-            if (pages.size > 2) PageSlider(
+        AnimatedVisibility(showBar && !showAll, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+            if (pages.size > 2) SkimBar(
                 page = pager.currentPage,
                 pageCount = pages.size,
                 rightToLeft = rightToLeft,
                 cameFrom = model.jump?.from,
                 loadThumbnail = { thumbnails.load(book.thumbnails[it]) },
-                onGo = { page ->
-                    val from = pager.targetPage
-                    if (page != from) {
-                        model.onJump(from, page, panelOn(from))
-                        // Right away, so that the page isn't taken for one the user turned to.
-                        pager.requestScrollToPage(page)
-                    }
-                },
+                onGo = ::goTo,
+                onShowAll = { showAll = true },
+                showAllFocus = showAllFocus,
                 modifier = Modifier
                     .safeDrawingPadding() // Above Android's own buttons, and clear of a camera cutout.
                     .padding(16.dp),
             )
         }
+        overview.AnimatedVisibility({ it }, enter = fadeIn(tween(FADE_MILLIS)), exit = fadeOut(tween(FADE_MILLIS))) {
+            PageOverview(
+                urls = book.thumbnails,
+                current = pager.currentPage,
+                rightToLeft = rightToLeft,
+                thumbnails = thumbnails,
+                onGo = {
+                    goTo(it)
+                    showAll = false
+                },
+                onClose = { showAll = false },
+            )
+        }
     }
 }
+
+/** For what's under something that fills the screen. Neither a key nor a screen reader gets there. */
+private fun Modifier.covered() = clearAndSetSemantics {}
+    .focusProperties { onEnter = { cancelFocusChange() } }
+    .focusGroup()
+
+/**
+ * For while something fades in or out where the user just tapped. The second tap of a double tap would count on what's
+ * there now, and so would a key that's pressed twice. The back key isn't meant for something on the screen.
+ */
+private fun Modifier.ignoreInput(isIgnoring: () -> Boolean) = this
+    .onPreviewKeyEvent { isIgnoring() && it.key != Key.Back }
+    .pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val touches = awaitPointerEvent(PointerEventPass.Initial).changes
+                if (isIgnoring()) touches.forEach { it.consume() }
+            }
+        }
+    }
 
 /** A finger that touched, moved or left the screen, or a key press. Each one is new, also if it's the same as the last. */
 private class Touch(val isDown: Boolean)

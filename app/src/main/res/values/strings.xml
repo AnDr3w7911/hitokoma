@@ -85,6 +85,9 @@
     <string name="reader_position">%1$d of %2$d</string>
     <string name="reader_go_to_page">Go to page</string>
     <string name="reader_go_back">Back to page %1$d</string>
+    <string name="reader_all_pages">All pages</string>
+    <string name="reader_page">Page %1$d</string>
+    <string name="reader_scroll_to_page">Scroll to page</string>
     <string name="incognito">Incognito</string>
     <string name="newer_page">Go to page %1$d?</string>
     <string name="newer_page_help">You got further in this book on another device.</string>

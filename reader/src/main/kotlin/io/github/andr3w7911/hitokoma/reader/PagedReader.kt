@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -203,7 +204,9 @@ fun Modifier.arrowKeys(steps: PanelSteps?, rightToLeft: Boolean) = onPreviewKeyE
 private fun rememberZoom(isOffScreen: () -> Boolean): ZoomableState {
     val zoom = rememberZoomableState(ZoomSpec(maxZoomFactor = MAX_ZOOM), hardwareShortcutsSpec = HardwareShortcutsSpec.Disabled)
     // The page's `size`, and what's in the middle of the screen, from 0 to 1 across and down.
-    var lastSeen by rememberSaveable { mutableStateOf<List<Float>?>(null) }
+    // Nothing is saved of a page that went off the screen at once, because the user went to another part of the book.
+    val saver = Saver<List<Float>?, List<Float>>(save = { seen -> seen.takeUnless { isOffScreen() } }, restore = { it })
+    var lastSeen by rememberSaveable(stateSaver = saver) { mutableStateOf(null) }
     LaunchedEffect(zoom) {
         launch {
             // A touch can cancel the reset. With `collect`, that would also be the end of this.
@@ -216,8 +219,8 @@ private fun rememberZoom(isOffScreen: () -> Boolean): ZoomableState {
 
         fun page() = with(zoom.coordinateSystem) { contentBounds(clipToViewport = false).rectIn(CoordinateSpace.Viewport) }
         val goBack = launch { // On its own, because a touch can cancel this too.
+            zoom.resetZoom(snap())
             lastSeen?.let { (size, x, y) ->
-                zoom.resetZoom(snap())
                 val middle = SpatialOffset(page().run { Offset(left + width * x, top + height * y) }, CoordinateSpace.Viewport)
                 zoom.zoomBy(size, ZoomFocalPoint.moveToViewportCenter(middle), snap())
             }
