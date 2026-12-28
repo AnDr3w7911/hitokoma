@@ -23,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.job
@@ -124,8 +125,17 @@ class BookLoader(
     itemOf = { it },
     ask = { api.book(it) },
     keep = keep,
-    fetch = fetch,
+    fetch = { index ->
+        // When Android restored the app in the reader, this list is only made once the user goes back.
+        progress.awaitSent(limit = ProgressSaver.OPENING_LIMIT)
+        fetch(index)
+    },
 ) {
+    override fun onShown() {
+        changed += progress.touchedBooks.replayCache // Another device may get further in the last one.
+        super.onShown()
+    }
+
     fun markRead(book: KomgaBook) {
         progress.markRead(book.id)
         refresh(book.id)
@@ -168,17 +178,12 @@ abstract class ProgressLoader<T>(
     fetch: suspend (index: Int) -> KomgaSlice<T>,
 ) {
     private val loader = ListLoader<Covered<T>>(scope, { id(it.item) }, { keep(it.item) }) { index ->
-        // When Android restored the app in the reader, this list is only made once the user goes back.
-        progress.awaitSent(limit = ProgressSaver.OPENING_LIMIT)
         fetch(index).withCovers(coverUrl)
     }
     val state = loader.state
 
     /** The books that may have been read further since they were listed, from this list or from anywhere else. */
-    private val changed = progress.unsentBooks.toMutableSet()
-
-    /** The one the user opened or marked last. It's always asked about: another device may get further in it. */
-    private var last: String? = null
+    protected val changed = progress.unsentBooks.toMutableSet()
 
     /** By book. */
     private val refreshes = mutableMapOf<String, Job>()
@@ -188,20 +193,18 @@ abstract class ProgressLoader<T>(
 
     init {
         scope.launch {
-            progress.touchedBooks.collect {
-                changed += it
-                last = it
-            }
+            val touched = progress.touchedBooks
+            touched.drop(touched.replayCache.size).collect { changed += it } // The list is newer than the last one.
         }
     }
 
     fun loadMore() = loader.loadMore()
 
     /** Has to be called each time the user gets to see the list. */
-    fun onShown() = (changed + setOfNotNull(last)).forEach { refresh(it) }
+    open fun onShown() = changed.toList().forEach { refresh(it) }
 
     /** Shows what Komga knows about a book's item once it has the last change to that book. */
-    protected fun refresh(bookId: String) {
+    fun refresh(bookId: String) {
         refreshes[bookId]?.cancel() // Its answer would be older.
         refreshes[bookId] = scope.launch {
             try {

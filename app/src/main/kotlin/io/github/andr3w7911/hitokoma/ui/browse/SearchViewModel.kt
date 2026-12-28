@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.andr3w7911.hitokoma.ProgressSaver
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
+import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.komga.KomgaReadList
 import io.github.andr3w7911.hitokoma.ui.ListLoader
@@ -37,6 +38,16 @@ class Found(val text: String, scope: CoroutineScope, api: KomgaApi, progress: Pr
 
     /** Loads the start of all lists at once. Waits until each has something to show, has nothing at all, or failed. */
     suspend fun awaitAll() = listOf(series.state, books.state, readLists.state).forEach { list -> list.first { !it.loading } }
+
+    fun markRead(book: KomgaBook) {
+        books.markRead(book)
+        series.refresh(book.id) // It may be on the same screen.
+    }
+
+    fun markUnread(book: KomgaBook) {
+        books.markUnread(book)
+        series.refresh(book.id)
+    }
 
     fun retry() {
         series.loadMore()

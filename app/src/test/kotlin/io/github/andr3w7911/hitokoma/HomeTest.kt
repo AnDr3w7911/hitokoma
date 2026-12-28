@@ -261,11 +261,13 @@ class HomeTest : WholeAppTest() {
             waitForRow("Discover", "Space / Patrol?: 3 books", "Zebra: 1 book")
             scenario.moveToState(Lifecycle.State.CREATED)
             komga.progress["strip"] = FakeKomga.Progress(1, completed = true)
+            komga.progress["novel"] = FakeKomga.Progress(312, completed = true) // The app can't open that one.
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitForRow("Recently finished", "Zebra: Strip", "Manga: Volume 3")
             waitForRow("Discover", "Space / Patrol?: 3 books", "Zebra: 1 book")
             for (row in listOf("Discover", "Recent series")) {
                 waitFor(inRow(row) and hasText("Zebra") and hasStateDescription("Read"))
+                waitFor(inRow(row) and hasText("Space / Patrol?") and hasStateDescription("2 left to read"))
             }
             assertEquals(1, komga.randomPicks)
         }

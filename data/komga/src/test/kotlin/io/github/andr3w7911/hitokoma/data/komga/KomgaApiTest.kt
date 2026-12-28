@@ -266,6 +266,7 @@ class KomgaApiTest {
         api.finishedBooks()
         api.newBooks()
         api.recentSeries()
+        api.lastReadSeries()
         api.randomUnreadSeries()
         assertEquals(
             listOf(
@@ -273,6 +274,7 @@ class KomgaApiTest {
                 """/komga/api/v1/books/list readProgress.readDate,desc 20 [$ready, {"readStatus":{"operator":"is","value":"READ"}}]""",
                 "/komga/api/v1/books/list createdDate,desc 20 [$ready]",
                 "/komga/api/v1/series/list lastModified,desc 20 []",
+                "/komga/api/v1/series/list readDate,desc 20 []",
                 """/komga/api/v1/series/list random,asc 20 [{"readStatus":{"operator":"is","value":"UNREAD"}}]""",
             ),
             requests.map { it.search() },

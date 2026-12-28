@@ -379,6 +379,9 @@ class FakeKomga(apiKey: String) {
         val sorted = when (sort) {
             "metadata.titleSort,asc" -> found
             "lastModified,desc" -> found.reversed()
+            "readDate,desc" -> found.sortedByDescending { series ->
+                books.filter { it.seriesId == series.id }.mapNotNull { progress[it.id]?.lastModified }.maxOrNull() ?: Instant.MIN
+            }
             "random,asc" -> found.also { randomPicks++ }
             null if search != null -> found
             else -> error("Can't sort by $sort")

@@ -25,6 +25,7 @@ import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.ui.ReadBar
+import kotlin.math.roundToInt
 
 /** How far the user got in a book or a series. */
 sealed interface ReadState {
@@ -61,7 +62,7 @@ val KomgaSeries.readState: ReadState?
 @Composable
 fun readStateText(state: ReadState): String = when (state) {
     ReadState.Unread -> stringResource(R.string.book_unread)
-    is ReadState.Started -> stringResource(R.string.book_started, (state.part * 100).toInt())
+    is ReadState.Started -> stringResource(R.string.book_started, (state.part * 100).roundToInt().coerceAtMost(99))
     is ReadState.Left -> pluralStringResource(R.plurals.books_left, state.books, state.books)
     ReadState.Finished -> stringResource(R.string.book_read)
 }

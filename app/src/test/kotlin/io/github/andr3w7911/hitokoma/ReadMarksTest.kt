@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma
 
+import android.os.Looper
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -27,6 +28,8 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
+import java.util.concurrent.TimeUnit
 
 /** What the covers show about how far the user got, and what screen readers say about that, in the real app. */
 class ReadMarksTest : WholeAppTest() {
@@ -80,6 +83,7 @@ class ReadMarksTest : WholeAppTest() {
     fun `a book is unread, started or read, also when the app can't open it`() {
         komga.progress["two"] = FakeKomga.Progress(1) // It was fine until its file was replaced by a broken one.
         komga.progress["novel"] = FakeKomga.Progress(312, completed = true)
+        komga.progress["volume2"] = FakeKomga.Progress(43) // That's 23.9%.
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             openComics()
@@ -91,7 +95,7 @@ class ReadMarksTest : WholeAppTest() {
             goBack()
             tap("Manga")
             waitForState(cover("Volume 1"), "Unread")
-            waitForState(cover("Volume 2") and hasText("Page 42 of 180"), "Started, 23%")
+            waitForState(cover("Volume 2") and hasText("Page 43 of 180"), "Started, 24%")
             waitForState(cover("Volume 3") and hasText("190 pages"), "Read")
             waitUntil { corner(cover("Volume 3")).second > 0.2f }
             assertEquals("There's no mark on an unread book", 0f to 0f, corner(cover("Volume 1")))
@@ -197,6 +201,52 @@ class ReadMarksTest : WholeAppTest() {
     }
 
     @Test
+    fun `marking a book in the search also changes its series there`() {
+        komga.rename("volume", "Manga 1")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            search("manga")
+            waitForState(cover("Manga") and inRow("Series"), "2 left to read")
+            holdAndTap("Manga 1", "Mark as read")
+            waitForState(cover("Manga") and inRow("Series"), "1 left to read")
+            holdAndTap("Manga 1", "Mark as unread")
+            waitForState(cover("Manga") and inRow("Series"), "2 left to read")
+        }
+    }
+
+    @Test
+    fun `the search finds series without waiting for a page that takes long to save`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitFor(hasText("Strip"))
+            komga.readyToSave = CompletableDeferred()
+            holdAndTap("Strip", "Mark as read")
+            search("zebra")
+            repeat(2) { // Once to stop typing, and once for the longest that the search waits for all of its lists.
+                waitABit()
+                shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS)
+            }
+            waitABit()
+            compose.onNode(cover("Zebra") and hasStateDescription("1 left to read")).assertExists()
+            komga.readyToSave.complete(Unit)
+            waitForState(cover("Zebra"), "Read")
+        }
+    }
+
+    @Test
+    fun `the search doesn't ask about a book that was read before`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            holdAndTap("Strip", "Mark as read")
+            sentProgress("strip")
+            search("zebra")
+            waitForState(cover("Zebra"), "Read")
+            waitABit()
+            assertEquals(emptyList<String>(), komga.toldAbout)
+        }
+    }
+
+    @Test
     fun `Discover keeps its series, but shows what's left of them`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             val series = cover("Space / Patrol?") and inRow("Discover")
@@ -246,18 +296,22 @@ class ReadMarksTest : WholeAppTest() {
             waitForState(cover("Zebra"), "1 left to read")
             openTab("Home")
             waitForState(discovered("Space / Patrol?"), "3 left to read")
-            komga.broken += "/api/v1/series/ser"
-            for (book in listOf("one", "strip")) komga.progress[book] = FakeKomga.Progress(1, completed = true)
-            comeBack()
-            waitForState(discovered("Zebra"), "Read")
-            waitForState(discovered("Space / Patrol?"), "3 left to read")
-            komga.broken.clear()
+            komga.progress["one"] = FakeKomga.Progress(3, completed = true)
             comeBack()
             waitForState(discovered("Space / Patrol?"), "2 left to read")
+            komga.broken += "/api/v1/series/ser"
+            komga.fillLibrary("usb", count = 20) // So many series were read later that this one isn't among the last.
+            for (number in 1..20) komga.progress["usb$number-book"] = FakeKomga.Progress(1, completed = true)
+            komga.progress["strip"] = FakeKomga.Progress(1, completed = true)
+            komga.progress.remove("one")
+            comeBack()
+            waitForState(discovered("Zebra"), "Read")
+            waitForState(discovered("Space / Patrol?"), "2 left to read")
+            komga.broken.clear()
+            comeBack()
+            waitForState(discovered("Space / Patrol?"), "3 left to read")
 
             openTab("Books")
-            holdAndTap("Issue 1\n3 pages", "Mark as unread")
-            waitForState(cover("Issue 1\n3 pages"), "Unread")
             holdAndTap("Issue 1\n3 pages", "Mark as read")
             waitForState(cover("Issue 1\n3 pages"), "Read")
             komga.broken += "/api/v1/series/ser"

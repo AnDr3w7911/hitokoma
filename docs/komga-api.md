@@ -14,7 +14,7 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Removing that key when signing out | `DELETE /api/v2/users/me/api-keys/{id}` |
 | Checking an address and key before saving them | `GET /api/v2/users/me` |
 | Libraries | `GET /api/v1/libraries` |
-| Series in one library or in all, recent ones, and random ones that weren't started | `POST /api/v1/series/list` |
+| Series in one library or in all, recent ones, those read last, and random ones that weren't started | `POST /api/v1/series/list` |
 | One series, for its reading direction and how many books are left | `GET /api/v1/series/{id}` |
 | Books in a series, in one library or in all, new ones, and those started or finished | `POST /api/v1/books/list` |
 | The next book in each series with a finished one | `GET /api/v1/books/ondeck` |
@@ -113,6 +113,8 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   an ebook made of images has the same profile. So the app drops the others itself, and asks for more if few are left.
 - **Series can be sorted at random,** with `sort=random,asc`. The API description doesn't say so. Every request gives
   another order, so it only works for a list that's loaded in one go. Books can't be sorted that way.
+- **Series can be sorted by when they were read,** with `sort=readDate,desc`. The API description leaves that out too. What
+  counts is the book in it that was read last, on any device. Series that weren't started come at the end.
 - **Books can be sorted by their series,** with `sort=series,metadata.numberSort,asc`, where `asc` counts for both. The
   API description doesn't mention `series` either, but Komga's web page uses it. It's the sort title of the series.
 - **An unknown sort order isn't an error.** Komga leaves it out and answers in whatever order it likes.

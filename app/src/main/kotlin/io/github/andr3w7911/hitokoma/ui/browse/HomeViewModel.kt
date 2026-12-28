@@ -10,7 +10,6 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.ui.Load
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -88,8 +87,7 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
         val added = row(old?.added) { api.newBooks().withCovers() }
         val recentSeries = row(old?.recentSeries) { api.recentSeries().withCovers() }
         val finished = row(old?.finished) { api.finishedBooks().withCovers() }
-        val picked = discover?.let { upToDate(it, finished.await()) }
-            ?: row(null) { api.randomUnreadSeries().withCovers() }.await()
+        val picked = row(discover) { discover?.let { upToDate(it) } ?: api.randomUnreadSeries().withCovers() }.await()
         discover = picked.ifEmpty { null } // Komga may still be looking for the first ones.
         val rows = HomeRows(started.await(), next.await(), added.await(), recentSeries.await(), picked, finished.await())
         failure?.let { if (!hasLoaded || rows.isEmpty) throw it }
@@ -97,22 +95,23 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
     }
 
     /**
-     * The series that were [picked], with how many of their books are left by now. No book in them was read when they were
-     * picked. So it only asks about those with one of the [finished] books, and about those that had one before, because
-     * that can be marked as unread. A series stays as it was if Komga can't tell.
+     * The series that were [picked], with how many of their books are left by now. The ones the user has read in since are
+     * among those they read in last. One with a finished book may be missing there, because it was marked as unread again.
      */
-    private suspend fun upToDate(picked: List<Covered<KomgaSeries>>, finished: List<Covered<KomgaBook>>) = coroutineScope {
-        val read = finished.map { it.item.seriesId }.toSet()
-        picked.map {
-            async {
-                if (it.item.id !in read && it.item.booksReadCount == 0) return@async it
-                try {
-                    it.copy(item = api.seriesById(it.item.id))
+    private suspend fun upToDate(picked: List<Covered<KomgaSeries>>): List<Covered<KomgaSeries>> {
+        val lastRead = api.lastReadSeries().associateBy { it.id }
+        return picked.map {
+            val id = it.item.id
+            when {
+                id in lastRead -> it.copy(item = lastRead.getValue(id))
+                it.item.booksReadCount == 0 -> it
+                else -> try {
+                    it.copy(item = api.seriesById(id))
                 } catch (_: KomgaException) {
-                    it
+                    it // Komga may not have the series any more. The others are still right.
                 }
             }
-        }.awaitAll()
+        }
     }
 
     @JvmName("booksWithCovers")
