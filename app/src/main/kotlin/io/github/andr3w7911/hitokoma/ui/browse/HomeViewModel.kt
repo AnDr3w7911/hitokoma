@@ -10,6 +10,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.ui.Load
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,13 +41,6 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
 
     /** Kept, because Komga picks other ones each time. A cover the user has noticed should still be there later. */
     private var discover: List<Covered<KomgaSeries>>? = null
-
-    /** The books the user opened, read or marked since Komga was asked about the series in [discover]. */
-    private val touched = mutableListOf<String>()
-
-    init {
-        viewModelScope.launch { progress.touchedBooks.collect { touched += it } }
-    }
 
     /**
      * Has to be called each time Home is shown, because the user may have read something, here or on another device. The
@@ -94,22 +88,31 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
         val added = row(old?.added) { api.newBooks().withCovers() }
         val recentSeries = row(old?.recentSeries) { api.recentSeries().withCovers() }
         val finished = row(old?.finished) { api.finishedBooks().withCovers() }
-        val picked = discover?.takeIf { touched.isEmpty() } ?: row(discover) { discoverSeries() }.await()
+        val picked = discover?.let { upToDate(it, finished.await()) }
+            ?: row(null) { api.randomUnreadSeries().withCovers() }.await()
         discover = picked.ifEmpty { null } // Komga may still be looking for the first ones.
         val rows = HomeRows(started.await(), next.await(), added.await(), recentSeries.await(), picked, finished.await())
         failure?.let { if (!hasLoaded || rows.isEmpty) throw it }
         rows
     }
 
-    /** Picks some series, or gets the ones again that have a book in [touched]. */
-    private suspend fun discoverSeries(): List<Covered<KomgaSeries>> {
-        val asked = touched.toList()
-        val series = discover?.let { picked ->
-            val changed = asked.distinct().map { api.book(it).seriesId }
-            picked.map { if (it.item.id in changed) it.copy(item = api.seriesById(it.item.id)) else it }
-        } ?: api.randomUnreadSeries().withCovers()
-        touched.subList(0, asked.size).clear() // The user may have opened another one meanwhile.
-        return series
+    /**
+     * The series that were [picked], with how many of their books are left by now. No book in them was read when they were
+     * picked. So it only asks about those with one of the [finished] books, and about those that had one before, because
+     * that can be marked as unread. A series stays as it was if Komga can't tell.
+     */
+    private suspend fun upToDate(picked: List<Covered<KomgaSeries>>, finished: List<Covered<KomgaBook>>) = coroutineScope {
+        val read = finished.map { it.item.seriesId }.toSet()
+        picked.map {
+            async {
+                if (it.item.id !in read && it.item.booksReadCount == 0) return@async it
+                try {
+                    it.copy(item = api.seriesById(it.item.id))
+                } catch (_: KomgaException) {
+                    it
+                }
+            }
+        }.awaitAll()
     }
 
     @JvmName("booksWithCovers")

@@ -44,7 +44,9 @@ val KomgaBook.readState: ReadState
     get() {
         val saved = readProgress ?: return ReadState.Unread
         if (saved.completed) return ReadState.Finished
-        return ReadState.Started(if (media.pagesCount > 0) saved.page.toFloat() / media.pagesCount else 0f)
+        // The file may have been replaced by one with fewer pages, or with none.
+        val part = if (media.pagesCount > 0) saved.page.toFloat() / media.pagesCount else 0f
+        return ReadState.Started(part.coerceAtMost(1f))
     }
 
 /** Null for a series without books. */

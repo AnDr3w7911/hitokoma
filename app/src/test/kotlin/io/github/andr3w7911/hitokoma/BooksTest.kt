@@ -355,11 +355,11 @@ class BooksTest : WholeAppTest() {
             openTabOf("USB stick", tab = "Books")
             waitFor(cover("Strip"))
             markAsReadFromHome("Issue 1")
-            waitUntil { komga.toldAbout == listOf("one") } // Home asks which series it's in, for Discover.
+            waitUntil { komga.progress["one"]?.completed == true }
             openTab("Books")
             waitFor(cover("Strip"))
             waitABit()
-            assertEquals(listOf("one"), komga.toldAbout)
+            assertEquals(emptyList<String>(), komga.toldAbout)
         }
     }
 

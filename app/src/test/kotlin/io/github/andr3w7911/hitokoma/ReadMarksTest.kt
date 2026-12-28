@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -215,6 +216,57 @@ class ReadMarksTest : WholeAppTest() {
             goBack()
             waitForState(series, "3 left to read")
             assertEquals(1, komga.randomPicks)
+        }
+    }
+
+    @Test
+    fun `Discover shows a book that took long to save, also when the app was just opened`() {
+        val series = cover("Zebra") and inRow("Discover")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitForState(series, "1 left to read")
+            komga.readyToSave = CompletableDeferred()
+            holdAndTap("Strip", "Mark as read")
+            compose.waitForIdle()
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForState(series, "1 left to read") // It doesn't wait forever.
+            komga.readyToSave.complete(Unit)
+            waitForState(series, "Read")
+        }
+    }
+
+    @Test
+    fun `a series stays as it was while Komga can't say what's left of it, and doesn't hold up the others`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun comeBack() = scenario.moveToState(Lifecycle.State.STARTED).moveToState(Lifecycle.State.RESUMED)
+            fun discovered(title: String) = cover(title) and inRow("Discover")
+            signIn()
+            openComics()
+            waitForState(cover("Zebra"), "1 left to read")
+            openTab("Home")
+            waitForState(discovered("Space / Patrol?"), "3 left to read")
+            komga.broken += "/api/v1/series/ser"
+            for (book in listOf("one", "strip")) komga.progress[book] = FakeKomga.Progress(1, completed = true)
+            comeBack()
+            waitForState(discovered("Zebra"), "Read")
+            waitForState(discovered("Space / Patrol?"), "3 left to read")
+            komga.broken.clear()
+            comeBack()
+            waitForState(discovered("Space / Patrol?"), "2 left to read")
+
+            openTab("Books")
+            holdAndTap("Issue 1\n3 pages", "Mark as unread")
+            waitForState(cover("Issue 1\n3 pages"), "Unread")
+            holdAndTap("Issue 1\n3 pages", "Mark as read")
+            waitForState(cover("Issue 1\n3 pages"), "Read")
+            komga.broken += "/api/v1/series/ser"
+            openTab("Series")
+            waitABit()
+            waitForState(cover("Space / Patrol?"), "3 left to read")
+            komga.broken.clear()
+            comeBack()
+            waitForState(cover("Space / Patrol?"), "2 left to read")
         }
     }
 }

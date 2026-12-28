@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
@@ -263,6 +264,9 @@ class HomeTest : WholeAppTest() {
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitForRow("Recently finished", "Zebra: Strip", "Manga: Volume 3")
             waitForRow("Discover", "Space / Patrol?: 3 books", "Zebra: 1 book")
+            for (row in listOf("Discover", "Recent series")) {
+                waitFor(inRow(row) and hasText("Zebra") and hasStateDescription("Read"))
+            }
             assertEquals(1, komga.randomPicks)
         }
     }

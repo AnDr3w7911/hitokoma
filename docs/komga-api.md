@@ -21,7 +21,7 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Read lists with a book in one library, or all of them | `GET /api/v1/readlists` |
 | Finding series, books and read lists by title | The same three, with a text |
 | The books in a read list | `GET /api/v1/readlists/{id}/books` |
-| How far a book was read | `GET /api/v1/books/{id}` |
+| How far a book was read, and which series it's in | `GET /api/v1/books/{id}` |
 | Saving how far a book was read, or marking it as read | `PATCH /api/v1/books/{id}/read-progress` |
 | Marking a book as unread, or resetting its progress | `DELETE /api/v1/books/{id}/read-progress` |
 | A book's page list | `GET /api/v1/books/{id}/pages` |
