@@ -301,8 +301,8 @@ class KomgaApiTest {
 
     private val ready = """{"mediaStatus":{"operator":"is","value":"READY"}}"""
 
-    private fun book(id: String, profile: String = "DIVINA", deleted: Boolean = false) =
-        """{"id":"$id","libraryId":"lib","seriesId":"s","seriesTitle":"S","media":{"status":"READY","pagesCount":9,"mediaProfile":"$profile"},"metadata":{"title":"$id"},"deleted":$deleted}"""
+    private fun book(id: String, profile: String = "DIVINA", deleted: Boolean = false, number: Float = 1f) =
+        """{"id":"$id","libraryId":"lib","seriesId":"s","seriesTitle":"S","media":{"status":"READY","pagesCount":9,"mediaProfile":"$profile"},"metadata":{"title":"$id","numberSort":$number},"deleted":$deleted}"""
 
     private fun slice(books: List<String>, last: Boolean) = """{"content":[${books.joinToString(",")}],"last":$last}"""
 
@@ -371,6 +371,65 @@ class KomgaApiTest {
             """/komga/api/v1/books/list metadata.numberSort,asc 20 [$ready, {"seriesId":{"operator":"is","value":"s"}}, {"readStatus":{"operator":"is","value":"UNREAD"}}]""",
             requests.last().search(),
         )
+    }
+
+    private suspend fun nextInSeries(id: String, number: Float): String? {
+        val current = KomgaBook(id, "lib", "s", "S", KomgaBook.Media("READY"), KomgaBook.Metadata(id, number))
+        return api.nextInSeries(current)?.id
+    }
+
+    @Test fun `finds the next book in a series, also if it has the same number`() = runTest {
+        body = slice(listOf(book("a"), book("annual"), book("b", number = 2f)), last = true)
+        assertEquals("annual", nextInSeries("a", number = 1f))
+        assertEquals("b", nextInSeries("annual", number = 1f))
+        assertEquals("If this one is deleted", "b", nextInSeries("gone", number = 1f))
+        val request = requests.first()
+        assertEquals(listOf("metadata.numberSort,asc", "name,asc"), request.url.parameters.getAll("sort"))
+        val fromHere = """{"anyOf":[{"numberSort":{"operator":"is","value":1.0}},{"numberSort":{"operator":"greaterThan","value":1.0}}]}"""
+        assertEquals(
+            """/komga/api/v1/books/list metadata.numberSort,asc 20 [{"seriesId":{"operator":"is","value":"s"}}, $fromHere]""",
+            request.search(),
+        )
+    }
+
+    @Test fun `skips books without pages when it looks for the next in a series, however many there are`() = runTest {
+        val novels = List(19) { book("novel$it", profile = "EPUB", number = 2f + it) }
+        earlierBodies += slice(listOf(book("a")) + novels, last = false)
+        body = slice(listOf(book("novel", profile = "EPUB", number = 21f), book("b", number = 22f)), last = true)
+        assertEquals("b", nextInSeries("a", number = 1f))
+        assertEquals(listOf("0", "1"), requests.map { it.url.parameters["page"] })
+        assertNull(nextInSeries("b", number = 22f))
+    }
+
+    private val readList = KomgaReadList("l/1", "List", bookIds = listOf("a", "gone", "novel", "b"))
+
+    @Test fun `finds the next book in a read list that isn't deleted and has pages`() = runTest {
+        earlierBodies += listOf(book("gone", deleted = true), book("novel", profile = "EPUB"))
+        body = book("b")
+        assertEquals("b", api.nextInReadList(readList, "a")?.id)
+        assertEquals(
+            listOf("a", "gone", "novel").map { "https://example.com/komga/api/v1/readlists/l%2F1/books/$it/next" },
+            requests.map { it.url.toString() },
+        )
+    }
+
+    @Test fun `doesn't ask a server for the next book forever`() = runTest {
+        body = book("gone", deleted = true)
+        assertNull(api.nextInReadList(readList, "a"))
+        assertEquals(4, requests.size)
+    }
+
+    @Test fun `has no next book at the end of a read list, but a failure isn't the end`() {
+        status = HttpStatusCode.NotFound
+        assertNull(runBlocking { api.nextInReadList(readList, "b") })
+        status = HttpStatusCode.InternalServerError
+        assertThrows(KomgaException.ServerError::class.java) { runBlocking { api.nextInReadList(readList, "b") } }
+    }
+
+    @Test fun `asks for one read list`() = runTest {
+        body = """{"id":"l/1","name":"List","summary":"","ordered":true,"bookIds":["a","gone","novel","b"],"filtered":false}"""
+        assertEquals(readList, api.readList("l/1"))
+        assertEquals("https://example.com/komga/api/v1/readlists/l%2F1", requests.single().url.toString())
     }
 
     @Test fun `finds the reading direction of one series`() = runTest {

@@ -11,9 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
 @Composable
-fun HitokomaTheme(content: @Composable () -> Unit) {
+fun HitokomaTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val darkTheme = isSystemInDarkTheme()
     val hasDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val colorScheme = when {
         hasDynamicColor && darkTheme -> dynamicDarkColorScheme(context)

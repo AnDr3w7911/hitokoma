@@ -266,6 +266,21 @@ class ReaderViewModel(
     }
 
     /**
+     * Has to be called when the user gets to the end of the book, which comes after the last page. They've read that page
+     * then, also if they only went there to look.
+     */
+    fun onEndShown() {
+        val last = (state.value as? Load.Ready)?.value?.pages?.lastIndex ?: return
+        onPageShown(last)
+        val page = numberAt(last)
+        if (marked || finished || page == null) return
+        jump = jump?.copy(readOn = true)
+        readAt(page, isNext = page == reached)
+        saveReached(page)
+        finished = true
+    }
+
+    /**
      * Has to be called right before the user goes from one page to another part of the book, or back. [panel] is the one
      * they were at, which is null without guided view.
      *

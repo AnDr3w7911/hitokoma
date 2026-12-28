@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma.ui
 
+import android.content.pm.ActivityInfo
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -58,8 +59,19 @@ internal data class FoundRoute(val kind: FoundKind, val text: String = "")
 @Serializable
 internal data class ReadListRoute(val readListId: String, val title: String = "")
 
+/**
+ * A book opened from the read list with the ID [readListId] goes on in that list. One that comes after another starts
+ * [atPanels] if the user was reading those, with the screen turned to the same [direction].
+ */
 @Serializable
-internal data class ReaderRoute(val bookId: String, val incognito: Boolean, val title: String = "")
+internal data class ReaderRoute(
+    val bookId: String,
+    val incognito: Boolean,
+    val title: String = "",
+    val readListId: String? = null,
+    val atPanels: Boolean = false,
+    val direction: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
+)
 
 /** Shows the sign-in screen until a server is saved, then the comics on it. */
 @Composable
@@ -140,11 +152,19 @@ private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownload
         }
         composable<ReadListRoute> { entry ->
             val route = entry.toRoute<ReadListRoute>()
-            ReadListScreen(route.readListId, route.title, onOpen = openBook, onBack = nav::navigateUp)
+            val openInList = { book: KomgaBook, incognito: Boolean ->
+                nav.navigate(ReaderRoute(book.id, incognito, book.metadata.title, route.readListId))
+            }
+            ReadListScreen(route.readListId, route.title, onOpen = openInList, onBack = nav::navigateUp)
         }
         composable<ReaderRoute> { entry ->
             val route = entry.toRoute<ReaderRoute>()
-            ReaderScreen(route.bookId, route.title, route.incognito, onBack = nav::navigateUp)
+            ReaderScreen(
+                route,
+                // It takes this book's place, so that going back leads to where the first one was opened.
+                onGoOn = { nav.navigate(it) { popUpTo<ReaderRoute> { inclusive = true } } },
+                onBack = nav::navigateUp,
+            )
         }
     }
 }

@@ -12,6 +12,7 @@ import io.github.andr3w7911.hitokoma.ui.browse.HomeViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.LibraryBooksViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.ReadListsViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
+import io.github.andr3w7911.hitokoma.ui.read.NextBookViewModel
 import io.github.andr3w7911.hitokoma.ui.read.ReaderViewModel
 import io.ktor.client.HttpClientConfig
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +47,7 @@ class AppModuleTest {
                 definition<BooksViewModel>(BookList::class),
                 definition<FoundViewModel>(String::class),
                 definition<ReaderViewModel>(String::class, Boolean::class),
+                definition<NextBookViewModel>(String::class),
                 definition<ModelDownloads>(List::class),
                 definition<PageDetections>(String::class),
             ),

@@ -104,6 +104,12 @@
     <string name="reader_page">Page %1$d</string>
     <string name="reader_scroll_to_page">Scroll to page</string>
     <string name="incognito">Incognito</string>
+    <string name="end_finished">You’ve finished %1$s</string>
+    <!-- The name of a series or a read list. -->
+    <string name="end_next">Next in %1$s</string>
+    <string name="end_last">That was the last book in %1$s</string>
+    <string name="end_read">Read</string>
+    <string name="end_close">Close book</string>
     <string name="newer_page">Go to page %1$d?</string>
     <string name="newer_page_help">You got further in this book on another device.</string>
     <string name="newer_page_go">Go</string>

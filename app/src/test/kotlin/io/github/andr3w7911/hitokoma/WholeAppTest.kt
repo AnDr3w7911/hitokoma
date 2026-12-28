@@ -221,12 +221,16 @@ abstract class WholeAppTest {
 
     /** What Android keeps of the app when it closes it. */
     protected fun ActivityScenario<MainActivity>.savedState(): Bundle {
+        lateinit var saved: Bundle
+        onActivity { saved = savedState(it) }
+        return saved
+    }
+
+    protected fun savedState(activity: MainActivity): Bundle {
+        val state = Bundle()
+        InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(activity, state)
         val parcel = Parcel.obtain()
-        onActivity {
-            val state = Bundle()
-            InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(it, state)
-            parcel.writeBundle(state) // The bundle itself would still change when the activity is destroyed.
-        }
+        parcel.writeBundle(state) // The bundle itself would still change when the activity is destroyed.
         parcel.setDataPosition(0)
         return parcel.readBundle(MainActivity::class.java.classLoader)!!
     }

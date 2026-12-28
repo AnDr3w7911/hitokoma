@@ -1,0 +1,198 @@
+package io.github.andr3w7911.hitokoma.ui.read
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.lifecycle.viewModelScope
+import io.github.andr3w7911.hitokoma.R
+import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
+import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
+import io.github.andr3w7911.hitokoma.data.komga.KomgaException
+import io.github.andr3w7911.hitokoma.data.komga.KomgaReadList
+import io.github.andr3w7911.hitokoma.reader.MIDDLE
+import io.github.andr3w7911.hitokoma.ui.HitokomaTheme
+import io.github.andr3w7911.hitokoma.ui.Load
+import io.github.andr3w7911.hitokoma.ui.Loader
+import io.github.andr3w7911.hitokoma.ui.browse.Caption
+import io.github.andr3w7911.hitokoma.ui.browse.CoverCell
+import io.github.andr3w7911.hitokoma.ui.browse.Covered
+import io.github.andr3w7911.hitokoma.ui.browse.bookCaption
+import io.github.andr3w7911.hitokoma.ui.browse.detail
+import io.github.andr3w7911.hitokoma.ui.browse.readState
+import io.github.andr3w7911.hitokoma.ui.errorText
+import java.util.UUID
+
+/**
+ * The [book] after the one that's open, or null if that's the last one. [place] is the name of the series or read list
+ * they're in, and [readListId] is null for a series.
+ */
+data class NextBook(val book: Covered<KomgaBook>?, val place: String, val readListId: String?)
+
+/** Finds the book after this one, in the read list it was opened from if there's a [readListId], or else in its series. */
+class NextBookViewModel(
+    private val bookId: String,
+    private val readListId: String?,
+    private val api: KomgaApi,
+) : ViewModel() {
+    private val loader = Loader(viewModelScope, eager = false) {
+        val list = readListId?.let { findList(it) }
+        if (list != null) {
+            NextBook(api.nextInReadList(list, bookId).withCover(), list.name, list.id)
+        } else {
+            val book = api.book(bookId)
+            NextBook(api.nextInSeries(book).withCover(), book.seriesTitle, readListId = null)
+        }
+    }
+    val state = loader.state
+    private var hasLooked = false
+
+    /** Null if the list is gone, or the book isn't in it any more. */
+    private suspend fun findList(id: String): KomgaReadList? = try {
+        api.readList(id).takeIf { bookId in it.bookIds }
+    } catch (_: KomgaException.NotFound) {
+        null
+    }
+
+    private fun KomgaBook?.withCover() = this?.let { Covered(it, api.bookCoverUrl(it.id)) }
+
+    /** Does nothing if the book is known by now, or still being looked for. */
+    fun look() {
+        if (hasLooked && state.value !is Load.Failed) return
+        hasLooked = true
+        loader.load()
+    }
+}
+
+/**
+ * Says that the user has finished the book with this [title], and shows the next one. [onGoOn] opens that, or tries again
+ * if it couldn't be found. It's looked for as soon as this is beside the page on screen, and once more when it [isShown]
+ * if that failed.
+ */
+@Composable
+fun EndOfBook(
+    title: String,
+    rightToLeft: Boolean,
+    isShown: Boolean,
+    model: NextBookViewModel,
+    onGoOn: () -> Unit,
+    onClose: () -> Unit,
+) {
+    LaunchedEffect(isShown) { model.look() }
+    val state by model.state.collectAsStateWithLifecycle()
+    HitokomaTheme(darkTheme = true) { // It's on black, like the pages.
+        MaterialTheme(typography = MaterialTheme.typography.withOwnDirection()) {
+            CompositionLocalProvider(LocalContentColor provides Color.White) {
+                Column(
+                    // It scrolls, because it doesn't fit on a phone that's held sideways.
+                    modifier = Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val large = MaterialTheme.typography.titleLarge
+                    Text(stringResource(R.string.end_finished, title), style = large, textAlign = TextAlign.Center)
+                    when (val now = state) {
+                        Load.Loading -> CircularProgressIndicator()
+                        is Load.Failed -> {
+                            Message(errorText(now.error))
+                            Middle { Button(onGoOn) { ButtonText(R.string.retry) } }
+                            CloseButton(onClose)
+                        }
+                        is Load.Ready -> Next(now.value, rightToLeft, onGoOn, onClose)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Next(next: NextBook, rightToLeft: Boolean, onOpen: () -> Unit, onClose: () -> Unit) {
+    val book = next.book
+    if (book == null) {
+        Message(stringResource(R.string.end_last, next.place))
+        CloseButton(onClose)
+        return
+    }
+    Message(stringResource(R.string.end_next, next.place))
+    val caption = if (next.readListId == null) {
+        Caption(book.item.metadata.title, detail(book.item), readState = book.item.readState)
+    } else {
+        bookCaption(book.item, detail(book.item)) // It can be from another series.
+    }
+    val visit = rememberSaveable { UUID.randomUUID().toString() } // The cover may change until the book is opened again.
+    Middle {
+        CoverCell(
+            book.coverUrl,
+            visit,
+            caption,
+            onClick = onOpen,
+            modifier = Modifier.widthIn(max = 144.dp),
+            rightToLeft = rightToLeft && next.readListId == null,
+            centered = true,
+        )
+    }
+    Middle { Button(onOpen) { ButtonText(R.string.end_read) } }
+}
+
+/** For what can be tapped. In guided view, a tap on either side of the screen goes on or back. */
+@Composable
+private fun Middle(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth(MIDDLE), contentAlignment = Alignment.Center) { content() }
+}
+
+@Composable
+private fun CloseButton(onClose: () -> Unit) = Middle {
+    OutlinedButton(dropUnlessResumed(block = onClose)) { ButtonText(R.string.end_close) }
+}
+
+@Composable
+private fun ButtonText(@StringRes text: Int) = Text(stringResource(text), textAlign = TextAlign.Center)
+
+@Composable
+private fun Message(text: String) =
+    Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+
+/**
+ * Every text here has the direction of its language, not the book's. The layout has to keep the book's, or a screen
+ * reader that asks for something in here while the page is turned would stop it halfway.
+ */
+private fun Typography.withOwnDirection(): Typography {
+    fun TextStyle.own() = copy(textDirection = TextDirection.Content)
+    return copy(
+        titleLarge = titleLarge.own(),
+        bodyLarge = bodyLarge.own(),
+        bodyMedium = bodyMedium.own(),
+        bodySmall = bodySmall.own(),
+        labelLarge = labelLarge.own(),
+    )
+}
