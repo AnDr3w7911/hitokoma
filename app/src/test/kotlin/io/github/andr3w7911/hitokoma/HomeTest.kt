@@ -539,21 +539,20 @@ class HomeTest : WholeAppTest() {
     }
 
     @Test
-    fun `shows the rows if the app was closed on the list of libraries, and that can't be loaded any more`() {
+    fun `shows the rows if the app was closed on the list of libraries, and keeps them once that's there`() {
         val state = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
             tap("All libraries")
             waitFor("USB stick")
             scenario.savedState()
         }
-        komga.broken += "/api/v1/libraries"
+        komga.readyToList = CompletableDeferred()
         restoreApp(state) {
             waitForRow("Continue reading", "Manga: Volume 2")
-            komga.broken.clear()
-            openTab("Series")
-            openTab("Home")
+            komga.readyToList.complete(Unit)
             waitFor("All libraries")
-            waitForRow("Continue reading", "Manga: Volume 2") // The list doesn't take their place now.
+            waitForRow("Continue reading", "Manga: Volume 2")
+            compose.onNodeWithText("USB stick").assertDoesNotExist()
         }
     }
 
