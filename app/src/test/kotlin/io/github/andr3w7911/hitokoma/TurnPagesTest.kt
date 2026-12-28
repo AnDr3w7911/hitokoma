@@ -8,20 +8,20 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.withKeyDown
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -118,18 +118,27 @@ class TurnPagesTest : WholeAppTest() {
         }
     }
 
+    /** The full stop at its end would come first in a text that's written from right to left. */
+    private fun drawReasonOfPage1(): IntArray {
+        val reason = "Your Komga user isn’t allowed to do this."
+        waitFor("Couldn’t load page 1")
+        compose.waitForIdle()
+        val reasons = compose.onAllNodes(hasText(reason), useUnmergedTree = true)
+        val onScreen = reasons.fetchSemanticsNodes().indexOfFirst { it.positionInRoot.x in 0f..359f }
+        val image = reasons[onScreen].captureToImage()
+        return IntArray(image.width * image.height).also { image.readPixels(it) }
+    }
+
     @Test
-    fun `what a failed page of manga says is still written from left to right`() {
-        komga.broken += "/api/v1/books/volume2/pages/42"
+    fun `why a page of manga failed to load is written like in other books`() {
+        komga.mayReadPages = false
         ActivityScenario.launch(MainActivity::class.java).use {
-            openManga2()
-            for (text in listOf("Couldn’t load page 42", "Try again")) {
-                waitFor(text)
-                val layouts = mutableListOf<TextLayoutResult>()
-                compose.onNodeWithText(text, useUnmergedTree = true)
-                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                assertEquals(text, ResolvedTextDirection.Ltr, layouts.single().getParagraphDirection(0))
-            }
+            openIssue1()
+            val inOtherBook = drawReasonOfPage1()
+            repeat(2) { compose.onNodeWithContentDescription("Back").performClick() }
+            tap("Manga")
+            tap("Volume 1")
+            assertArrayEquals(inOtherBook, drawReasonOfPage1())
         }
     }
 
