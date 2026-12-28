@@ -28,6 +28,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.rememberLifecycleOwner
@@ -99,8 +100,10 @@ fun InLibrary(
     val scope = rememberCoroutineScope()
     val modifier = Modifier.padding(insets)
     when {
-        now is Load.Ready && now.value.all.isEmpty() ->
+        now is Load.Ready && now.value.all.isEmpty() -> {
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refresh() } // The user may see some by now.
             CenteredMessage(stringResource(R.string.libraries_empty), modifier, onRetry = model::retry)
+        }
         library != null && !showsList -> Box(Modifier.graphicsLayer { alpha = opening.value }) {
             CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalViewModelStoreOwner provides model) {
                 contents.SaveableStateProvider(library.id.orEmpty()) { content(library) }

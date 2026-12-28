@@ -573,6 +573,40 @@ class HomeTest : WholeAppTest() {
     }
 
     @Test
+    fun `asks for the libraries again if the first request still hangs when the user comes back`() {
+        val asked = CompletableDeferred<Unit>()
+        komga.readyToList = asked
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            waitForRow("Continue reading", "Manga: Volume 2")
+            scenario.moveToState(Lifecycle.State.CREATED)
+            komga.readyToList = CompletableDeferred(Unit)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitABit()
+            asked.completeExceptionally(SocketTimeoutException())
+            waitFor("All libraries")
+        }
+    }
+
+    @Test
+    fun `tapping a cover and the title at once doesn't open the list of libraries behind the book`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitForRow("Continue reading", "Manga: Volume 2")
+            waitFor("All libraries")
+            compose.mainClock.autoAdvance = false
+            compose.onNode(inRow("Continue reading")).performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("All libraries").performClick()
+            compose.mainClock.autoAdvance = true
+            waitFor("42 of 180")
+            goBack()
+            waitForRow("Continue reading", "Manga: Volume 2")
+            compose.onNodeWithText("USB stick").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun `shows all libraries when the picked one goes while the app is open`() {
         komga.moveSeries("zebra", libraryId = "usb")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -628,12 +662,16 @@ class HomeTest : WholeAppTest() {
     }
 
     @Test
-    fun `says so if the user can't see any library`() {
+    fun `says so if the user can't see any library, until they can`() {
         komga.libraries.clear()
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             signIn()
             waitFor("This user can’t see any libraries.")
             compose.onNodeWithText("All libraries").assert(hasClickAction().not())
+            scenario.moveToState(Lifecycle.State.CREATED)
+            komga.libraries["lib"] = "Comics"
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitForRow("Continue reading", "Manga: Volume 2")
         }
     }
 
