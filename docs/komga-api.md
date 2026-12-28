@@ -110,7 +110,8 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
   page of a book.
 - **Lists can shift.** If something is added while the user scrolls, an item can come back in the next part. If something
   leaves the list, such as a book that's finished in a list of unfinished ones, the next part skips one instead. Every part
-  comes with `totalElements`, the length of the whole list. When that gets smaller, the app goes back to an earlier part.
+  comes with `totalElements`, the length of the whole list. When that has changed, the app goes back until it finds
+  something it already has.
 - **Deleted items are still listed.** Files that went missing stay in Komga until its trash is emptied. The searches
   leave them out with a `deleted` condition.
 - **The next book can be a deleted one,** or one without pages. `/books/ondeck` has the first unread book of each series,
