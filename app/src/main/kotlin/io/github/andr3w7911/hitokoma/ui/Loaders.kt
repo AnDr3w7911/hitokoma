@@ -108,11 +108,12 @@ class ListLoader<T>(
 
     /**
      * When something has left the list on the server, what comes after it has moved up, maybe into a slice that's already
-     * here. So if the list has another length now, this goes back to a slice with something that's in the list.
+     * here. So if the list is shorter now, this goes back to a slice with something that's in the list. It doesn't notice
+     * if as many were added meanwhile. Going back after any change could go on for as long as a scan.
      */
     private suspend fun nextSlice(): KomgaSlice<T> {
         var slice = fetch(nextIndex)
-        if (slice.totalElements != total) {
+        if (slice.totalElements < total) {
             val known = _state.value.items.map(id).toSet()
             while (nextIndex > 0 && slice.content.none { id(it) in known }) slice = fetch(--nextIndex)
         }

@@ -32,8 +32,9 @@ also those from other libraries.
 and books by series, or both by what was added last or by release date. Series can also go by which was updated last. A
 series has the release date of its earliest book. The second shows everything, only what you haven't finished, or only
 what you're reading, and it stands out when something is left out. You're reading a series if you've started it and
-haven't finished all of its books. A book you finish stays in the list, with its tick, until the list loads again. The app
-remembers what you chose for each of the two, in every library, until you sign out.
+haven't finished all of its books. The list keeps what it has while you read, so a book you finish stays, with its tick,
+and one you start somewhere else isn't added. Pick the library again to load the list again. The app remembers what you
+chose for each of the two, in every library, until you sign out.
 
 **Marks on the covers** show how far you are. A finished book has a tick, a started one has a bar, and an unread one has
 nothing. On a series, the number is how many of its books you haven't finished, and a tick means you've read them all.

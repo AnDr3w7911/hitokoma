@@ -55,7 +55,7 @@ fun SeriesGrid(
 ) {
     val shown by series.state.collectAsStateWithLifecycle()
     // Not before the reader is gone, because it may still save a page when it goes.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { series.onShown() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { series.onShown(isFiltered = onShowEverything != null) }
     CoverGrid(
         list = shown,
         id = { it.id },

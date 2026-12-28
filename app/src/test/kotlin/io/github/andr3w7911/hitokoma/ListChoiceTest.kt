@@ -343,6 +343,29 @@ class ListChoiceTest : WholeAppTest() {
     }
 
     @Test
+    fun `an empty list has the book the user started meanwhile`() {
+        komga.progress.clear()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openComics()
+            openTab("Books")
+            choose("Showing: Everything", "Reading")
+            waitFor("You’re not reading anything in this library.")
+            openTab("Series")
+            tap("Space / Patrol?")
+            waitFor(cover("Issue 1"))
+            compose.onNode(cover("Issue 1")).performClick()
+            waitFor(hasContentDescription("Page 1"))
+            compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
+            waitFor("2 of 3")
+            goBack()
+            goBack()
+            openTab("Books")
+            waitFor(cover("Issue 1"))
+        }
+    }
+
+    @Test
     fun `sorts the list also if the phone is too full to remember it`() {
         val storage = FillableStorage()
         loadKoinModules(module { single { ServerStore(storage, get(), CoroutineScope(Dispatchers.IO)) } })

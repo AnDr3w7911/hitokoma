@@ -264,8 +264,12 @@ abstract class ProgressLoader<T>(
 
     fun restart() = loader.restart()
 
-    /** Has to be called each time the user gets to see the list. */
-    fun onShown() = (changed + setOfNotNull(last)).forEach { refresh(it) }
+    /** Has to be called each time the user gets to see the list. If it [isFiltered], it doesn't have everything. */
+    fun onShown(isFiltered: Boolean = false) {
+        // Something may belong in it by now. A list that isn't empty stays as it is, so the user keeps their place.
+        if (isFiltered && state.value.run { complete && items.isEmpty() }) restart()
+        (changed + setOfNotNull(last)).forEach { refresh(it) }
+    }
 
     /** Shows what Komga knows about a book's item once it has the last change to that book. */
     fun refresh(bookId: String) {

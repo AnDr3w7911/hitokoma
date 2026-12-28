@@ -99,17 +99,15 @@ class ListLoaderTest {
         assertEquals(listOf(0, 1, 2, 3, 2), asked)
     }
 
-    @Test fun `skips nothing when one has left and more were added`() = runTest {
+    @Test fun `doesn't go back when items are added after what it has`() = runTest {
         val items = ('a'..'d').map { it.toString() }.toMutableList()
         val loader = loader(items)
         runCurrent()
-        items -= "a"
-        items += listOf("e", "f")
-        do {
-            loader.loadMore()
-            runCurrent()
-        } while (!loader.state.value.complete)
-        assertEquals(('a'..'f').map { it.toString() }, loader.state.value.items)
+        items += "e"
+        loader.loadMore()
+        runCurrent()
+        assertEquals(('a'..'d').map { it.toString() }, loader.state.value.items)
+        assertEquals(listOf(0, 1), asked)
     }
 
     @Test fun `only goes back if something has left`() = runTest {

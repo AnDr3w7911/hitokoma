@@ -63,7 +63,7 @@ fun BookGrid(
 ) {
     val shown by books.state.collectAsStateWithLifecycle()
     // Not before the reader is gone, because it may still save a page when it goes.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { books.onShown() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { books.onShown(isFiltered = onShowEverything != null) }
     CoverGrid(
         list = shown,
         id = { it.id },
