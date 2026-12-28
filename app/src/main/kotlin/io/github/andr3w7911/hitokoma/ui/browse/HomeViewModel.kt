@@ -96,7 +96,8 @@ class HomeViewModel(private val api: KomgaApi, private val progress: ProgressSav
 
     /**
      * The series that were [picked], with how many of their books are left by now. The ones the user has read in since are
-     * among those they read in last. One with a finished book may be missing there, because it was marked as unread again.
+     * among those they read in last, unless there are too many of them. One with a finished book may be missing there,
+     * because it was marked as unread again.
      */
     private suspend fun upToDate(picked: List<Covered<KomgaSeries>>): List<Covered<KomgaSeries>> {
         val lastRead = api.lastReadSeries().associateBy { it.id }

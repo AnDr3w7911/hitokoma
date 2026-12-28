@@ -131,9 +131,8 @@ class BookLoader(
         fetch(index)
     },
 ) {
-    override fun onShown() {
-        changed += progress.touchedBooks.replayCache // Another device may get further in the last one.
-        super.onShown()
+    init {
+        last = progress.touchedBooks.replayCache.lastOrNull() // This costs no request if the book isn't in the list.
     }
 
     fun markRead(book: KomgaBook) {
@@ -183,7 +182,10 @@ abstract class ProgressLoader<T>(
     val state = loader.state
 
     /** The books that may have been read further since they were listed, from this list or from anywhere else. */
-    protected val changed = progress.unsentBooks.toMutableSet()
+    private val changed = progress.unsentBooks.toMutableSet()
+
+    /** The one the user opened or marked last. It's always asked about: another device may get further in it. */
+    protected var last: String? = null
 
     /** By book. */
     private val refreshes = mutableMapOf<String, Job>()
@@ -194,14 +196,17 @@ abstract class ProgressLoader<T>(
     init {
         scope.launch {
             val touched = progress.touchedBooks
-            touched.drop(touched.replayCache.size).collect { changed += it } // The list is newer than the last one.
+            touched.drop(touched.replayCache.size).collect { // The list is newer than what was touched before it.
+                changed += it
+                last = it
+            }
         }
     }
 
     fun loadMore() = loader.loadMore()
 
     /** Has to be called each time the user gets to see the list. */
-    open fun onShown() = changed.toList().forEach { refresh(it) }
+    fun onShown() = (changed + setOfNotNull(last)).forEach { refresh(it) }
 
     /** Shows what Komga knows about a book's item once it has the last change to that book. */
     fun refresh(bookId: String) {

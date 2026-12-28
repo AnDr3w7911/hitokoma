@@ -201,6 +201,21 @@ class ReadMarksTest : WholeAppTest() {
     }
 
     @Test
+    fun `a series shows that another device changed the book that was read last here`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            openComics()
+            tap("Manga")
+            holdAndTap("Volume 1", "Mark as read")
+            goBack()
+            waitForState(cover("Manga"), "1 left to read")
+            komga.progress.remove("volume")
+            scenario.moveToState(Lifecycle.State.STARTED).moveToState(Lifecycle.State.RESUMED)
+            waitForState(cover("Manga"), "2 left to read")
+        }
+    }
+
+    @Test
     fun `marking a book in the search also changes its series there`() {
         komga.rename("volume", "Manga 1")
         ActivityScenario.launch(MainActivity::class.java).use {
