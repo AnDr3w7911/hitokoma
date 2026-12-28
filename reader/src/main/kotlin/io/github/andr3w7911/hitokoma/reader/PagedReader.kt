@@ -67,7 +67,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -166,7 +168,11 @@ fun PagedReader(
                 }
                 .pointerInput(steps, rightToLeft) {
                     if (steps != null) detectSwipes(steps, rightToLeft)
-                },
+                }
+                .pageKeys(state, isTurning = { steps?.isTurning == true })
+                // Compose's "page left" and "page right" go the wrong way in manga. They can't be swapped, because its
+                // "scroll forward" uses them too. With this role, screen readers only get the ones that scroll.
+                .semantics { if (rightToLeft) role = Role.Carousel },
         ) { index ->
             // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
             val isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f }
@@ -196,6 +202,16 @@ fun Modifier.arrowKeys(steps: PanelSteps?, rightToLeft: Boolean) = onPreviewKeyE
     val isRight = event.key == Key.DirectionRight
     if (steps == null || !isRight && event.key != Key.DirectionLeft) return@onPreviewKeyEvent false
     if (event.type == KeyEventType.KeyDown) steps.step(forward = isRight != rightToLeft)
+    true
+}
+
+/** Page Down goes on and Page Up goes back. In manga, the pager itself would do the opposite. */
+private fun Modifier.pageKeys(state: PagerState, isTurning: () -> Boolean) = onPreviewKeyEvent { event ->
+    val isDown = event.key == Key.PageDown
+    if (!isDown && event.key != Key.PageUp) return@onPreviewKeyEvent false
+    if (event.type == KeyEventType.KeyDown && !isTurning()) {
+        state.requestScrollToPage((state.currentPage + if (isDown) 1 else -1).coerceIn(0, state.pageCount - 1))
+    }
     true
 }
 

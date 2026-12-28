@@ -1,6 +1,7 @@
 package io.github.andr3w7911.hitokoma
 
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
@@ -101,6 +102,28 @@ class TurnPagesTest : WholeAppTest() {
     }
 
     @Test
+    fun `Page Down goes on and Page Up goes back in manga`() = read(42, ::openManga2) {
+        for (page in 43..45) {
+            press(Key.PageDown)
+            assertOnPage(page)
+        }
+        for (page in 44 downTo 41) {
+            press(Key.PageUp)
+            assertOnPage(page)
+        }
+    }
+
+    @Test
+    fun `Page Down goes on and Page Up goes back in a book that's read from left to right`() = read(1, ::openIssue1) {
+        press(Key.PageUp)
+        assertOnPage(1)
+        press(Key.PageDown)
+        assertOnPage(2)
+        press(Key.PageUp)
+        assertOnPage(1)
+    }
+
+    @Test
     fun `Tab only gets to the button of a page that failed to load while that's on screen`() {
         komga.broken += "/api/v1/books/volume2/pages/43"
         read(42, ::openManga2) {
@@ -148,8 +171,16 @@ class TurnPagesTest : WholeAppTest() {
         compose.runOnUiThread { assertTrue(view.accessibilityNodeProvider.performAction(id, action, null)) }
     }
 
-    private fun scroll(action: Int) =
-        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.PageLeft)).fetchSemanticsNode().perform(action)
+    private fun findPager() = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.PageLeft)).fetchSemanticsNode()
+
+    private fun scroll(action: Int) = findPager().perform(action)
+
+    /** What a screen reader can do with the pager. */
+    private fun offeredActions(): List<Int> {
+        val pager = findPager()
+        val view = (pager.root as ViewRootForTest).view
+        return compose.runOnUiThread { view.accessibilityNodeProvider.createAccessibilityNodeInfo(pager.id)!!.actionList.map { it.id } }
+    }
 
     @Test
     fun `a page of manga moves into place when a screen reader asks for it while it's turned`() {
@@ -164,7 +195,7 @@ class TurnPagesTest : WholeAppTest() {
                 scroll(action)
                 compose.mainClock.advanceTimeBy(96)
                 compose.onNodeWithContentDescription("Page $page").fetchSemanticsNode()
-                    .perform(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                    .perform(AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
                 compose.mainClock.autoAdvance = true
                 assertOnPage(page)
             }
@@ -180,10 +211,21 @@ class TurnPagesTest : WholeAppTest() {
             assertOnPage(43)
             scroll(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
             assertOnPage(42)
-            scroll(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id)
+            scroll(AccessibilityAction.ACTION_SCROLL_LEFT.id)
             assertOnPage(43)
-            scroll(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id)
+            scroll(AccessibilityAction.ACTION_SCROLL_RIGHT.id)
             assertOnPage(42)
+        }
+    }
+
+    @Test
+    fun `a screen reader is only offered actions that go the right way`() {
+        val pageActions = listOf(AccessibilityAction.ACTION_PAGE_LEFT.id, AccessibilityAction.ACTION_PAGE_RIGHT.id)
+        val scrollActions = listOf(AccessibilityAction.ACTION_SCROLL_LEFT.id, AccessibilityAction.ACTION_SCROLL_RIGHT.id)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga2()
+            assertOnPage(42)
+            assertEquals(scrollActions, offeredActions().filter { it in pageActions + scrollActions }.sorted())
         }
     }
 }
