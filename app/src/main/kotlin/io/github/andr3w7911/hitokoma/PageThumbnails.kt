@@ -11,6 +11,8 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -19,6 +21,9 @@ import java.io.IOException
  * of a long book don't push out full pages.
  */
 class PageThumbnails(private val context: Context) {
+    /** Komga makes each picture from the full page, so it only gets a few to make at a time. */
+    private val turns = Semaphore(4)
+
     val loader: ImageLoader by lazy {
         SingletonImageLoader.get(context).newBuilder()
             // A saved one is right for as long as its address stays the same. Checking it costs Komga as much as sending it.
@@ -30,9 +35,12 @@ class PageThumbnails(private val context: Context) {
             .build()
     }
 
+    /** For showing it right away. Null if it has to be loaded first. */
+    fun inMemory(url: String): Image? = loader.memoryCache?.get(MemoryCache.Key(url))?.image
+
     /** Null if it can't be loaded now. */
-    suspend fun load(url: String): Image? {
-        val result = loader.execute(ImageRequest.Builder(context).data(url).build())
+    suspend fun load(url: String): Image? = turns.withPermit {
+        val result = loader.execute(ImageRequest.Builder(context).data(url).memoryCacheKey(url).build())
         if (result is ErrorResult) withContext(Dispatchers.IO) {
             try {
                 loader.diskCache?.remove(url) // A saved one that's damaged would be used each time.
@@ -40,7 +48,7 @@ class PageThumbnails(private val context: Context) {
                 // Without room on the phone, nothing was saved either.
             }
         }
-        return result.image.takeIf { result is SuccessResult }
+        result.image.takeIf { result is SuccessResult }
     }
 
     private companion object {

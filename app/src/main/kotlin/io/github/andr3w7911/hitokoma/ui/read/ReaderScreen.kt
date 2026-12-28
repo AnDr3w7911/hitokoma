@@ -10,6 +10,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -52,6 +54,7 @@ import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
@@ -131,9 +134,10 @@ fun ReaderScreen(
 }
 
 /**
- * The pages, with the title on top and a slider below to go to another one. A tap hides or shows both. In guided view,
- * the whole page is shown together with them, and hiding them goes back to the panel and also hides the system bars. A
- * book that was left in guided view opens without them, at the panel the user was at.
+ * The pages, with the title on top and a slider below to go to another one. Beside it, a button shows all of them. A tap
+ * on the page hides or shows both bars. In guided view, the whole page is shown together with them, and hiding them goes
+ * back to the panel and also hides the system bars. A book that was left in guided view opens without them, at the panel
+ * the user was at.
  */
 @Composable
 private fun Book(
@@ -188,11 +192,20 @@ private fun Book(
             if (dragged) model.onLeave(null) else model.onLeave(page, panelOn(page))
         }
     }
+    fun goTo(page: Int) {
+        val from = pager.targetPage
+        if (page == from) return
+        model.onJump(from, page, panelOn(from))
+        // Right away, so that the page isn't taken for one the user turned to.
+        pager.requestScrollToPage(page)
+    }
+    var showAll by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     model.newer?.let { newer ->
         NewerPageDialog(
             page = newer + 1,
             onGo = {
+                showAll = false
                 scope.launch {
                     pager.scrollToPage(newer)
                     model.onWentToNewer(newer)
@@ -240,12 +253,13 @@ private fun Book(
                 if (!showBar) steps.goToPanel(pager.currentPage)
             },
             onLoaded = { index, isLoaded -> if (isLoaded) loaded += index else loaded -= index },
+            modifier = if (showAll) Modifier.covered() else Modifier,
             steps = panelSteps,
         )
         AnimatedVisibility(canTurn, Modifier.align(Alignment.BottomEnd), enter = fadeIn(), exit = fadeOut()) {
             TurnButton(onTurn = { direction = it })
         }
-        AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(showBar && !showAll, enter = fadeIn(), exit = fadeOut()) {
             TitleBar(title, onBack) {
                 if (incognito) {
                     Icon(painterResource(R.drawable.ic_incognito), stringResource(R.string.incognito), Modifier.padding(end = 8.dp))
@@ -257,28 +271,40 @@ private fun Book(
                 if (!incognito) MoreButton(actions)
             }
         }
-        AnimatedVisibility(showBar, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-            if (pages.size > 2) PageSlider(
+        AnimatedVisibility(showBar && !showAll, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+            if (pages.size > 2) SkimBar(
                 page = pager.currentPage,
                 pageCount = pages.size,
                 rightToLeft = rightToLeft,
                 cameFrom = model.jump?.from,
                 loadThumbnail = { thumbnails.load(book.thumbnails[it]) },
-                onGo = { page ->
-                    val from = pager.targetPage
-                    if (page != from) {
-                        model.onJump(from, page, panelOn(from))
-                        // Right away, so that the page isn't taken for one the user turned to.
-                        pager.requestScrollToPage(page)
-                    }
-                },
+                onGo = ::goTo,
+                onShowAll = { showAll = true },
                 modifier = Modifier
                     .safeDrawingPadding() // Above Android's own buttons, and clear of a camera cutout.
                     .padding(16.dp),
             )
         }
+        AnimatedVisibility(showAll, enter = fadeIn(), exit = fadeOut()) {
+            PageOverview(
+                urls = book.thumbnails,
+                current = pager.currentPage,
+                rightToLeft = rightToLeft,
+                thumbnails = thumbnails,
+                onGo = {
+                    if (showAll) goTo(it) // Not again while it fades out.
+                    showAll = false
+                },
+                onClose = { showAll = false },
+            )
+        }
     }
 }
+
+/** For what's under something that fills the screen. Neither a key nor a screen reader gets there. */
+private fun Modifier.covered() = clearAndSetSemantics {}
+    .focusProperties { onEnter = { cancelFocusChange() } }
+    .focusGroup()
 
 /** A finger that touched, moved or left the screen, or a key press. Each one is new, also if it's the same as the last. */
 private class Touch(val isDown: Boolean)

@@ -17,7 +17,8 @@ There's no webtoon mode yet.
 **To find another part of a book,** drag the slider at the bottom. A small picture shows the page you'd go to. Looking
 around doesn't change your progress in Komga: that only happens once you go on to the next page from there. Until you
 close the book, a button above the slider takes you back to the page you came from. If you read on meanwhile, the button
-also saves your old page again, or marks the book as read if it was before.
+also saves your old page again, or marks the book as read if it was before. The button beside the slider shows all pages
+as small pictures, and tapping one goes there.
 
 **Home** is where the app opens, so you can carry on reading right away. It has rows of covers that scroll sideways: the
 books you're reading, the next book in a series once you've finished one, what's new in Komga, a few series you haven't
