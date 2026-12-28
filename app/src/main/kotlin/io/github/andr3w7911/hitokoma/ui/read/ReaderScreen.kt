@@ -195,6 +195,7 @@ private fun Book(
     fun goTo(page: Int) {
         val from = pager.targetPage
         if (page == from) return
+        if (page != model.jump?.from) steps.startOver(page)
         model.onJump(from, page, panelOn(from))
         // Right away, so that the page isn't taken for one the user turned to.
         pager.requestScrollToPage(page)

@@ -331,6 +331,25 @@ class ZoomTest : WholeAppTest() {
     }
 
     @Test
+    fun `a page is whole again after a look at another part of the book, but not after only opening the overview`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            touch(42) { doubleClick() }
+            assertEquals(900f, boundsOf(42).width, 1f)
+            compose.onNodeWithContentDescription("All pages").performClick()
+            waitFor("All pages")
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor("42 of 180")
+            assertEquals(900f, boundsOf(42).width, 1f)
+            slideTo(100)
+            waitFor(hasContentDescription("Page 100"))
+            tap("Back to page 42")
+            waitFor(hasContentDescription("Page 42"))
+            waitUntil { boundsOf(42).width == 360f }
+        }
+    }
+
+    @Test
     fun `a page stays zoomed in when the phone is turned`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openIssue1()

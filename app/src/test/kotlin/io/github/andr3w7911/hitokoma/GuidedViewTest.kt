@@ -960,6 +960,29 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
+    fun `a page the user goes to starts at its first panel, also if they've read it before`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            turnOn()
+            waitForPanel(42, topRight)
+            tapCenter()
+            slideTo(100)
+            waitForPanel(100, wholePage)
+            tapCenter()
+            waitForPanel(100, topRight)
+            tapLeft()
+            waitForPanel(100, topLeft)
+            tapCenter()
+            slideTo(150)
+            waitForPanel(150, wholePage)
+            slideTo(100)
+            waitForPanel(100, wholePage)
+            tapCenter()
+            waitForPanel(100, topRight)
+        }
+    }
+
+    @Test
     fun `opens a book at the panel the user was at before they looked at another part`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openManga("Volume 2")
