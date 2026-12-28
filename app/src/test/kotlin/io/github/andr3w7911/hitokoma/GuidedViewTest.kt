@@ -16,6 +16,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
@@ -748,6 +749,26 @@ class GuidedViewTest : WholeAppTest() {
             waitForPanel(2, topLeft)
             page(2).performCustomAccessibilityActionWithLabel("Previous panel")
             waitForPanel(1, bottom)
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `Tab goes from a panel to the button that turns the screen and back, and not to another page`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            page(1).requestFocus()
+            repeat(3) { compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) } }
+            waitForPanel(2, topLeft)
+            page(1).assertIsFocused()
+            for (next in listOf(page(2), compose.onNode(turnButton), page(2))) {
+                compose.onRoot().performKeyInput { pressKey(Key.Tab) }
+                next.assertIsFocused()
+                waitForPanel(2, topLeft)
+            }
         }
     }
 

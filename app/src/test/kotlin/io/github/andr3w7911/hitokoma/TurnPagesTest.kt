@@ -4,6 +4,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
@@ -13,9 +14,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -73,6 +77,16 @@ class TurnPagesTest : WholeAppTest() {
     }
 
     @Test
+    fun `Tab stays on the page while the title and the slider are hidden`() = read(42, ::openManga2) {
+        press(Key.Enter)
+        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+        press(Key.Tab)
+        compose.onNodeWithContentDescription("Page 42").assertIsFocused()
+        press(Key.Enter)
+        assertOnPage(42)
+    }
+
+    @Test
     fun `the arrow keys turn the pages of manga the other way`() = read(42, ::openManga2) {
         for (page in 43..45) {
             press(Key.DirectionLeft)
@@ -105,13 +119,51 @@ class TurnPagesTest : WholeAppTest() {
     }
 
     @Test
-    fun `a screen reader goes forward and back in the order the book is read`() {
-        fun scroll(action: Int) {
-            compose.waitForIdle()
-            val pager = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.PageLeft)).fetchSemanticsNode()
-            val view = (pager.root as ViewRootForTest).view
-            compose.runOnUiThread { assertTrue(view.accessibilityNodeProvider.performAction(pager.id, action, null)) }
+    fun `what a failed page of manga says is still written from left to right`() {
+        komga.broken += "/api/v1/books/volume2/pages/42"
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga2()
+            for (text in listOf("Couldn’t load page 42", "Try again")) {
+                waitFor(text)
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithText(text, useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                assertEquals(text, ResolvedTextDirection.Ltr, layouts.single().getParagraphDirection(0))
+            }
         }
+    }
+
+    /** Does what a screen reader does. */
+    private fun SemanticsNode.perform(action: Int) {
+        val view = (root as ViewRootForTest).view
+        compose.runOnUiThread { assertTrue(view.accessibilityNodeProvider.performAction(id, action, null)) }
+    }
+
+    private fun scroll(action: Int) =
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.PageLeft)).fetchSemanticsNode().perform(action)
+
+    @Test
+    fun `a page of manga moves into place when a screen reader asks for it while it's turned`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga2()
+            assertOnPage(42)
+            for ((action, page) in listOf(
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD to 43,
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD to 42,
+            )) {
+                compose.mainClock.autoAdvance = false
+                scroll(action)
+                compose.mainClock.advanceTimeBy(96)
+                compose.onNodeWithContentDescription("Page $page").fetchSemanticsNode()
+                    .perform(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+                compose.mainClock.autoAdvance = true
+                assertOnPage(page)
+            }
+        }
+    }
+
+    @Test
+    fun `a screen reader goes forward and back in the order the book is read`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openManga2()
             assertOnPage(42)

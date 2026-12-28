@@ -22,6 +22,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -68,6 +70,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -169,21 +172,18 @@ fun PagedReader(
             val isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f }
             val zoom = rememberZoom(isOffScreen)
             LaunchedEffect(steps) { snapshotFlow(isOffScreen).filter { it }.collect { steps?.goToPanel(index) } }
-            // Only the order of the pages follows the book.
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Page(
-                    pages[index],
-                    visit,
-                    zoom,
-                    steps,
-                    index,
-                    isCurrent = state.currentPage == index,
-                    explain,
-                    tapLabel,
-                    onTap,
-                    onLoaded = { onLoaded(index, it) },
-                )
-            }
+            Page(
+                pages[index],
+                visit,
+                zoom,
+                steps,
+                index,
+                isCurrent = state.currentPage == index,
+                explain,
+                tapLabel,
+                onTap,
+                onLoaded = { onLoaded(index, it) },
+            )
         }
     }
 }
@@ -281,16 +281,20 @@ private fun Page(
             contentScale = ContentScale.Fit,
             loading = { Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() } },
             error = { failure ->
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(stringResource(R.string.reader_page_failed, page.number), color = Color.White)
-                    explain(failure.result.throwable)?.let { Text(it, color = Color.White, textAlign = TextAlign.Center) }
-                    Box(Modifier.fillMaxWidth(1 - 2 * SIDE), contentAlignment = Alignment.Center) {
-                        Button({ attempt++ }) {
-                            Text(stringResource(R.string.reader_retry), textAlign = TextAlign.Center)
+                // The text has the direction of its language, not the book's. With another layout direction than the pager's,
+                // a screen reader that asks for a page while it's turned would stop it halfway.
+                ProvideTextStyle(LocalTextStyle.current.copy(textDirection = TextDirection.Content)) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(stringResource(R.string.reader_page_failed, page.number), color = Color.White)
+                        explain(failure.result.throwable)?.let { Text(it, color = Color.White, textAlign = TextAlign.Center) }
+                        Box(Modifier.fillMaxWidth(1 - 2 * SIDE), contentAlignment = Alignment.Center) {
+                            Button({ attempt++ }) {
+                                Text(stringResource(R.string.reader_retry), textAlign = TextAlign.Center)
+                            }
                         }
                     }
                 }
