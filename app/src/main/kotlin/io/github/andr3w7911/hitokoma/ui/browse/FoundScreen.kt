@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma.ui.browse
 
+import androidx.annotation.Keep
 import androidx.annotation.StringRes
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 /** What the search looks for. Each has its own row in the [SearchScreen], and its own [FoundScreen]. */
+@Keep // Navigation looks it up by name.
 enum class FoundKind(@StringRes val title: Int) {
     Series(R.string.series),
     Books(R.string.books),
