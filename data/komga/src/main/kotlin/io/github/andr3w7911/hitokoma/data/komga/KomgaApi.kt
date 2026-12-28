@@ -119,19 +119,17 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
             parameter("size", SLICE_SIZE)
         }
 
-    /**
-     * The series with this [text] in their title, in any library. Like the two below, this gives [ROW_SIZE] at a time,
-     * and the best match comes first.
-     */
+    /** The series with this [text] in their title, in any library. The best match comes first. [ROW_SIZE] at a time. */
     suspend fun findSeries(text: String, index: Int): KomgaSlice<KomgaSeries> = find(text, "title") {
         search(SERIES, sort = null, index = index, size = ROW_SIZE, text = it)
     }
 
-    /** Some of these can be ebooks made of text, which have no pages. */
+    /** The same for books, but [SLICE_SIZE] at a time, because many can be ebooks made of text, which have no pages. */
     suspend fun findBooks(text: String, index: Int): KomgaSlice<KomgaBook> = find(text, "title") {
-        searchBooks(sort = null, index = index, text = it)
+        searchBooks(sort = null, index = index, size = SLICE_SIZE, text = it)
     }
 
+    /** The same for read lists, by their name. [ROW_SIZE] at a time. */
     suspend fun findReadLists(text: String, index: Int): KomgaSlice<KomgaReadList> = find(text, "name") {
         call(READ_LISTS) {
             parameter("search", it)
@@ -245,9 +243,10 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
         vararg where: Pair<String, String>,
         sort: String?,
         index: Int,
+        size: Int = ROW_SIZE,
         text: String? = null,
     ): KomgaSlice<KomgaBook> =
-        search(BOOKS, "mediaStatus" to "READY", *where, sort = sort, index = index, size = ROW_SIZE, text = text)
+        search(BOOKS, "mediaStatus" to "READY", *where, sort = sort, index = index, size = size, text = text)
 
     /**
      * Finds what isn't deleted and has these values for the fields in [where]. The [text] comes from [searchFor]. What

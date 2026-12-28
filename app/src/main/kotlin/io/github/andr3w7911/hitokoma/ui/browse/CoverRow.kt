@@ -24,6 +24,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -82,7 +83,11 @@ fun <T> CoverRow(
                 style = MaterialTheme.typography.titleMedium,
             )
             if (list.items.isNotEmpty() && !list.complete) {
-                TextButton(dropUnlessResumed(block = onShowAll), Modifier.alignByBaseline()) {
+                val label = stringResource(R.string.show_all_of, title)
+                TextButton(
+                    onClick = dropUnlessResumed(block = onShowAll),
+                    modifier = Modifier.alignByBaseline().semantics { contentDescription = label },
+                ) {
                     Text(stringResource(R.string.show_all))
                 }
             }

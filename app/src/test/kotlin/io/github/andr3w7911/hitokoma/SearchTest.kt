@@ -1,6 +1,7 @@
 package io.github.andr3w7911.hitokoma
 
 import android.os.Looper
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -41,14 +43,14 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import java.net.SocketTimeoutException
-import java.util.concurrent.TimeUnit
 
 /** Searching in every library, in the real app. */
 class SearchTest : WholeAppTest() {
@@ -457,6 +459,75 @@ class SearchTest : WholeAppTest() {
             waitFor("Read lists with “night: p”")
             goBack()
             waitFor(field and hasText("night: p"))
+        }
+    }
+
+    @Test
+    fun `novels don't take the place of comics in the row`() {
+        komga.libraries["disk"] = "Disk"
+        komga.fillLibrary("usb", count = 1)
+        komga.fillLibrary("lib", count = 30, ofText = true)
+        komga.fillLibrary("disk", count = 5)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openSearch()
+            search("book")
+            waitFor(result("Books", "Book 1"))
+            compose.onNode(row("Books")).performScrollToNode(hasText("Book 5"))
+            compose.onNodeWithText("Show all").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `the page with all of them gets the libraries' names later if they can't be loaded`() {
+        komga.fillLibrary("usb", count = 30)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openSearch()
+            search("series")
+            waitFor(result("Series", "Series 1"))
+            komga.broken += "/api/v1/libraries"
+            compose.onNodeWithContentDescription("Show all: Series").performClick()
+            waitFor("Series with “series”")
+            waitUntil { compose.onAllNodesWithText("USB stick", substring = true).fetchSemanticsNodes().isEmpty() }
+            waitFor("1 book")
+            komga.broken.clear()
+            tap("Series 1")
+            waitFor("Book 1")
+            goBack()
+            waitFor("1 book\nUSB stick")
+        }
+    }
+
+    @Test
+    fun `finds a title in a very long text`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openSearch()
+            search("zebra ".repeat(2000))
+            waitFor(result("Series", "Zebra"))
+            waitABit()
+            assertEquals(listOf("Series"), headings())
+        }
+    }
+
+    @Test
+    fun `clearing the text opens the keyboard again if the user has hidden it`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            signIn()
+            openSearch()
+            search("zebra")
+            waitFor(result("Series", "Zebra"))
+            lateinit var keyboard: InputMethodManager
+            scenario.onActivity {
+                keyboard = it.getSystemService(InputMethodManager::class.java)
+                keyboard.hideSoftInputFromWindow(it.window.decorView.windowToken, 0)
+            }
+            waitABit()
+            compose.onNode(field).assertIsFocused()
+            assertFalse(shadowOf(keyboard).isSoftInputVisible)
+            compose.onNodeWithContentDescription("Clear").performClick()
+            waitUntil { shadowOf(keyboard).isSoftInputVisible }
         }
     }
 

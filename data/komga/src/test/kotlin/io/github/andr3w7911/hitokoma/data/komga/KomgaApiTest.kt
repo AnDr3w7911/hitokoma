@@ -201,7 +201,7 @@ class KomgaApiTest {
         assertEquals(
             listOf(
                 """/komga/api/v1/series/list?page=0&size=20 {"fullTextSearch":"(title:Fate\\/Stay)","condition":{"allOf":[{"deleted":{"operator":"isFalse"}}]}}""",
-                """/komga/api/v1/books/list?page=1&size=20 {"fullTextSearch":"(title:What\\?)","condition":{"allOf":[$ready,{"deleted":{"operator":"isFalse"}}]}}""",
+                """/komga/api/v1/books/list?page=1&size=50 {"fullTextSearch":"(title:What\\?)","condition":{"allOf":[$ready,{"deleted":{"operator":"isFalse"}}]}}""",
             ),
             requests.map { "${it.url.encodedPathAndQuery} ${it.body.toByteArray().decodeToString()}" },
         )

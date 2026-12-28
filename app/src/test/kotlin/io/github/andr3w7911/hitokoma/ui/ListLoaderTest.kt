@@ -85,7 +85,6 @@ class ListLoaderTest {
         assertEquals(listOf(0, 1, 2), asked)
     }
 
-
     @Test fun `stops at an empty slice, even if the server says there's more`() = runTest {
         val loader = loader(listOf("a"), emptyList(), listOf("b"))
         runCurrent()

@@ -298,7 +298,10 @@ class FakeKomga(apiKey: String) {
                     libraries.map { (id, name) -> """{"id":"$id","name":"$name","unavailable":${id == "usb"}}""" }.joinToString(",", "[", "]"),
                 )
             }
-            path == READ_LISTS -> respondJson(findReadLists(request))
+            path == READ_LISTS -> {
+                val isTooLong = request.url.encodedPathAndQuery.length > 8000
+                if (isTooLong) respondError(HttpStatusCode.BadRequest) else respondJson(findReadLists(request))
+            }
             path.startsWith("$READ_LISTS/") -> {
                 val ids = readLists[path.removeSurrounding("$READ_LISTS/", "/books").decodeURLPart()]
                 if (ids != null) respondJson(findBooksInReadList(request, ids)) else respondError(HttpStatusCode.NotFound)

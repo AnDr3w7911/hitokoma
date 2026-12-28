@@ -30,6 +30,7 @@ class Found(val text: String, scope: CoroutineScope, api: KomgaApi, progress: Pr
             api.findSeries(text, index).withCovers { api.seriesCoverUrl(it.id) }
         }
     }
+    // Without a limit on how far it looks for a book with pages. After 1000 results, Komga says that was all.
     val books by lazy {
         BookLoader(scope, api, progress, keep = { it.hasPages }) { index -> api.findBooks(text, index) }
     }

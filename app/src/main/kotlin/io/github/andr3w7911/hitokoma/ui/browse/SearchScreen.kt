@@ -46,6 +46,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -68,6 +69,7 @@ import io.github.andr3w7911.hitokoma.ui.BackButton
 import io.github.andr3w7911.hitokoma.ui.CenteredError
 import io.github.andr3w7911.hitokoma.ui.CenteredMessage
 import io.github.andr3w7911.hitokoma.ui.CenteredProgress
+import io.github.andr3w7911.hitokoma.ui.LoadedList
 import org.koin.compose.viewmodel.koinViewModel
 import java.util.UUID
 
@@ -156,6 +158,7 @@ private class HidesKeyboard(private val focus: FocusManager, private val isTypin
 private fun SearchBar(text: TextFieldState, isTyping: Boolean, onTyping: (Boolean) -> Unit, onBack: () -> Unit) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { if (isTyping) focus.requestFocus() }
     TopAppBar(
         title = {
@@ -186,6 +189,7 @@ private fun SearchBar(text: TextFieldState, isTyping: Boolean, onTyping: (Boolea
                 IconButton({
                     text.clearText()
                     focus.requestFocus()
+                    keyboard?.show() // The user may have hidden it. Then the field still has the focus.
                 }) {
                     Icon(painterResource(R.drawable.ic_close), stringResource(R.string.search_clear))
                 }
@@ -247,7 +251,7 @@ private fun Results(
         )
         CoverRow(
             title = stringResource(FoundKind.Books.title),
-            list = books,
+            list = books.start(),
             id = { it.id },
             caption = { bookCaption(it).inLibrary(libraries[it.libraryId]) },
             visit = visit,
@@ -274,6 +278,12 @@ private fun Results(
         )
     }
 }
+
+/** Only as many as fit in a row. The books come in larger slices than the others. */
+private fun <T> LoadedList<T>.start() =
+    if (items.size > MAX_IN_ROW) copy(items = items.take(MAX_IN_ROW), complete = false) else this
+
+private const val MAX_IN_ROW = 20
 
 /** Puts the library's name below the rest. */
 private fun Caption.inLibrary(name: String?) = if (detail.isEmpty()) copy(detail = name.orEmpty()) else copy(note = name)

@@ -159,6 +159,9 @@ A search body looks like this. `seriesId` works the same way for books, and so d
 - **Some signs are part of a word.** If there are letters on both sides, `:`, `.` and `'` don't end it, and `_` never
   does. So "re start" doesn't find "Re:Start", and "squid" doesn't find "S.Q.U.I.D.". "L'Extraordinaire" is one word too,
   and it's found by a part of it. But `-` and `/` do end a word.
+- **Japanese and Chinese titles are split into every two signs that follow each other,** and a digit after them starts a
+  new word. The app doesn't do anything special for that. So "第1" only finds "第10巻" once the 0 is there too, and one sign
+  alone doesn't find a title that ends with it.
 - **Accents don't matter,** and neither do capitals.
 - **A very long text gives an error 400 for read lists,** because it's part of the address. 9000 letters were too many.
   The app sends only the first 100.

@@ -6,6 +6,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
@@ -37,6 +39,8 @@ fun FoundScreen(
     librariesModel: LibrariesViewModel = koinViewModel(),
 ) {
     val libraries by librariesModel.state.collectAsStateWithLifecycle()
+    // Without the names, the rest is still useful.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (libraries is Load.Failed) librariesModel.retry() }
     fun nameOf(libraryId: String) = (libraries as? Load.Ready)?.value?.nameOf(libraryId)
     val emptyText = stringResource(R.string.search_empty, text)
     val title = stringResource(R.string.search_all, stringResource(kind.title), text)
