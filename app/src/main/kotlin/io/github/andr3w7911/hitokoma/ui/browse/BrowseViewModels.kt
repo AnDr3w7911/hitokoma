@@ -13,6 +13,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaReadList
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSlice
 import io.github.andr3w7911.hitokoma.data.komga.ListChoice
+import io.github.andr3w7911.hitokoma.data.komga.ListFilter
 import io.github.andr3w7911.hitokoma.data.local.ListTab
 import io.github.andr3w7911.hitokoma.data.local.PickedLibrary
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
@@ -112,7 +113,12 @@ class SavedChoice(private val scope: CoroutineScope, private val store: ServerSt
 class SeriesViewModel(library: PickedLibrary, api: KomgaApi, progress: ProgressSaver, store: ServerStore) : ViewModel() {
     private val saved = SavedChoice(viewModelScope, store, ListTab.Series)
     val choice = saved.state
-    val series = SeriesLoader(viewModelScope, api, progress) { index -> api.series(library.id, index, saved.await()) }
+    val series = SeriesLoader(viewModelScope, api, progress) { index ->
+        val choice = saved.await()
+        // Komga has to know what was read last. It can only leave out the right series then.
+        if (choice.filter != ListFilter.Everything) progress.awaitSent(limit = ProgressSaver.OPENING_LIMIT)
+        api.series(library.id, index, choice)
+    }
 
     fun choose(choice: ListChoice) {
         saved.set(choice)

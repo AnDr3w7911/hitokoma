@@ -54,10 +54,10 @@ class ListLoaderTest {
         assertEquals(listOf(0, 1, 1), asked)
     }
 
-    /** The items a server has by now, in slices of two. */
-    private fun TestScope.loader(items: List<String>) = ListLoader<String>(this, id = { it }) { index ->
+    /** The items a server has by now, in slices of this [size]. */
+    private fun TestScope.loader(items: List<String>, size: Int = 2) = ListLoader<String>(this, id = { it }) { index ->
         asked += index
-        val slices = items.chunked(2)
+        val slices = items.chunked(size)
         KomgaSlice(slices.getOrNull(index).orEmpty(), last = index >= slices.lastIndex, totalElements = items.size)
     }
 
@@ -85,6 +85,31 @@ class ListLoaderTest {
         runCurrent()
         assertEquals(('a'..'e').map { it.toString() }, loader.state.value.items)
         assertTrue(loader.state.value.complete)
+    }
+
+    @Test fun `goes back no further than it has to`() = runTest {
+        val items = (1..50).map { "$it" }.toMutableList()
+        val loader = loader(items, size = 10)
+        repeat(2) { runCurrent(); loader.loadMore() }
+        runCurrent()
+        items -= listOf("1", "2", "3", "4")
+        loader.loadMore()
+        runCurrent()
+        assertEquals((1..34).map { "$it" }, loader.state.value.items)
+        assertEquals(listOf(0, 1, 2, 3, 2), asked)
+    }
+
+    @Test fun `skips nothing when one has left and more were added`() = runTest {
+        val items = ('a'..'d').map { it.toString() }.toMutableList()
+        val loader = loader(items)
+        runCurrent()
+        items -= "a"
+        items += listOf("e", "f")
+        do {
+            loader.loadMore()
+            runCurrent()
+        } while (!loader.state.value.complete)
+        assertEquals(('a'..'f').map { it.toString() }, loader.state.value.items)
     }
 
     @Test fun `only goes back if something has left`() = runTest {
@@ -120,6 +145,21 @@ class ListLoaderTest {
         runCurrent()
         assertEquals(LoadedList(listOf("c")), loader.state.value)
         assertEquals(listOf(0, 1, 0), asked)
+    }
+
+    @Test fun `a failure from before a restart doesn't count`() = runTest {
+        val answers = mutableListOf<CompletableDeferred<KomgaSlice<String>>>()
+        val loader = ListLoader<String>(this, id = { it }) {
+            CompletableDeferred<KomgaSlice<String>>().also { answers += it }.await()
+        }
+        runCurrent()
+        answers[0].completeExceptionally(KomgaException.ServerError(500))
+        loader.restart() // Before the loader gets to see that.
+        runCurrent()
+        assertEquals(LoadedList<String>(loading = true), loader.state.value)
+        answers[1].complete(KomgaSlice(listOf("a"), last = true))
+        runCurrent()
+        assertEquals(LoadedList(listOf("a"), complete = true), loader.state.value)
     }
 
     @Test fun `replaces an item in its place, and adds none`() = runTest {

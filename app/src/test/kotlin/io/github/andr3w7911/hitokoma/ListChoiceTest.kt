@@ -3,9 +3,11 @@ package io.github.andr3w7911.hitokoma
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -15,15 +17,26 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.core.app.ActivityScenario
+import io.github.andr3w7911.hitokoma.data.local.ServerStore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.koin.core.context.loadKoinModules
+import org.koin.dsl.module
 import org.robolectric.RuntimeEnvironment
+import java.io.IOException
 import java.time.LocalDate
 
 /** Sorting the long lists, and leaving out what was read, in the real app. */
@@ -302,6 +315,106 @@ class ListChoiceTest : WholeAppTest() {
         restoreApp(state) {
             waitFor(cover("Book 12"))
             compose.onNode(cover("Book 12")).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `has the series the user just started, also if Komga is slow to save that`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openComics()
+            choose("Showing: Everything", "Reading")
+            waitForSeries("Manga")
+            komga.readyToSave = CompletableDeferred()
+            openTab("Books")
+            waitFor(cover("Issue 1"))
+            compose.onNode(cover("Issue 1")).performClick()
+            waitFor(hasContentDescription("Page 1"))
+            compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
+            waitFor("2 of 3")
+            goBack()
+            openTab("Series")
+            tap("Comics")
+            tap("Comics") // The list loads again.
+            waitABit()
+            komga.readyToSave.complete(Unit)
+            waitForSeries("Space / Patrol?", "Manga")
+        }
+    }
+
+    @Test
+    fun `sorts the list also if the phone is too full to remember it`() {
+        val storage = FillableStorage()
+        loadKoinModules(module { single { ServerStore(storage, get(), CoroutineScope(Dispatchers.IO)) } })
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openComics()
+            waitForSeries("Space / Patrol?", "Manga", "Zebra")
+            storage.isFull = true
+            choose("Sorted by: Title", "Recently added")
+            waitForSeries("Zebra", "Manga", "Space / Patrol?")
+        }
+    }
+
+    @Test
+    fun `keeps the choice when Komga can't be reached, and offers to try again`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openComics()
+            waitForSeries("Space / Patrol?", "Manga", "Zebra")
+            komga.failure = IOException("No connection")
+            choose("Sorted by: Title", "Recently added")
+            waitFor("Try again")
+            komga.failure = null
+            tap("Try again")
+            waitForSeries("Zebra", "Manga", "Space / Patrol?")
+        }
+    }
+
+    @Test
+    fun `the second tap of a double tap on a library doesn't open a menu`() {
+        val chip = hasContentDescription("Sorted by: Title")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            waitForLibraries()
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithText("All libraries").performClick()
+            // The clock may only move a little, however long it takes to read what was chosen before.
+            var pause = 10L
+            while (compose.onAllNodes(chip).fetchSemanticsNodes().isEmpty()) {
+                check(pause < 10_000) { "The chips aren't there" }
+                Thread.sleep(pause)
+                compose.mainClock.advanceTimeByFrame()
+                pause *= 2
+            }
+            compose.onNode(chip).performClick()
+            compose.mainClock.autoAdvance = true
+            waitABit()
+            compose.onAllNodes(isPopup()).assertCountEquals(0)
+            choose("Sorted by: Title", "Recently added")
+            waitForSeries("Zebra", "Manga", "Space / Patrol?")
+        }
+    }
+
+    @Test
+    fun `large text can be scrolled when nothing is left on a phone that's held sideways`() {
+        komga.progress.clear()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            openComics()
+            choose("Showing: Everything", "Reading")
+            waitFor("Show everything")
+        }
+        RuntimeEnvironment.setQualifiers("w740dp-h312dp")
+        RuntimeEnvironment.setFontScale(2f)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openTab("Series")
+            waitFor("Show everything")
+            val button = compose.onNodeWithText("Show everything").performScrollTo()
+            assertTrue(button.getUnclippedBoundsInRoot().height >= 40.dp)
+            button.performClick()
+            waitFor(hasContentDescription("Showing: Everything"))
         }
     }
 

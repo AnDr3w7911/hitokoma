@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -148,7 +149,7 @@ class Action(val label: String, val onClick: () -> Unit, val isChosen: Boolean? 
 /** The [actions] stay as they were when the menu opened, so none changes just before the user taps it. */
 @Composable
 fun ActionMenu(open: Boolean, actions: List<Action>, onDismiss: () -> Unit) {
-    DropdownMenu(open, onDismiss) {
+    DropdownMenu(open, onDismiss, if (actions.any { it.isChosen != null }) Modifier.selectableGroup() else Modifier) {
         // This is only here while the menu can be seen, so the next time it starts with the newest actions.
         val shown = remember { actions }
         for (action in shown) {

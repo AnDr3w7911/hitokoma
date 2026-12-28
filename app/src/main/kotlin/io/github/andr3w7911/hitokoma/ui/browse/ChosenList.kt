@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.dropUnlessResumed
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.ListChoice
 import io.github.andr3w7911.hitokoma.data.komga.ListFilter
@@ -96,7 +97,7 @@ private fun MenuChip(label: String, spoken: String, actions: List<Action>, isOn:
     val colors = MaterialTheme.colorScheme
     Box {
         AssistChip(
-            onClick = { open = true },
+            onClick = dropUnlessResumed { open = true }, // Not for the second tap of a double tap on a library.
             label = { Text(label) },
             modifier = Modifier.semantics { contentDescription = spoken; role = Role.DropdownList },
             leadingIcon = if (isOn) ({ ChipIcon(R.drawable.ic_check) }) else null,

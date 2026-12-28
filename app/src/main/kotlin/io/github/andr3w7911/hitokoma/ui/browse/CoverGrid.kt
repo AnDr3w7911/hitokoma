@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +18,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -88,7 +91,8 @@ fun <T> CoverGrid(
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     val error = list.error
     if (list.items.isEmpty()) {
-        val modifier = Modifier.padding(insets)
+        // It scrolls, because large text doesn't fit on a phone that's held sideways.
+        val modifier = Modifier.padding(insets).fillMaxSize().verticalScroll(rememberScrollState())
         when {
             error != null -> CenteredError(error, modifier, onRetry = onLoadMore)
             list.complete ->

@@ -122,7 +122,7 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
         val date = when (choice.order) {
             ListOrder.Title -> null
             ListOrder.Added -> "createdDate,desc"
-            ListOrder.Updated -> "lastModified,desc"
+            ListOrder.Updated -> "lastModified,desc" // The app doesn't offer it, because it says little about a book.
             ListOrder.Released -> "metadata.releaseDate,desc"
         }
         val sort = listOfNotNull(date, "series,metadata.numberSort,asc")

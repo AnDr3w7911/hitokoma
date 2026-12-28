@@ -50,7 +50,8 @@ class ServerStore(
 ) {
     // While it can't be read, the app shows the sign-in screen.
     val saved: StateFlow<SavedServer> = preferences.dataWhenReadable()
-        // Not when a library is picked. If the Keystore failed just then, the app would show the sign-in screen.
+        // Not when a library is picked or a list is sorted. If the Keystore failed just then, the app would show the
+        // sign-in screen.
         .distinctUntilChanged { old, new -> listOf(URL, API_KEY, KEY_ID).all { old[it] == new[it] } }
         .map { read(it) }
         .distinctUntilChanged()

@@ -4,6 +4,7 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSlice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -99,6 +100,7 @@ class ListLoader<T>(
                     _state.update { it.copy(items = items, loading = goOn, complete = complete) }
                 } while (goOn)
             } catch (e: KomgaException) {
+                ensureActive() // It may have failed just before a restart.
                 _state.update { it.copy(loading = false, error = e) }
             }
         }
@@ -106,19 +108,17 @@ class ListLoader<T>(
 
     /**
      * When something has left the list on the server, what comes after it has moved up, maybe into a slice that's already
-     * here. So this goes back far enough to get that too.
+     * here. So if the list has another length now, this goes back to a slice with something that's in the list.
      */
     private suspend fun nextSlice(): KomgaSlice<T> {
-        while (true) {
-            val slice = fetch(nextIndex)
-            val gone = total - slice.totalElements
-            total = slice.totalElements
-            if (gone <= 0 || nextIndex == 0) {
-                nextIndex++
-                return slice
-            }
-            nextIndex = (nextIndex - gone).coerceAtLeast(0)
+        var slice = fetch(nextIndex)
+        if (slice.totalElements != total) {
+            val known = _state.value.items.map(id).toSet()
+            while (nextIndex > 0 && slice.content.none { id(it) in known }) slice = fetch(--nextIndex)
         }
+        total = slice.totalElements
+        nextIndex++
+        return slice
     }
 
     /** Puts [item] in the place of the one with the same [id], if that's in the list. */
