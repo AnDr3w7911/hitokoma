@@ -12,6 +12,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /**
  * Loads small pictures of pages, for finding a part of a book. They're kept apart from the other images, so that the ones
@@ -32,8 +33,13 @@ class PageThumbnails(private val context: Context) {
     /** Null if it can't be loaded now. */
     suspend fun load(url: String): Image? {
         val result = loader.execute(ImageRequest.Builder(context).data(url).build())
-        // A saved one that's damaged would be used each time.
-        if (result is ErrorResult) withContext(Dispatchers.IO) { loader.diskCache?.remove(url) }
+        if (result is ErrorResult) withContext(Dispatchers.IO) {
+            try {
+                loader.diskCache?.remove(url) // A saved one that's damaged would be used each time.
+            } catch (_: IOException) {
+                // Without room on the phone, nothing was saved either.
+            }
+        }
         return result.image.takeIf { result is SuccessResult }
     }
 

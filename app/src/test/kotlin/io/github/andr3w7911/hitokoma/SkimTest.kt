@@ -726,6 +726,22 @@ class SkimTest : WholeAppTest() {
     }
 
     @Test
+    fun `without room to save small pictures, the slider only shows the number`() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        app.cacheDir.resolve("page_thumbnails").writeText("Not a folder")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 2")
+            waitFor(hasContentDescription("Page 42"))
+            val page = startDragging()
+            waitABit()
+            assertFalse(showsPicture())
+            waitFor("$page of 180")
+            drag { up() }
+            waitFor(hasContentDescription("Page $page"))
+        }
+    }
+
+    @Test
     fun `asks again for a small picture that arrived damaged`() {
         ActivityScenario.launch(MainActivity::class.java).use {
             openManga("Volume 2")
