@@ -1,8 +1,10 @@
 package io.github.andr3w7911.hitokoma
 
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -17,8 +19,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.withKeyDown
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -106,11 +110,55 @@ class TurnPagesTest : WholeAppTest() {
         for (page in 43..45) {
             press(Key.PageDown)
             assertOnPage(page)
+            compose.onNodeWithContentDescription("Page $page").assertIsFocused()
         }
         for (page in 44 downTo 41) {
             press(Key.PageUp)
             assertOnPage(page)
+            compose.onNodeWithContentDescription("Page $page").assertIsFocused()
         }
+    }
+
+    @Test
+    fun `the arrow keys start from the page that Page Down went to`() = read(42, ::openManga2) {
+        compose.mainClock.autoAdvance = false
+        repeat(4) { press(Key.PageDown) }
+        compose.mainClock.autoAdvance = true
+        assertOnPage(46)
+        press(Key.DirectionLeft)
+        assertOnPage(47)
+        press(Key.PageUp)
+        assertOnPage(46)
+        press(Key.DirectionRight)
+        assertOnPage(45)
+    }
+
+    @Test
+    fun `Page Down and Page Up start from the page that's moving into place`() = read(42, ::openManga2) {
+        for ((keys, page) in listOf(
+            listOf(Key.PageDown) to 44,
+            listOf(Key.PageUp) to 44,
+            listOf(Key.PageDown, Key.PageDown, Key.PageDown) to 48,
+        )) {
+            compose.mainClock.autoAdvance = false
+            compose.onRoot().performTouchInput { swipeRight(centerX - 50, centerX + 50, durationMillis = 50) }
+            compose.mainClock.advanceTimeBy(16)
+            // Faster than the screen is drawn, as when the app is busy for a moment.
+            val view = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+            compose.runOnUiThread {
+                for (key in keys) for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                    view.dispatchKeyEvent(KeyEvent(action, key.nativeKeyCode))
+                }
+            }
+            compose.mainClock.autoAdvance = true
+            assertOnPage(page)
+        }
+    }
+
+    @Test
+    fun `Page Down with Ctrl isn't for turning pages`() = read(42, ::openManga2) {
+        compose.onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.PageDown) } }
+        assertOnPage(42)
     }
 
     @Test
@@ -119,6 +167,7 @@ class TurnPagesTest : WholeAppTest() {
         assertOnPage(1)
         press(Key.PageDown)
         assertOnPage(2)
+        compose.onNodeWithContentDescription("Page 2").assertIsFocused()
         press(Key.PageUp)
         assertOnPage(1)
     }
@@ -223,7 +272,14 @@ class TurnPagesTest : WholeAppTest() {
         val pageActions = listOf(AccessibilityAction.ACTION_PAGE_LEFT.id, AccessibilityAction.ACTION_PAGE_RIGHT.id)
         val scrollActions = listOf(AccessibilityAction.ACTION_SCROLL_LEFT.id, AccessibilityAction.ACTION_SCROLL_RIGHT.id)
         ActivityScenario.launch(MainActivity::class.java).use {
-            openManga2()
+            openIssue1()
+            assertOnPage(1)
+            scroll(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            assertOnPage(2) // The first page has no action for going back.
+            assertTrue(offeredActions().containsAll(pageActions + scrollActions))
+            repeat(2) { compose.onNodeWithContentDescription("Back").performClick() }
+            tap("Manga")
+            tap("Volume 2")
             assertOnPage(42)
             assertEquals(scrollActions, offeredActions().filter { it in pageActions + scrollActions }.sorted())
         }

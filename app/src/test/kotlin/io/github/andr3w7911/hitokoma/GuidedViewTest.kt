@@ -774,6 +774,31 @@ class GuidedViewTest : WholeAppTest() {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
+    fun `Page Down goes to the next page, but not while a step already turns it`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openIssue1()
+            turnOn()
+            waitForPanel(1, topLeft)
+            page(1).requestFocus()
+            compose.onRoot().performKeyInput { pressKey(Key.PageDown) }
+            waitForPanel(2, topLeft)
+            compose.onRoot().performKeyInput { pressKey(Key.PageUp) }
+            waitForPanel(1, topLeft)
+            repeat(2) { compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) } }
+            waitForPanel(1, bottom)
+            compose.mainClock.autoAdvance = false
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+            compose.mainClock.advanceTimeBy(96)
+            compose.onRoot().performKeyInput { pressKey(Key.PageDown) }
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            waitForPanel(2, topLeft)
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
     fun `the arrow keys still go from panel to panel after the screen turned`() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

@@ -44,7 +44,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -54,6 +56,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -153,6 +156,8 @@ fun PagedReader(
 ) {
     // Images in memory are used without asking the server, so only for as long as the book is open. It may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
+    // The page that Page Down or Page Up went to. The arrow keys start from the page with the focus, so it has to get it.
+    var pageToFocus by remember { mutableStateOf<Int?>(null) }
     // The book decides the direction, not the phone's language. `reverseLayout` would do that too, but then the pager never
     // stops moving once a page beside the one on screen gets the focus, and screen readers go back instead of forward.
     CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -169,7 +174,7 @@ fun PagedReader(
                 .pointerInput(steps, rightToLeft) {
                     if (steps != null) detectSwipes(steps, rightToLeft)
                 }
-                .pageKeys(state, isTurning = { steps?.isTurning == true })
+                .pageKeys(state, isTurning = { steps?.isTurning == true }, onTurn = { pageToFocus = it })
                 // Compose's "page left" and "page right" go the wrong way in manga. They can't be swapped, because its
                 // "scroll forward" uses them too. With this role, screen readers only get the ones that scroll.
                 .semantics { if (rightToLeft) role = Role.Carousel },
@@ -177,6 +182,11 @@ fun PagedReader(
             // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
             val isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f }
             val zoom = rememberZoom(isOffScreen)
+            val focus = remember { FocusRequester() }
+            if (index == pageToFocus) LaunchedEffect(Unit) {
+                focus.requestFocus()
+                pageToFocus = null
+            }
             LaunchedEffect(steps) { snapshotFlow(isOffScreen).filter { it }.collect { steps?.goToPanel(index) } }
             Page(
                 pages[index],
@@ -185,6 +195,7 @@ fun PagedReader(
                 steps,
                 index,
                 isCurrent = state.currentPage == index,
+                focus,
                 explain,
                 tapLabel,
                 onTap,
@@ -206,14 +217,19 @@ fun Modifier.arrowKeys(steps: PanelSteps?, rightToLeft: Boolean) = onPreviewKeyE
 }
 
 /** Page Down goes on and Page Up goes back. In manga, the pager itself would do the opposite. */
-private fun Modifier.pageKeys(state: PagerState, isTurning: () -> Boolean) = onPreviewKeyEvent { event ->
-    val isDown = event.key == Key.PageDown
-    if (!isDown && event.key != Key.PageUp) return@onPreviewKeyEvent false
-    if (event.type == KeyEventType.KeyDown && !isTurning()) {
-        state.requestScrollToPage((state.currentPage + if (isDown) 1 else -1).coerceIn(0, state.pageCount - 1))
+private fun Modifier.pageKeys(state: PagerState, isTurning: () -> Boolean, onTurn: (index: Int) -> Unit) =
+    onPreviewKeyEvent { event ->
+        val isDown = event.key == Key.PageDown
+        if (!isDown && event.key != Key.PageUp || event.isCtrlPressed) return@onPreviewKeyEvent false
+        if (event.type == KeyEventType.KeyDown && !isTurning()) {
+            // While a page moves into place, it's the one to start from. `targetPage` is behind if keys are pressed quickly.
+            val from = if (state.currentPageOffsetFraction == 0f) state.currentPage else state.targetPage
+            val page = (from + if (isDown) 1 else -1).coerceIn(0, state.pageCount - 1)
+            state.requestScrollToPage(page)
+            onTurn(page)
+        }
+        true
     }
-    true
-}
 
 /**
  * How far a page is zoomed in, and where. It's whole again once it's off the screen.
@@ -271,6 +287,7 @@ private fun Page(
     steps: PanelSteps?,
     index: Int,
     isCurrent: Boolean,
+    focus: FocusRequester,
     explain: @Composable (Throwable) -> String?,
     tapLabel: String,
     onTap: () -> Unit,
@@ -371,6 +388,7 @@ private fun Page(
                     }
                 }
                 .focusGroup()
+                .focusRequester(focus)
                 .clickable(
                     remember { MutableInteractionSource() },
                     indication = null,
