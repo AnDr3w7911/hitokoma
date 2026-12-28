@@ -25,8 +25,15 @@ started, and the books you finished last. Home covers all your libraries.
 
 **Series**, **Books** and **Read lists** are the tabs for browsing. They show what's in one library, or in all of them, and
 the app remembers which you picked. Tap the library's name at the top to pick another one, or the same one again to see
-what's new in it. Books has every book, sorted by series. A read list opens to its books in the order it has in Komga,
+what's new in it. Books has every book, whatever its series. A read list opens to its books in the order it has in Komga,
 also those from other libraries.
+
+**To find something unread or new,** use the two buttons above Series and Books. The first sorts the list: by title, by
+what was added last or by release date, and series also by which was updated last. A series goes by the release date of its
+earliest book. The second shows everything, only what you haven't finished, or only what you're reading, and it stands out
+when something is left out. You're reading a series if you've started it and haven't finished all of its books. A book you
+finish stays in the list, with its tick, until the list loads again. The app remembers what you chose for each of the two,
+in every library, until you sign out.
 
 **Marks on the covers** show how far you are. A finished book has a tick, a started one has a bar, and an unread one has
 nothing. On a series, the number is how many of its books you haven't finished, and a tick means you've read them all.
@@ -145,7 +152,7 @@ CI runs the same command on every pull request, and on `main` after each merge.
 | --- | --- |
 | `:app` | Screens and navigation. Also saving progress, signing out, downloading the models, looking for panels on the next pages, saving what was found and the panel you left a book at, and the rules for saved images and the home network |
 | `:data:komga` | Komga API client |
-| `:data:local` | The saved server with its encrypted API key and the library you picked, whether guided view is on, and the database with what was found on each page and the panel you left each book at. Later also downloads |
+| `:data:local` | The saved server with its encrypted API key and the library you picked, how you want to see the lists, whether guided view is on, and the database with what was found on each page and the panel you left each book at. Later also downloads |
 | `:reader` | Page renderer and guided view. Later also bubble zoom |
 | `:detection` | Runs the models to find panels and balloons, and decides which panels to show in which order |
 

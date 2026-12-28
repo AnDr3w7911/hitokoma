@@ -140,6 +140,51 @@ class KomgaApiTest {
         )
     }
 
+    @Test fun `sorts by date, with the newest first and the same date by title`() = runTest {
+        body = """{"content":[],"last":true}"""
+        for (order in ListOrder.entries) {
+            api.series(null, index = 0, ListChoice(order))
+            api.libraryBooks(null, index = 0, ListChoice(order))
+        }
+        val byTitle = "metadata.titleSort,asc"
+        val inSeries = "series,metadata.numberSort,asc"
+        assertEquals(
+            listOf(
+                listOf(byTitle),
+                listOf(inSeries),
+                listOf("createdDate,desc", byTitle),
+                listOf("createdDate,desc", inSeries),
+                listOf("lastModified,desc", byTitle),
+                listOf("lastModified,desc", inSeries),
+                listOf("booksMetadata.releaseDate,desc", byTitle),
+                listOf("metadata.releaseDate,desc", inSeries),
+            ),
+            requests.map { it.url.parameters.getAll("sort") },
+        )
+    }
+
+    @Test fun `leaves out what's finished, or everything the user isn't reading`() = runTest {
+        body = """{"content":[],"last":true,"totalElements":0}"""
+        for (filter in ListFilter.entries) {
+            api.series(null, index = 0, ListChoice(filter = filter))
+            api.libraryBooks(null, index = 0, ListChoice(filter = filter))
+        }
+        val conditions = listOf(
+            "[]",
+            """[{"readStatus":{"operator":"isNot","value":"READ"}}]""",
+            """[{"readStatus":{"operator":"is","value":"IN_PROGRESS"}}]""",
+        )
+        assertEquals(
+            conditions.flatMap {
+                listOf(
+                    "/komga/api/v1/series/list metadata.titleSort,asc 50 $it",
+                    "/komga/api/v1/books/list series,metadata.numberSort,asc 50 $it",
+                )
+            },
+            requests.map { it.search() },
+        )
+    }
+
     @Test fun `reads books that are unread, unfinished or not ready`() = runTest {
         body = """{"content":[
             {"id":"a","libraryId":"lib","seriesId":"s","seriesTitle":"S","media":{"status":"READY","pagesCount":24},"metadata":{"title":"One","number":"1"}},

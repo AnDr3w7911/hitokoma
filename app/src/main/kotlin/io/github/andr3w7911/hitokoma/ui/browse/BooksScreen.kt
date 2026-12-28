@@ -48,8 +48,7 @@ fun BookGrid(
     onOpen: (book: KomgaBook, incognito: Boolean) -> Unit,
     insets: PaddingValues,
     rightToLeft: Boolean = false,
-    // With a key, because one tab shows the books of several libraries.
-    model: BooksViewModel = koinViewModel(key = "books $list") { parametersOf(list) },
+    model: BooksViewModel = koinViewModel { parametersOf(list) },
 ) = BookGrid(model.books, caption, emptyText, onOpen, insets, rightToLeft)
 
 @Composable
@@ -60,6 +59,7 @@ fun BookGrid(
     onOpen: (book: KomgaBook, incognito: Boolean) -> Unit,
     insets: PaddingValues,
     rightToLeft: Boolean = false,
+    onShowEverything: (() -> Unit)? = null,
 ) {
     val shown by books.state.collectAsStateWithLifecycle()
     // Not before the reader is gone, because it may still save a page when it goes.
@@ -73,6 +73,7 @@ fun BookGrid(
         onLoadMore = books::loadMore,
         insets = insets,
         rightToLeft = rightToLeft,
+        onShowEverything = onShowEverything,
         actions = { bookActions(it, { onOpen(it, true) }, { books.markRead(it) }, { books.markUnread(it) }) },
     )
 }

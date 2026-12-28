@@ -208,6 +208,7 @@ class BooksTest : WholeAppTest() {
             goBack()
             goBack()
             openTab("Books")
+            scrollTo("Volume 2")
             waitFor(cover("Volume 2") and cover("180 pages")) // It was changed in the read list.
         }
     }
@@ -234,6 +235,7 @@ class BooksTest : WholeAppTest() {
         ActivityScenario.launch(MainActivity::class.java).use {
             signIn()
             openTabOf("Comics", tab = "Books")
+            scrollTo("Volume 2")
             waitFor(cover("Volume 2") and cover("Page 42 of 180"))
             komga.progress["volume2"] = FakeKomga.Progress(100)
             openFromHome("Volume 2")
@@ -252,6 +254,7 @@ class BooksTest : WholeAppTest() {
             waitFor("42 of 180")
             goBack()
             openTabOf("Comics", tab = "Books") // The list is made after the book was opened.
+            scrollTo("Volume 2")
             waitFor(cover("Volume 2") and cover("Page 42 of 180"))
             for (page in listOf(100, 120)) {
                 scenario.moveToState(Lifecycle.State.CREATED)

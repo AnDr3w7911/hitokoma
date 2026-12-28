@@ -49,7 +49,7 @@ data class LoadedList<T>(
 /**
  * Loads a long list one slice at a time, as the user scrolls towards the end of what's there. When the list changes on
  * the server between slices, an item can come back twice; [id] is used to keep only the first. What the list isn't
- * supposed to [keep] is left out.
+ * supposed to [keep] is left out. What has left the list on the server stays until a [restart].
  */
 class ListLoader<T>(
     private val scope: CoroutineScope,
@@ -61,8 +61,21 @@ class ListLoader<T>(
     val state: StateFlow<LoadedList<T>> = _state.asStateFlow()
     private var nextIndex = 0
 
+    /** How many items the server had in the whole list when it sent the last slice. */
+    private var total = 0
+    private var job: Job? = null
+
     init {
         loadMore()
+    }
+
+    /** Starts over, with nothing in the list. */
+    fun restart() {
+        job?.cancel()
+        nextIndex = 0
+        total = 0
+        _state.value = LoadedList(loading = true)
+        load()
     }
 
     /** Does nothing while a slice is loading or when there are no more. */
@@ -70,11 +83,14 @@ class ListLoader<T>(
         val now = _state.value
         if (now.loading || now.complete) return
         _state.value = now.copy(loading = true, error = null)
-        scope.launch {
+        load()
+    }
+
+    private fun load() {
+        job = scope.launch {
             try {
                 do {
-                    val slice = fetch(nextIndex)
-                    nextIndex++
+                    val slice = nextSlice()
                     val before = _state.value.items
                     val items = (before + slice.content.filter(keep)).distinctBy(id)
                     val complete = slice.last || slice.content.isEmpty()
@@ -85,6 +101,23 @@ class ListLoader<T>(
             } catch (e: KomgaException) {
                 _state.update { it.copy(loading = false, error = e) }
             }
+        }
+    }
+
+    /**
+     * When something has left the list on the server, what comes after it has moved up, maybe into a slice that's already
+     * here. So this goes back far enough to get that too.
+     */
+    private suspend fun nextSlice(): KomgaSlice<T> {
+        while (true) {
+            val slice = fetch(nextIndex)
+            val gone = total - slice.totalElements
+            total = slice.totalElements
+            if (gone <= 0 || nextIndex == 0) {
+                nextIndex++
+                return slice
+            }
+            nextIndex = (nextIndex - gone).coerceAtLeast(0)
         }
     }
 

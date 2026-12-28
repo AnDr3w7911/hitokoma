@@ -5,6 +5,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.andr3w7911.hitokoma.data.komga.KomgaServer
+import io.github.andr3w7911.hitokoma.data.komga.ListChoice
+import io.github.andr3w7911.hitokoma.data.komga.ListFilter
+import io.github.andr3w7911.hitokoma.data.komga.ListOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -124,6 +127,23 @@ class ServerStoreTest {
             assertNull(it.library.first())
         }
         assertFalse("0LIB" in file.readBytes().decodeToString())
+    }
+
+    @Test fun `remembers how the user wants to see each list, until they sign out`() {
+        val latest = ListChoice(ListOrder.Added, ListFilter.Unfinished)
+        appStart {
+            it.save(server)
+            assertEquals(ListChoice(ListOrder.Title, ListFilter.Everything), it.choice(ListTab.Books).first())
+            it.choose(ListTab.Books, latest)
+        }
+        appStart {
+            assertEquals(latest, it.choice(ListTab.Books).first())
+            assertEquals(ListChoice(), it.choice(ListTab.Series).first())
+            it.pickLibrary(PickedLibrary("0LIB"))
+            assertEquals("It's for all libraries", latest, it.choice(ListTab.Books).first())
+            it.clear()
+            assertEquals(ListChoice(), it.choice(ListTab.Books).first())
+        }
     }
 
     @Test fun `picking a library doesn't sign the user out if the Keystore fails just then`() {

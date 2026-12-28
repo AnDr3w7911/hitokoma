@@ -68,7 +68,8 @@ data class Caption(
 
 /**
  * Covers in a grid that asks for more as the user scrolls. Their bars fill in the direction the books are read. Pressing
- * and holding a cover offers its [actions], if it has any.
+ * and holding a cover offers its [actions], if it has any. If there are none because the user left them out,
+ * [onShowEverything] brings them back.
  */
 @Composable
 fun <T> CoverGrid(
@@ -80,6 +81,7 @@ fun <T> CoverGrid(
     onLoadMore: () -> Unit,
     insets: PaddingValues,
     rightToLeft: Boolean = false,
+    onShowEverything: (() -> Unit)? = null,
     actions: @Composable (T) -> List<Action> = { emptyList() },
 ) {
     // Covers in memory are used without asking the server, so only until the list is closed. They may change later.
@@ -89,7 +91,8 @@ fun <T> CoverGrid(
         val modifier = Modifier.padding(insets)
         when {
             error != null -> CenteredError(error, modifier, onRetry = onLoadMore)
-            list.complete -> CenteredMessage(emptyText, modifier)
+            list.complete ->
+                CenteredMessage(emptyText, modifier, stringResource(R.string.show_everything), onRetry = onShowEverything)
             else -> CenteredProgress(modifier)
         }
         return

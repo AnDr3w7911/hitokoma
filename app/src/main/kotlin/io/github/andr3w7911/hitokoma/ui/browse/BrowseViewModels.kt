@@ -12,6 +12,8 @@ import io.github.andr3w7911.hitokoma.data.komga.KomgaLibrary
 import io.github.andr3w7911.hitokoma.data.komga.KomgaReadList
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSlice
+import io.github.andr3w7911.hitokoma.data.komga.ListChoice
+import io.github.andr3w7911.hitokoma.data.local.ListTab
 import io.github.andr3w7911.hitokoma.data.local.PickedLibrary
 import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.ui.ListLoader
@@ -22,8 +24,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.job
@@ -78,10 +82,59 @@ class LibrariesViewModel(api: KomgaApi, private val store: ServerStore) : ViewMo
 data class Covered<T>(val item: T, val coverUrl: String?)
 
 fun <T> KomgaSlice<T>.withCovers(coverUrl: (T) -> String?) =
-    KomgaSlice(content.map { Covered(it, coverUrl(it)) }, last)
+    KomgaSlice(content.map { Covered(it, coverUrl(it)) }, last, totalElements)
 
-class SeriesViewModel(library: PickedLibrary, api: KomgaApi, progress: ProgressSaver) : ViewModel() {
-    val series = SeriesLoader(viewModelScope, api, progress) { index -> api.series(library.id, index) }
+/** How the user wants to see the list in a [tab]. It takes effect at once, and is saved for the next time. */
+class SavedChoice(private val scope: CoroutineScope, private val store: ServerStore, private val tab: ListTab) {
+    private val _state = MutableStateFlow<ListChoice?>(null)
+
+    /** Null until it's read from storage. */
+    val state = _state.asStateFlow()
+
+    init {
+        scope.launch { _state.value = store.choice(tab).first() }
+    }
+
+    suspend fun await(): ListChoice = state.filterNotNull().first()
+
+    fun set(choice: ListChoice) {
+        _state.value = choice
+        scope.launch {
+            try {
+                store.choose(tab, choice)
+            } catch (_: IOException) {
+                // The phone may be full. Then it only lasts until the user picks a library, or the app closes.
+            }
+        }
+    }
+}
+
+class SeriesViewModel(library: PickedLibrary, api: KomgaApi, progress: ProgressSaver, store: ServerStore) : ViewModel() {
+    private val saved = SavedChoice(viewModelScope, store, ListTab.Series)
+    val choice = saved.state
+    val series = SeriesLoader(viewModelScope, api, progress) { index -> api.series(library.id, index, saved.await()) }
+
+    fun choose(choice: ListChoice) {
+        saved.set(choice)
+        series.restart()
+    }
+}
+
+/** The books in a library, whatever their series. */
+class LibraryBooksViewModel(
+    library: PickedLibrary,
+    api: KomgaApi,
+    progress: ProgressSaver,
+    store: ServerStore,
+) : ViewModel() {
+    private val saved = SavedChoice(viewModelScope, store, ListTab.Books)
+    val choice = saved.state
+    val books = BookLoader(viewModelScope, api, progress) { index -> api.libraryBooks(library.id, index, saved.await()) }
+
+    fun choose(choice: ListChoice) {
+        saved.set(choice)
+        books.restart()
+    }
 }
 
 class ReadListsViewModel(library: PickedLibrary, api: KomgaApi) : ViewModel() {
@@ -96,7 +149,6 @@ class ReadListsViewModel(library: PickedLibrary, api: KomgaApi) : ViewModel() {
 /** Which books a list has. */
 sealed interface BookList {
     data class InSeries(val id: String) : BookList
-    data class InLibrary(val library: PickedLibrary) : BookList
     data class InReadList(val id: String) : BookList
 }
 
@@ -104,7 +156,6 @@ class BooksViewModel(list: BookList, api: KomgaApi, progress: ProgressSaver) : V
     val books = BookLoader(viewModelScope, api, progress) { index ->
         when (list) {
             is BookList.InSeries -> api.books(list.id, index)
-            is BookList.InLibrary -> api.libraryBooks(list.library.id, index)
             is BookList.InReadList -> api.readListBooks(list.id, index)
         }
     }
@@ -204,6 +255,8 @@ abstract class ProgressLoader<T>(
     }
 
     fun loadMore() = loader.loadMore()
+
+    fun restart() = loader.restart()
 
     /** Has to be called each time the user gets to see the list. */
     fun onShown() = (changed + setOfNotNull(last)).forEach { refresh(it) }
