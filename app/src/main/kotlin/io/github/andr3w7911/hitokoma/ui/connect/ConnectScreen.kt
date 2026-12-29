@@ -1,5 +1,7 @@
 package io.github.andr3w7911.hitokoma.ui.connect
 
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -36,7 +39,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -162,13 +164,14 @@ private fun SecretField(
 ) {
     var shown by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shown = false }
+    if (shown) SecureWindow()
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
         supportingText = { Text(help) },
         trailingIcon = {
-            IconButton({ shown = !shown }) {
+            IconButton({ shown = !shown }, enabled = enabled) {
                 Icon(painterResource(if (shown) R.drawable.ic_eye_off else R.drawable.ic_eye), if (shown) hide else show)
             }
         },
@@ -181,9 +184,18 @@ private fun SecretField(
             imeAction = ImeAction.Go,
         ),
         keyboardActions = KeyboardActions(onGo = { onGo() }),
-        // Compose only does this for hidden text. Without it, Android's content capture also gets the text.
-        modifier = Modifier.fillMaxWidth().semantics { password() },
+        modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/** Keeps the screen out of Recents, which would still show the text after leaving the app, and Android's content capture. */
+@Composable
+private fun SecureWindow() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        window.addFlags(FLAG_SECURE)
+        onDispose { window.clearFlags(FLAG_SECURE) }
+    }
 }
 
 @Composable
