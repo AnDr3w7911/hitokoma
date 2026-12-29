@@ -6,7 +6,10 @@ android {
     namespace = "io.github.andr3w7911.hitokoma.detection"
     compileSdk = libs.versions.compileSdk.get().toInt()
 
-    defaultConfig { minSdk = libs.versions.minSdk.get().toInt() }
+    defaultConfig {
+        minSdk = libs.versions.minSdk.get().toInt()
+        consumerProguardFiles("consumer-rules.pro")
+    }
     testOptions {
         unitTests.isReturnDefaultValues = true // `Os.setenv` only works on Android, so the tests get this from here.
         unitTests.all { test ->
