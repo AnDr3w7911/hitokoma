@@ -606,6 +606,27 @@ class NextBookTest : WholeAppTest() {
     }
 
     @Test
+    fun `keeps a read list that seems to be gone until the next book in the series is found`() {
+        komga.progress["volume"] = FakeKomga.Progress(1)
+        places.saveReadList("volume", "Crossover")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            findOnHome("Volume 1").performClick()
+            waitForPage(1, of = 3)
+            waitFor(hasContentDescription("Page 2"))
+            komga.broken += "/api/v1/books/list" // As when the server stops right after it was asked for the read list.
+            turnPages(from = 1, of = 3)
+            waitForEnd(of = "Volume 1")
+            waitFor("Try again")
+            assertEquals(listOf("Crossover", null, null), rememberedLists())
+            komga.broken.clear()
+            komga.readLists["Crossover"] = listOf("volume", "strip")
+            tap("Try again")
+            waitFor("Next in Crossover")
+        }
+    }
+
+    @Test
     fun `reading incognito doesn't forget a read list that's gone`() {
         komga.progress["volume"] = FakeKomga.Progress(2)
         places.saveReadList("volume", "Crossover")

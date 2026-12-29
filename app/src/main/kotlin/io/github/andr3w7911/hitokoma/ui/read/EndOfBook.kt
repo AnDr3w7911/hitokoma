@@ -81,11 +81,12 @@ class NextBookViewModel(
         // find is really gone.
         val book = api.book(bookId)
         val list = listId?.let { findList(it) }
-        if (listId != null && list == null) forgetReadList()
         if (list != null) {
             NextBook(api.nextInReadList(list, bookId).withCover(), list.name, list.id)
         } else {
-            NextBook(api.nextInSeries(book).withCover(), book.seriesTitle, readListId = null)
+            val next = api.nextInSeries(book).withCover()
+            if (listId != null) forgetReadList() // Not before that, because the server may also have stopped just now.
+            NextBook(next, book.seriesTitle, readListId = null)
         }
     }
     val state = loader.state
