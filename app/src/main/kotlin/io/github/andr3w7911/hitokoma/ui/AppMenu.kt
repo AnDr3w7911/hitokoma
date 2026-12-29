@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewModelScope
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.SignOut
@@ -30,7 +31,7 @@ class SignOutViewModel(private val signOut: SignOut) : ViewModel() {
 fun AppMenu(onLicenses: () -> Unit, model: SignOutViewModel = koinViewModel()) {
     MoreButton(
         listOf(
-            Action(stringResource(R.string.licenses), onLicenses),
+            Action(stringResource(R.string.licenses), dropUnlessResumed(block = onLicenses)),
             Action(stringResource(R.string.sign_out), model::signOut),
         ),
     )

@@ -30,12 +30,13 @@ import kotlinx.coroutines.withContext
 
 /**
  * The libraries in the app, sorted by name. The build lists them, and adds what's in `app/licenses`: the models, and the
- * texts of the licenses. If a library has a text of its own there, the build also keeps the license without one.
+ * texts of the licenses. If a library has a text of its own there, the build also keeps the license without one. Some
+ * libraries come in parts with the same name and license, such as Koin. They're listed once.
  */
 fun librariesInApp(context: Context): List<Library> =
     Libs.Builder().withJson(context, R.raw.aboutlibraries).build().libraries.map { library ->
         library.copy(licenses = library.licenses.filterNot { it.licenseContent.isNullOrBlank() }.toSet())
-    }
+    }.distinctBy { it.name to it.licenses }
 
 /** Null while they load. */
 @Composable
