@@ -44,7 +44,7 @@ its code can be reused here, but never its pages.
 ## Build and test
 
 ```
-./gradlew assembleDebug testDebugUnitTest :app:lintDebug :data:local:assembleDebugAndroidTest
+./gradlew assembleDebug testDebugUnitTest :app:lintDebug :data:local:assembleDebugAndroidTest :app:assembleRelease
 ```
 
 CI runs the same command. It needs the Android SDK, from `ANDROID_HOME` or `local.properties`, and JDK 25. An older JDK
@@ -57,6 +57,15 @@ After changing `:data:local`, run it with a phone or emulator connected:
 ./gradlew :data:local:connectedDebugAndroidTest
 ```
 
+The release build at the end is unsigned, so it needs no key. R8 shrinks it, which can break code that's looked up by
+name, such as from native code. CI doesn't run the app, so try a release build on an emulator after adding or updating a
+library. Android only installs a signed one. To sign it with your debug key, use `apksigner` from the SDK's
+`build-tools`:
+
+```
+apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --out build/release.apk app/build/outputs/apk/release/app-x86_64-release-unsigned.apk
+```
+
 CI also skips the test that compares panel detection with the prototype, because it needs the models and real comic
 pages. After changing how `:detection` finds panels or balloons, run it with folders from outside this repo:
 
@@ -67,8 +76,9 @@ pages. After changing how `:detection` finds panels or balloons, run it with fol
 The first has `rf-detr-nano.onnx` and `detector-v4-s_int8.onnx`. The second has `expected.tsv` and a `pages` folder,
 like the prototype's `app/src/main/assets`.
 
-On a phone, update with `adb install -r`. Uninstalling the app also removes the saved server and API key from the phone,
-but leaves the key in Komga.
+On a phone, update with `adb install -r`. Each processor type has its own APK, and most phones need the one for
+`arm64-v8a`. A debug build is an app of its own, "Hitokoma Debug", next to a release. Uninstalling the app also removes
+the saved server and API key from the phone, but leaves the key in Komga.
 
 ## Rules for the code
 

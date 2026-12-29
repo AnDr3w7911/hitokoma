@@ -153,10 +153,14 @@ You need JDK 25 and Android SDK 37.0. If Gradle only finds an older JDK, it down
 Android Studio, or run:
 
 ```
-./gradlew assembleDebug testDebugUnitTest :app:lintDebug :data:local:assembleDebugAndroidTest
+./gradlew assembleDebug testDebugUnitTest :app:lintDebug :data:local:assembleDebugAndroidTest :app:assembleRelease
 ```
 
 CI runs the same command on every pull request, and on `main` after each merge.
+
+There's one APK for each processor type, in `app/build/outputs/apk`. Most phones need the one for `arm64-v8a`. A debug
+build is called "Hitokoma Debug" and can be installed next to a release. A release build is unsigned, and Android
+only installs it once you've signed it.
 
 | Module | Holds |
 | --- | --- |

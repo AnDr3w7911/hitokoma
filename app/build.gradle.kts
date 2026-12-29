@@ -14,9 +14,22 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0"
+    }
 
-        // Not x86: only old emulators use it, and ONNX Runtime's code for it takes 43 MB.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" } // To have it next to a release, which is signed with another key.
+        release { optimization { enable = true } }
+    }
+
+    // One APK for each processor type, because ONNX Runtime takes 26 to 45 MB for each. They share a version code.
+    // Not x86: only old emulators use it. An app bundle for Google Play can't be built like this. It needs the splits
+    // turned off, and the same types in `ndk.abiFilters`.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
 
     buildFeatures { compose = true }
