@@ -32,6 +32,7 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentSkipListMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -267,6 +268,10 @@ class FakeKomga(apiKey: String) {
     @Volatile
     var isKomga = true
 
+    /** The server is starting: it can't find a book or a read list until it was asked for one this many times. */
+    val lookupsUntilReady = AtomicInteger()
+    private val lookup = Regex("/api/v1/(books|readlists)/[^/]+")
+
     /** The paths Komga has a problem with. */
     val broken = CopyOnWriteArrayList<String>()
 
@@ -286,6 +291,8 @@ class FakeKomga(apiKey: String) {
             acceptsKeys && keys.values.any { it.secret == request.headers["X-API-Key"] }
         when {
             !isKomga -> respondError(HttpStatusCode.NotFound)
+            request.method == HttpMethod.Get && lookup.matches(path) && lookupsUntilReady.getAndUpdate { maxOf(it - 1, 0) } > 0 ->
+                respondError(HttpStatusCode.NotFound)
             // The rest is Komga's web page, whatever the address, and it doesn't need the key.
             !path.startsWith("/api/") && request.method == HttpMethod.Get ->
                 respond("<!doctype html><title>Komga</title>", headers = headersOf(HttpHeaders.ContentType, "text/html;charset=UTF-8"))

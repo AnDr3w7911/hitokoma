@@ -587,6 +587,25 @@ class NextBookTest : WholeAppTest() {
     }
 
     @Test
+    fun `keeps the read list if the server is only ready after the first request`() {
+        komga.readLists["Crossover"] = listOf("volume", "strip")
+        komga.progress["volume"] = FakeKomga.Progress(1)
+        places.saveReadList("volume", "Crossover")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            findOnHome("Volume 1").performClick()
+            waitForPage(1, of = 3)
+            waitFor(hasContentDescription("Page 2"))
+            komga.lookupsUntilReady.set(1)
+            turnPages(from = 1, of = 3)
+            waitForEnd(of = "Volume 1")
+            waitFor("Next in Crossover")
+            assertEquals("It was needed", 0, komga.lookupsUntilReady.get())
+            assertEquals(listOf("Crossover", null, null), rememberedLists())
+        }
+    }
+
+    @Test
     fun `reading incognito doesn't forget a read list that's gone`() {
         komga.progress["volume"] = FakeKomga.Progress(2)
         places.saveReadList("volume", "Crossover")
