@@ -18,11 +18,15 @@ puts them in a draft, which nobody else sees until it's published.
 
 3. When the job "Release" is done, open the draft under [Releases](https://github.com/AnDr3w7911/hitokoma/releases). Its
    notes are the titles of the merged pull requests. Edit them for the people who use the app.
-4. Check that it has three APKs, then publish it. Don't mark it as a pre-release, because Obtainium skips those.
+4. Check that it has three APKs and the mapping file. Install the APK for `arm64-v8a` on a phone, over the last version,
+   and open a book. CI doesn't run the app, and this also shows that the key is still the same.
+5. Publish it. Don't mark it as a pre-release, because Obtainium skips those.
 
-If a download fails, such as with "Too Many Requests", pick "Re-run failed jobs" on the job's page. If the job stops
-because the tag and the version differ, or the tag is on the wrong commit, delete the draft if there is
-one, and the tag. Then start again from step 2:
+If a download or an upload fails, such as with "Too Many Requests", delete the draft if there is one. Then pick "Re-run
+failed jobs" on the job's page.
+
+If the job stops because the tag and the version differ, or the tag is on the wrong commit, delete the draft if there is
+one, and the tag. Then start again from step 2, or from step 1 if the version is what's wrong:
 
 ```
 git tag -d v0.1.0
@@ -31,8 +35,8 @@ git push origin --delete v0.1.0
 
 Don't do that once a version is published. Release a new one instead.
 
-The draft also has `mapping.txt.gz`. R8 shortens the names in the code, and this file turns those in a crash report back
-into the real ones. Each version has its own.
+The mapping file is for crash reports. R8 shortens the names in the code, and this file turns them back into the real
+ones. Each version has its own.
 
 ## Setting up the key, once
 

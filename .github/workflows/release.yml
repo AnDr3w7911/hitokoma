@@ -7,6 +7,10 @@ on:
 
 permissions: {}
 
+concurrency: # If a tag is moved to another commit, the run for the old one stops.
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build: # Has no access to the key, because Gradle runs code from every plugin.
     runs-on: ubuntu-24.04
@@ -85,4 +89,10 @@ jobs:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$TAG" release/* --draft --verify-tag --generate-notes --title "Hitokoma ${TAG#v}"
+        run: |
+          commit=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG is on another commit now. These APKs are from $GITHUB_SHA."
+            exit 1
+          fi
+          gh release create "$TAG" release/* --draft --verify-tag --generate-notes --title "Hitokoma ${TAG#v}"
