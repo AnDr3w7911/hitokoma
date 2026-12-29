@@ -6,7 +6,7 @@ import androidx.room3.PrimaryKey
 import androidx.room3.Query
 import androidx.room3.Upsert
 
-/** The ID of the read list the user is reading a [book] in. Komga doesn't know that. */
+/** The ID of the read list the user last read a [book] in. Komga doesn't know that. */
 @Entity(tableName = "read_lists")
 data class SavedReadList(@PrimaryKey val book: String, val list: String)
 

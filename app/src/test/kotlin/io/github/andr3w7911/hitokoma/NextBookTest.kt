@@ -469,7 +469,7 @@ class NextBookTest : WholeAppTest() {
             assertEquals(listOf("Crossover", null, null), rememberedLists())
             goOn()
             waitForPage(1, of = 3)
-            assertEquals("Only for the book that's open now", listOf(null, "Crossover", null), rememberedLists())
+            assertEquals("For the finished book too", listOf("Crossover", "Crossover", null), rememberedLists())
             goOn()
             waitForPage(2, of = 3)
             goBack()
@@ -650,6 +650,27 @@ class NextBookTest : WholeAppTest() {
             turnPages(from = 1, of = 3)
             waitForEnd(of = "Volume 1")
             assertEquals("volume" to 3, sentProgress("volume").last())
+            repeat(2) { goBack() }
+            openTab("Home")
+            findOnHome("Volume 1", row = "Recently finished").performClick()
+            turnPages(from = 1, of = 3)
+            waitForEnd(of = "Volume 1")
+            waitFor("Next in Crossover")
+        }
+    }
+
+    @Test
+    fun `a finished book still goes on in the read list after the next one was closed without reading it`() {
+        komga.readLists["Crossover"] = listOf("volume", "strip")
+        komga.replaceFile("strip", pages = 2)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openReadList("Crossover")
+            tapInList("Volume 1")
+            turnPages(from = 1, of = 3)
+            waitForEnd(of = "Volume 1")
+            waitFor("Next in Crossover")
+            goOn()
+            waitForPage(1, of = 2)
             repeat(2) { goBack() }
             openTab("Home")
             findOnHome("Volume 1", row = "Recently finished").performClick()

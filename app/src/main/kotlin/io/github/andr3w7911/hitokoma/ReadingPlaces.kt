@@ -12,9 +12,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
 
 /**
- * Remembers the panel the user left each book at, and the read list they last read it in. A finished book keeps that until
- * they go on to the next one, because they can close it at its end. [scope] has to outlive the reader, because the panel
- * is saved after the user has left it.
+ * Remembers the panel the user left each book at, and the read list they last read it in. A finished book keeps its list,
+ * because they may come back to it to go on from there. [scope] has to outlive the reader, because the panel is saved
+ * after the user has left it.
  */
 class ReadingPlaces(
     private val saved: PlaceDao,

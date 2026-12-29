@@ -209,7 +209,6 @@ private fun Book(
             is Load.Ready -> found.value.book?.item?.let {
                 val atPanels = isGuided && !showBar
                 val list = found.value.readListId
-                next.onGoOn()
                 onGoOn(ReaderRoute(it.id, incognito, it.metadata.title, list, inSeries = list == null, atPanels, direction))
             }
         }

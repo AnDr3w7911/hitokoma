@@ -103,9 +103,6 @@ class NextBookViewModel(
         if (!incognito) places.forgetReadList(bookId)
     }
 
-    /** Has to be called when the user goes on to the next book. The list is remembered for that one then. */
-    fun onGoOn() = forgetReadList()
-
     /** Null if the list is gone, or the book isn't in it any more. */
     private suspend fun findList(id: String): KomgaReadList? = try {
         api.readList(id).takeIf { bookId in it.bookIds }
