@@ -19,6 +19,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.float
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -187,6 +188,11 @@ class FakeKomga(apiKey: String) {
         Book("strip", "zebra", "Strip", pages = 1),
     ))
 
+    /** Where books are in their series, by their ID, if that isn't simply the order above. */
+    val numbers = ConcurrentHashMap<String, Float>()
+
+    private val Book.number get() = numbers[id] ?: (books.filter { it.seriesId == seriesId }.indexOf(this) + 1f)
+
     /** Books and series whose files are gone. Komga keeps them until its trash is emptied. */
     val deleted = CopyOnWriteArrayList<String>()
 
@@ -332,8 +338,16 @@ class FakeKomga(apiKey: String) {
                 if (isTooLong) respondError(HttpStatusCode.BadRequest) else respondJson(findReadLists(request))
             }
             path.startsWith("$READ_LISTS/") -> {
-                val ids = readLists[path.removeSurrounding("$READ_LISTS/", "/books").decodeURLPart()]
-                if (ids != null) respondJson(findBooksInReadList(request, ids)) else respondError(HttpStatusCode.NotFound)
+                val parts = path.removePrefix("$READ_LISTS/").split('/').map { it.decodeURLPart() }
+                val name = parts.first()
+                val ids = readLists[name]
+                val answer = when {
+                    ids == null -> null
+                    parts.size == 1 -> readListJson(name, ids)
+                    parts.last() == "next" -> nextInReadList(ids, bookId = parts[2])?.toJson()
+                    else -> findBooksInReadList(request, ids)
+                }
+                if (answer != null) respondJson(answer) else respondError(HttpStatusCode.NotFound)
             }
             path == "$SERIES/list" -> {
                 val answer = findSeries(request)
@@ -382,10 +396,19 @@ class FakeKomga(apiKey: String) {
         val condition = Json.parseToJsonElement(body.toByteArray().decodeToString()).jsonObject.getValue("condition")
         val fields = condition.jsonObject.getValue("allOf").jsonArray.flatMap { it.jsonObject.entries }
         check(fields.any { it.key == "deleted" })
-        return fields.filter { it.key != "deleted" }.associate { (field, how) ->
+        return fields.filter { it.key !in listOf("deleted", "anyOf") }.associate { (field, how) ->
             val value = how.jsonObject.getValue("value").jsonPrimitive.content
             field to if (how.jsonObject.getValue("operator").jsonPrimitive.content == "isNot") "not $value" else value
         }
+    }
+
+    /** The number in their series from which a search looks for books, or null for all of them. */
+    private suspend fun HttpRequestData.fromNumber(): Float? {
+        val condition = Json.parseToJsonElement(body.toByteArray().decodeToString()).jsonObject.getValue("condition")
+        val either = condition.jsonObject.getValue("allOf").jsonArray.firstNotNullOfOrNull { it.jsonObject["anyOf"] } ?: return null
+        val numbers = either.jsonArray.map { it.jsonObject.getValue("numberSort").jsonObject }
+        check(numbers.map { it.getValue("operator").jsonPrimitive.content } == listOf("is", "greaterThan"))
+        return numbers.map { it.getValue("value").jsonPrimitive.float }.distinct().single()
     }
 
     /** Whether something with this [status] has the one a search asks for, if any. */
@@ -461,15 +484,17 @@ class FakeKomga(apiKey: String) {
         val where = request.where()
         val text = request.text()
         val search = text?.let { FakeSearch(it, field = "title") }
+        val fromNumber = request.fromNumber()
         val found = books.filter { book ->
             book.id !in deleted && search?.finds(book.title) != false &&
                 book.libraryId in libraries && where["libraryId"] in listOf(null, book.libraryId) &&
                 where["seriesId"] in listOf(null, book.seriesId) &&
                 where["mediaStatus"] in listOf(null, book.status) &&
-                hasStatus(readStatus(book), where["readStatus"])
+                hasStatus(readStatus(book), where["readStatus"]) && (fromNumber == null || book.number >= fromNumber)
         }
         val sorted = when (val sort = request.url.parameters["sort"]) {
-            "metadata.numberSort,asc", "series,metadata.numberSort,asc" -> found
+            "metadata.numberSort,asc" -> found.sortedBy { it.number }
+            "series,metadata.numberSort,asc" -> found
             "createdDate,desc" -> found.reversed()
             "metadata.releaseDate,desc" -> found.sortedByDescending { releaseDates[it.id] } // Without a date, it comes last.
             "readProgress.readDate,desc" -> found.sortedByDescending { progress.getValue(it.id).lastModified }
@@ -490,10 +515,15 @@ class FakeKomga(apiKey: String) {
         val found = readLists.filter { (name, ids) ->
             search?.finds(name) != false && (library == null || books.any { it.id in ids && it.libraryId == library })
         }
-        return answerSearch(text, slice(request, found.map { (name, ids) ->
-            """{"id":"$name","name":"$name","bookIds":${ids.joinToString(",", "[", "]") { "\"$it\"" }}}"""
-        }))
+        return answerSearch(text, slice(request, found.map { (name, ids) -> readListJson(name, ids) }))
     }
+
+    private fun readListJson(name: String, ids: List<String>) =
+        """{"id":"$name","name":"$name","bookIds":${ids.joinToString(",", "[", "]") { "\"$it\"" }}}"""
+
+    /** Also finds a deleted book. At the end of the list, and for a book that isn't in it, the answer is "not found". */
+    private fun nextInReadList(ids: List<String>, bookId: String): Book? =
+        ids.getOrNull(ids.indexOf(bookId).takeIf { it >= 0 }?.plus(1) ?: return null)?.let { id -> books.first { it.id == id } }
 
     /** In the order of the read list, whatever the app asks for. */
     private fun findBooksInReadList(request: HttpRequestData, ids: List<String>): String {
@@ -568,7 +598,7 @@ class FakeKomga(apiKey: String) {
             """{"page":${it.page},"completed":${it.completed},"lastModified":"${it.lastModified}"}"""
         }
         val series = """"libraryId":"$libraryId","seriesId":"$seriesId","seriesTitle":"${series.first { it.id == seriesId }.title}""""
-        return """{"id":"$id",$series,"media":$media,"metadata":{"title":"$title"},"readProgress":$saved,"deleted":${id in deleted},"fileLastModified":"${Instant.ofEpochSecond(replaced.toLong())}"}"""
+        return """{"id":"$id",$series,"media":$media,"metadata":{"title":"$title","numberSort":$number},"readProgress":$saved,"deleted":${id in deleted},"fileLastModified":"${Instant.ofEpochSecond(replaced.toLong())}"}"""
     }
 
     private val answers = mapOf(

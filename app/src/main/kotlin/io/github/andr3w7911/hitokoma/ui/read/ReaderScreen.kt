@@ -17,6 +17,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.areNavigationBarsVisible
 import androidx.compose.foundation.layout.areStatusBarsVisible
@@ -86,6 +87,7 @@ import io.github.andr3w7911.hitokoma.ui.CenteredProgress
 import io.github.andr3w7911.hitokoma.ui.FADE_MILLIS
 import io.github.andr3w7911.hitokoma.ui.Load
 import io.github.andr3w7911.hitokoma.ui.MoreButton
+import io.github.andr3w7911.hitokoma.ui.ReaderRoute
 import io.github.andr3w7911.hitokoma.ui.ScreenDirection
 import io.github.andr3w7911.hitokoma.ui.TitleBar
 import io.github.andr3w7911.hitokoma.ui.markActions
@@ -104,13 +106,18 @@ private const val BARS_MILLIS = 3_000L
 /** How long the screen stays on without a touch. */
 private const val SCREEN_ON_MILLIS = 5 * 60_000L
 
+/** What the title covers, and the slider with the room around it. A button to go back adds to that. */
+private val TitleHeight = 64.dp
+private val SliderHeight = 80.dp
+private val GoBackHeight = 56.dp
+
 @Composable
-fun ReaderScreen(
-    bookId: String,
-    title: String,
-    incognito: Boolean,
+internal fun ReaderScreen(
+    route: ReaderRoute,
+    onGoOn: (ReaderRoute) -> Unit,
     onBack: () -> Unit,
-    model: ReaderViewModel = koinViewModel { parametersOf(bookId, incognito) },
+    model: ReaderViewModel = koinViewModel { parametersOf(route.bookId, route.incognito) },
+    next: NextBookViewModel = koinViewModel { parametersOf(route.bookId, route.readListId) },
     panels: PanelsViewModel = koinViewModel(),
     thumbnails: PageThumbnails = koinInject(),
 ) {
@@ -126,11 +133,11 @@ fun ReaderScreen(
             onMarkRead = dropUnlessResumed { model.markRead(); onBack() },
             onMarkUnread = dropUnlessResumed { model.markUnread(); onBack() },
         )
-        Book(book, title, incognito, actions, onBack, model, panels, thumbnails)
+        Book(book, route, actions, onGoOn, onBack, model, next, panels, thumbnails)
         return
     }
     if (state !is Load.Loading) ScreenDirection() // Meanwhile, it stays as it was when Android stopped the app.
-    Scaffold(topBar = { TitleBar(title, onBack) }) { insets ->
+    Scaffold(topBar = { TitleBar(route.title, onBack) }) { insets ->
         val modifier = Modifier.padding(insets)
         when (val now = state) {
             Load.Loading -> CenteredProgress(modifier)
@@ -144,26 +151,38 @@ fun ReaderScreen(
  * The pages, with the title on top and a slider below to go to another one. Beside it, a button shows all of them. A tap
  * on the page hides or shows both bars. In guided view, the whole page is shown together with them, and hiding them goes
  * back to the panel and also hides the system bars. A book that was left in guided view opens without them, at the panel
- * the user was at.
+ * the user was at. So does one that comes after another that was read that way.
+ *
+ * The pager has one more item after the last page, which is the end of the book. For everything but the pager, the user
+ * is still at the last page there.
  */
 @Composable
 private fun Book(
     book: OpenBook,
-    title: String,
-    incognito: Boolean,
+    route: ReaderRoute,
     actions: List<Action>,
+    onGoOn: (ReaderRoute) -> Unit,
     onBack: () -> Unit,
     model: ReaderViewModel,
+    next: NextBookViewModel,
     panels: PanelsViewModel,
     thumbnails: PageThumbnails,
 ) {
     val pages = book.pages
     val rightToLeft = book.rightToLeft
-    val pager = rememberPagerState(initialPage = book.start) { pages.size }
+    val incognito = route.incognito
+    val pager = rememberPagerState(initialPage = book.start) { pages.size + 1 }
+    val currentPage = pager.currentPage.coerceAtMost(pages.lastIndex)
+    var pagesBefore by rememberSaveable { mutableIntStateOf(pages.size) }
     // A page that's still moving may go back, so it doesn't count yet, unless the user let go of it and leaves meanwhile.
     // This starts with the page the book opens at, as `onPageShown` needs.
     LaunchedEffect(pager) {
-        snapshotFlow { pager.currentPage.takeIf { pager.isAtRest } }.filterNotNull().collect { model.onPageShown(it) }
+        // If the book got shorter before Android restored the app, the user would be at its end without having read it.
+        if (pages.size < pagesBefore && pager.currentPage > pages.lastIndex) pager.scrollToPage(pages.lastIndex)
+        pagesBefore = pages.size
+        snapshotFlow { pager.currentPage.takeIf { pager.isAtRest } }.filterNotNull().collect {
+            if (it in pages.indices) model.onPageShown(it) else model.onEndShown()
+        }
     }
     // If Android stopped the app while a page was moving, the pager comes back between two pages and stays there.
     LaunchedEffect(pager) {
@@ -178,12 +197,28 @@ private fun Book(
         }
     }
     val isGuided by panels.isGuided.collectAsStateWithLifecycle()
+    var showBar by rememberSaveable { mutableStateOf(!isGuided || book.panel == null && !route.atPanels) }
+    // Chosen with the button, and only for panels. The whole page is shown the way the phone is set.
+    var direction by rememberSaveable { mutableIntStateOf(route.direction) }
+    val goOn = dropUnlessResumed {
+        when (val found = next.state.value) {
+            Load.Loading -> {}
+            is Load.Failed -> next.look()
+            is Load.Ready -> found.value.book?.item?.let {
+                val atPanels = isGuided && !showBar
+                onGoOn(ReaderRoute(it.id, incognito, it.metadata.title, found.value.readListId, atPanels, direction))
+            }
+        }
+    }
     val steps = rememberPanelSteps(
         pager = pager,
-        start = book.panel?.let { book.start to it },
+        start = (book.panel ?: 0.takeIf { route.atPanels })?.let { book.start to it },
         isLoaded = { it in loaded },
+        onPastEnd = goOn,
     ) { index ->
-        panels.panelsOn(pages[index], rightToLeft)?.map { Rect(it.left, it.top, it.right, it.bottom) }
+        pages.getOrNull(index)?.let { page ->
+            panels.panelsOn(page, rightToLeft)?.map { Rect(it.left, it.top, it.right, it.bottom) }
+        }
     }
     // The user may have turned guided view off only just now.
     fun panelOn(page: Int) = steps.savedStep(page) ?: if (isGuided) 0 else null
@@ -195,15 +230,21 @@ private fun Book(
         onStopOrDispose {
             // Android also stops the reader to turn the phone, and then starts it again at this page.
             if (activity?.isChangingConfigurations == true) return@onStopOrDispose
-            val page = pager.targetPage
-            if (dragged) model.onLeave(null) else model.onLeave(page, panelOn(page))
+            // The swipe that goes on to the next book holds the end, but can't move it.
+            val isAtEnd = pager.currentPage > pages.lastIndex && abs(pager.currentPageOffsetFraction) < 0.01f
+            if (dragged && !isAtEnd) return@onStopOrDispose model.onLeave(null)
+            if (pager.targetPage > pages.lastIndex) model.onEndShown()
+            val page = pager.targetPage.coerceAtMost(pages.lastIndex)
+            model.onLeave(page, panelOn(page))
         }
     }
     fun goTo(page: Int) {
-        val from = pager.targetPage
-        if (page == from) return
-        if (page != model.jump?.from) steps.startOver(page)
-        model.onJump(from, page, panelOn(from))
+        if (page == pager.targetPage) return
+        val from = pager.targetPage.coerceAtMost(pages.lastIndex)
+        if (page != from) {
+            if (page != model.jump?.from) steps.startOver(page)
+            model.onJump(from, page, panelOn(from))
+        }
         // Right away, so that the page isn't taken for one the user turned to.
         pager.requestScrollToPage(page)
     }
@@ -233,15 +274,12 @@ private fun Book(
             onBack = dropUnlessResumed(block = onBack),
         )
     }
-    var showBar by rememberSaveable { mutableStateOf(!isGuided || book.panel == null) }
     val isAtPanels = isGuided && !showBar
     val panelSteps = steps.takeIf { isAtPanels }
-    // Not while it fades out after the user went back. Then the next screen decides about the bars and the direction.
+    // Not while it fades out after the user went back or on. Then the next screen decides about the bars and the direction.
     val isOpen = lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
-    if (!showBar) LightStatusIcons()
+    if (isOpen && !showBar) LightStatusIcons()
     if (isOpen && isAtPanels) HideSystemBars()
-    // Chosen with the button, and only for panels. The whole page is shown the way the phone is set.
-    var direction by rememberSaveable { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
     val canTurn = isAtPanels && canTurnScreen()
     if (isOpen) ScreenDirection(if (canTurn) direction else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
     Box(
@@ -249,7 +287,7 @@ private fun Book(
             .fillMaxSize()
             .background(Color.Black)
             .keepScreenOnWhileReading(
-                isPageLoaded = pager.currentPage in loaded,
+                isPageLoaded = pager.currentPage in loaded, // Never at the end, where there's nothing left to read.
                 shown = listOf(pager.currentPage, steps.savedStep(pager.currentPage), showBar, showAll, model.newer),
             )
             .ignoreInput { showAll != overview.currentState } // After the one above, for which it still counts.
@@ -262,7 +300,8 @@ private fun Book(
             explain = { explain(it) },
             tapLabel = stringResource(
                 when {
-                    isGuided -> if (showBar) R.string.reader_show_panel else R.string.reader_show_page
+                    isGuided && pager.currentPage <= pages.lastIndex ->
+                        if (showBar) R.string.reader_show_panel else R.string.reader_show_page
                     showBar -> R.string.reader_hide_bar
                     else -> R.string.reader_show_bar
                 },
@@ -275,18 +314,34 @@ private fun Book(
                 }
             },
             onLoaded = { index, isLoaded -> if (isLoaded) loaded += index else loaded -= index },
+            onPastEnd = goOn,
             modifier = if (showAll) Modifier.covered() else Modifier,
             steps = panelSteps,
-        )
+        ) {
+            val below = when {
+                pages.size <= 2 -> 0.dp
+                model.jump == null -> SliderHeight
+                else -> SliderHeight + GoBackHeight
+            }
+            EndOfBook(
+                title = route.title,
+                rightToLeft = rightToLeft,
+                isShown = pager.currentPage > pages.lastIndex,
+                bars = if (showBar) PaddingValues(top = TitleHeight, bottom = below) else PaddingValues(),
+                model = next,
+                onGoOn = goOn,
+                onClose = onBack,
+            )
+        }
         AnimatedVisibility(canTurn, Modifier.align(Alignment.BottomEnd), enter = fadeIn(), exit = fadeOut()) {
             TurnButton(onTurn = { direction = it })
         }
         AnimatedVisibility(showBar && !showAll, enter = fadeIn(), exit = fadeOut()) {
-            TitleBar(title, onBack) {
+            TitleBar(route.title, onBack) {
                 if (incognito) {
                     Icon(painterResource(R.drawable.ic_incognito), stringResource(R.string.incognito), Modifier.padding(end = 8.dp))
                 }
-                Text(stringResource(R.string.reader_position, pager.currentPage + 1, pages.size))
+                Text(stringResource(R.string.reader_position, currentPage + 1, pages.size))
                 IconToggleButton(isGuided, onCheckedChange = { panels.setGuided(it); showBar = !it }) {
                     Icon(painterResource(R.drawable.ic_panels), stringResource(R.string.guided_view))
                 }
@@ -295,7 +350,7 @@ private fun Book(
         }
         AnimatedVisibility(showBar && !showAll, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
             if (pages.size > 2) SkimBar(
-                page = pager.currentPage,
+                page = currentPage,
                 pageCount = pages.size,
                 rightToLeft = rightToLeft,
                 cameFrom = model.jump?.from,
@@ -311,7 +366,7 @@ private fun Book(
         overview.AnimatedVisibility({ it }, enter = fadeIn(tween(FADE_MILLIS)), exit = fadeOut(tween(FADE_MILLIS))) {
             PageOverview(
                 urls = book.thumbnails,
-                current = pager.currentPage,
+                current = currentPage,
                 rightToLeft = rightToLeft,
                 thumbnails = thumbnails,
                 onGo = {

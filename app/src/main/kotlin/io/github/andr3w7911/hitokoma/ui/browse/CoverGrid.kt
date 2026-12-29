@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -39,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -138,7 +140,7 @@ fun <T> CoverGrid(
 
 /**
  * One cover. Pressing and holding it offers its [actions], if it has any. A cover in memory is used without asking the
- * server for the rest of the [visit].
+ * server for the rest of the [visit]. The text below it can be [centered], for a cover that stands on its own.
  */
 @Composable
 fun CoverCell(
@@ -149,6 +151,7 @@ fun CoverCell(
     modifier: Modifier = Modifier,
     rightToLeft: Boolean = false,
     detailLines: Int = Int.MAX_VALUE,
+    centered: Boolean = false,
     actions: List<Action> = emptyList(),
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -159,6 +162,7 @@ fun CoverCell(
             caption,
             rightToLeft,
             detailLines,
+            centered,
             onClick,
             onLongClick = if (actions.isNotEmpty()) ({ menuOpen = true }) else null,
         )
@@ -173,6 +177,7 @@ private fun Cell(
     caption: Caption,
     rightToLeft: Boolean,
     detailLines: Int,
+    centered: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
 ) {
@@ -192,7 +197,9 @@ private fun Cell(
             .semantics { if (spokenState != null) stateDescription = spokenState }
             .alpha(if (caption.enabled) 1f else 0.5f),
         verticalArrangement = Arrangement.spacedBy(SPACE),
+        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
     ) {
+        val textAlign = if (centered) TextAlign.Center else null
         Box(Modifier.clip(MaterialTheme.shapes.small)) {
             AsyncImage(
                 model = remember(coverUrl, visit) {
@@ -215,6 +222,7 @@ private fun Cell(
         Text(
             caption.title,
             style = MaterialTheme.typography.bodyMedium,
+            textAlign = textAlign,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -222,6 +230,7 @@ private fun Cell(
             caption.detail,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = textAlign,
             maxLines = detailLines,
             overflow = TextOverflow.Ellipsis,
         )
@@ -230,6 +239,7 @@ private fun Cell(
                 it,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = textAlign,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

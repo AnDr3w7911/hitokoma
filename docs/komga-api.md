@@ -16,11 +16,13 @@ The client is `KomgaApi` in `:data:komga`. Cover and page images go through the 
 | Libraries | `GET /api/v1/libraries` |
 | Series in one library or in all, recent ones, those read last, and random ones that weren't started | `POST /api/v1/series/list` |
 | One series, for its reading direction and how many books are left | `GET /api/v1/series/{id}` |
-| Books in a series, in one library or in all, new ones, and those started or finished | `POST /api/v1/books/list` |
+| Books in a series, the one after another book, those in one library or in all, new ones, and those started or finished | `POST /api/v1/books/list` |
 | The next book in each series with a finished one, in one library or in all | `GET /api/v1/books/ondeck` |
 | Read lists with a book in one library, or all of them | `GET /api/v1/readlists` |
 | Finding series, books and read lists by title | The same three, with a text |
 | The books in a read list | `GET /api/v1/readlists/{id}/books` |
+| The name of one read list, and which books are in it | `GET /api/v1/readlists/{id}` |
+| The book after another one in a read list | `GET /api/v1/readlists/{id}/books/{bookId}/next` |
 | How far a book was read, and which series it's in | `GET /api/v1/books/{id}` |
 | Saving how far a book was read, or marking it as read | `PATCH /api/v1/books/{id}/read-progress` |
 | Marking a book as unread, or resetting its progress | `DELETE /api/v1/books/{id}/read-progress` |
@@ -117,6 +119,12 @@ page comes back as `readProgress` in a book, and is `null` for a book that wasn'
 - **The next book can be a deleted one,** or one without pages. `/books/ondeck` has the first unread book of each series,
   whatever its state, and no second choice. If the app can't open it, it searches that series for the next one it can.
   A series that's in the middle of a book isn't in `/books/ondeck` at all.
+- **`/books/{id}/next` can skip a book.** It has the first book of the series with a higher number. Two books can have the
+  same one, because the number may come from the file's own details: an issue and an annual, or a file that was renamed
+  and its old copy that's deleted. The app would never get to the second of them. So it searches the series for books with
+  that number or a higher one, and takes the one after the book that's open. That also leaves out deleted books.
+- **Books with the same number come in any order,** unless there's a second `sort`. For one series, the app sends
+  `name,asc`, which is the file name. The API description doesn't have it.
 - **A library that's gone isn't an error.** Asking for what's in it gives an empty list. The same goes for a library that
   the user may not see any more.
 - **Komga can't leave out ebooks made of text.** A search can ask for `mediaStatus` `READY` and for a `mediaProfile`, but
@@ -167,6 +175,18 @@ A search body looks like this. `seriesId` works the same way for books, and so d
 - **`READ`:** all of them are finished. That includes ebooks made of text, and deleted ones until Komga's trash is emptied.
 - **`IN_PROGRESS`:** anything in between. The user may have finished one book and not be in the middle of any.
 
+The number of a book in its series is `numberSort`. It has `greaterThan`, but nothing for "or the same". So to find books
+from a number on, the app puts an `anyOf` in the `allOf`:
+
+```json
+{
+  "anyOf": [
+    { "numberSort": { "operator": "is", "value": 2.0 } },
+    { "numberSort": { "operator": "greaterThan", "value": 2.0 } }
+  ]
+}
+```
+
 ## Finding titles
 
 `fullTextSearch`, next to the `condition` in a search body, finds series and books by title. For read lists it's the
@@ -208,6 +228,9 @@ A search body looks like this. `seriesId` works the same way for books, and so d
   wouldn't make sense with gaps.
 - **Deleted books stay in the list too.** `deleted=false` leaves them out of `/readlists/{id}/books`, but `bookIds` still
   has them. So a list can say it has more books than it shows.
+- **The next book in a list can be a deleted one too,** or one without pages. The app then asks for the one after that.
+- **The end of a list looks like an error.** Asking for the next book gives 404 after the last one. The same goes for a
+  book that isn't in the list, and for a list that's gone. So the app asks for the list first.
 - **A cover is made of the first four books,** unless someone uploaded one. Komga makes it again for each request, so it
   takes longer than other covers.
 - **Never ask for the cover of a list without books.** Komga (1.30.3) then looks for four books forever. That keeps a

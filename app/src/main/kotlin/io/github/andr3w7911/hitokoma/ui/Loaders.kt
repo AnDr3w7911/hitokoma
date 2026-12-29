@@ -17,14 +17,14 @@ sealed interface Load<out T> {
     data class Failed(val error: KomgaException) : Load<Nothing>
 }
 
-/** Loads one thing from Komga right away, and again on [load] after a failure. */
-class Loader<T>(private val scope: CoroutineScope, private val fetch: suspend () -> T) {
+/** Loads one thing from Komga, right away if it's [eager], and again on [load] after a failure. */
+class Loader<T>(private val scope: CoroutineScope, eager: Boolean = true, private val fetch: suspend () -> T) {
     private val _state = MutableStateFlow<Load<T>>(Load.Loading)
     val state: StateFlow<Load<T>> = _state.asStateFlow()
     private var job: Job? = null
 
     init {
-        load()
+        if (eager) load()
     }
 
     fun load() {

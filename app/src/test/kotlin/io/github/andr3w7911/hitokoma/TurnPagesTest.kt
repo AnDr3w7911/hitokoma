@@ -293,6 +293,23 @@ class TurnPagesTest : WholeAppTest() {
     }
 
     @Test
+    fun `a screen reader gets to the end of manga and back, with actions that go the right way`() {
+        komga.progress["volume2"] = FakeKomga.Progress(179)
+        read(179, ::openManga2) {
+            scroll(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            assertOnPage(180)
+            scroll(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            waitUntil {
+                compose.onAllNodes(hasText("You’ve finished Volume 2")).fetchSemanticsNodes().any { it.boundsInRoot.width > 359f }
+            }
+            val pageActions = listOf(AccessibilityAction.ACTION_PAGE_LEFT.id, AccessibilityAction.ACTION_PAGE_RIGHT.id)
+            assertEquals(emptyList<Int>(), offeredActions().filter { it in pageActions })
+            scroll(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+            assertOnPage(180)
+        }
+    }
+
+    @Test
     fun `a screen reader is only offered actions that go the right way`() {
         val pageActions = listOf(AccessibilityAction.ACTION_PAGE_LEFT.id, AccessibilityAction.ACTION_PAGE_RIGHT.id)
         val scrollActions = listOf(AccessibilityAction.ACTION_SCROLL_LEFT.id, AccessibilityAction.ACTION_SCROLL_RIGHT.id)

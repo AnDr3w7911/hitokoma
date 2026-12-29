@@ -53,6 +53,11 @@ class TwoDevicesTest {
         Dispatchers.setMain(StandardTestDispatcher())
         for (seed in 1..500) runTest { RandomReading(this, seed).run() }
     }
+
+    @Test fun `going back to the first page from a finished book doesn't mean that everything before the end was read`() {
+        Dispatchers.setMain(StandardTestDispatcher())
+        runTest { RandomReading(this, seed = 1).finishOutOfOrder() }
+    }
 }
 
 /** All pages start at 1 here. */
@@ -68,6 +73,9 @@ private class RandomReading(private val test: TestScope, private val seed: Int) 
 
     /** The page of the other device, until the phone replaced it or the user was asked about it. */
     private var others: Int? = null
+
+    /** True once the phone could tell that [others] isn't further on. What the user reads after that counts again. */
+    private var isBehind = false
 
     /** How far the user had got when the other device saved that. It moves on when they go on reading from there. */
     private var past = 0
@@ -108,8 +116,11 @@ private class RandomReading(private val test: TestScope, private val seed: Int) 
                 val answer = when {
                     path.endsWith("/pages") -> (1..PAGES).joinToString(",", "[", "]") { """{"number":$it,"mediaType":"image/png"}""" }
                     path.endsWith("/series/s") -> """{"id":"s","libraryId":"lib","booksCount":1,"booksReadCount":0,"booksInProgressCount":0,"metadata":{"title":"S"}}"""
-                    else -> """{"id":"a","libraryId":"lib","seriesId":"s","seriesTitle":"S","media":{"status":"READY"},
+                    else -> {
+                        others?.let { if (it <= past) isBehind = true }
+                        """{"id":"a","libraryId":"lib","seriesId":"s","seriesTitle":"S","media":{"status":"READY"},
                         "metadata":{"title":"A"},"readProgress":$progress}"""
+                    }
                 }
                 respond(answer, headers = headersOf(HttpHeaders.ContentType, "application/json"))
             }
@@ -139,10 +150,29 @@ private class RandomReading(private val test: TestScope, private val seed: Int) 
         letItWork()
     }
 
+    /** This happens too rarely in random steps. */
+    fun finishOutOfOrder() {
+        inKomga = null
+        open()
+        leave()
+        readElsewhere(26)
+        isReachable = false
+        note("return without a connection") { model.onReturn() }
+        letItWork()
+        goTo(PAGES)
+        turn(1)
+        goTo(32)
+        goTo(1)
+        isReachable = true
+        leave()
+        check(problem == null && inKomga == 26) { "$problem after $steps" }
+    }
+
     private fun step() = when (random.nextInt(20)) {
         in 0..4 -> turn(1)
         5 -> turn(-1)
-        in 6..9 -> goTo(random.nextInt(1, PAGES + 1))
+        in 6..8 -> goTo(random.nextInt(1, PAGES + 1))
+        9 -> goTo(PAGES)
         in 10..12 -> old?.let { goTo(it.page) }
         13 -> note("connection") { isReachable = !isReachable }
         in 14..18 -> leaveAndReturn()
@@ -157,7 +187,8 @@ private class RandomReading(private val test: TestScope, private val seed: Int) 
     private fun turn(by: Int) {
         val before = shown
         val page = before + by
-        if (page !in 1..PAGES) return
+        if (page > PAGES) return goPastLastPage()
+        if (page < 1) return
         note("turn to $page") { model.onPageShown(page - 1) }
         shown = page
         val isBack = page == old?.page
@@ -172,6 +203,15 @@ private class RandomReading(private val test: TestScope, private val seed: Int) 
         if (page == PAGES) isFinished = true
         if (before == past) past = maxOf(past, page)
         pagesOfPhone += page
+    }
+
+    /** The last page is read then, also if the user only went there to look. */
+    private fun goPastLastPage() {
+        note("go past the last page") { model.onEndShown() }
+        if (isFinished) return
+        isLooking = false
+        isFinished = true
+        expected = PAGES
     }
 
     private fun goTo(page: Int) {
@@ -239,12 +279,13 @@ private class RandomReading(private val test: TestScope, private val seed: Int) 
         pagesOfPhone += shown
     }
 
-    private fun readElsewhere() {
-        val page = ((1..PAGES) - pagesOfPhone).randomOrNull(random) ?: return
+    private fun readElsewhere(page: Int? = ((1..PAGES) - pagesOfPhone).randomOrNull(random)) {
+        if (page == null) return
         note("another device reads $page") { inKomga = page }
         saves++
-        if (others == null) past = if (isFinished) PAGES else old?.page?.takeIf { isLooking } ?: shown
+        if (others == null || isBehind) past = if (isFinished) PAGES else old?.page?.takeIf { isLooking } ?: shown
         others = page
+        isBehind = false
         isExact = false
     }
 

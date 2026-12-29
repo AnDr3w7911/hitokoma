@@ -21,6 +21,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -162,6 +163,11 @@ class GuidedViewTest : WholeAppTest() {
         compose.onRoot().performTouchInput { up() }
     }
 
+    /** The end of the book comes after its last page. */
+    private fun waitForEnd() = waitUntil {
+        compose.onAllNodes(hasText("You’ve finished Issue 1")).fetchSemanticsNodes().any { abs(it.boundsInRoot.center.x - 180f) < 1f }
+    }
+
     private fun turnOn() {
         waitFor(hasContentDescription("Guided view"))
         compose.onNodeWithContentDescription("Guided view").performClick()
@@ -181,8 +187,9 @@ class GuidedViewTest : WholeAppTest() {
                 assertTitle(isShown = false)
                 tapRight()
             }
-            waitForPanel(3, bottom)
+            waitForEnd()
             assertEquals("one" to 3, sentProgress("one").last())
+            tapLeft()
             for ((page, panel) in panels.reversed()) {
                 waitForPanel(page, panel)
                 tapLeft()
@@ -341,6 +348,9 @@ class GuidedViewTest : WholeAppTest() {
                 assertTitle(isShown = false)
                 tapRight()
             }
+            waitForEnd()
+            tapLeft()
+            waitForPanel(3, wholePage)
             tapLeft()
             waitForPanel(2, wholePage)
         }
@@ -485,7 +495,7 @@ class GuidedViewTest : WholeAppTest() {
     }
 
     @Test
-    fun `a tap right after a swipe to the last page doesn't undo it`() {
+    fun `a tap right after a swipe to the end doesn't undo it`() {
         found = Detection.Found(emptyList(), emptyList())
         ActivityScenario.launch(MainActivity::class.java).use {
             openIssue1()
@@ -493,11 +503,13 @@ class GuidedViewTest : WholeAppTest() {
             waitForPanel(1, wholePage)
             tapRight()
             waitForPanel(2, wholePage)
+            tapRight()
+            waitForPanel(3, wholePage)
             compose.mainClock.autoAdvance = false
             compose.onRoot().performTouchInput { swipeLeft(300f, 150f, durationMillis = 100) }
             tapRightAfter(16)
             compose.mainClock.autoAdvance = true
-            waitForPanel(3, wholePage)
+            waitForEnd()
         }
     }
 
@@ -741,6 +753,8 @@ class GuidedViewTest : WholeAppTest() {
                 waitForPanel(page, panel)
                 compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
             }
+            waitForEnd()
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
             for (page in 3 downTo 1) for (panel in listOf(bottom, topRight, topLeft)) {
                 waitForPanel(page, panel)
                 compose.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }

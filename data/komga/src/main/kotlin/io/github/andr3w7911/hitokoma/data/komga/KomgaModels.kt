@@ -46,8 +46,9 @@ data class KomgaBook(
         val epubDivinaCompatible: Boolean = false,
     )
 
+    /** [numberSort] is where the book is in its series. Two books can have the same number, such as an issue and an annual. */
     @Serializable
-    data class Metadata(val title: String)
+    data class Metadata(val title: String, val numberSort: Float = 0f)
 
     /** [lastModified] is when that was saved. It's null for a page the app saved, because Komga doesn't tell it then. */
     @Serializable

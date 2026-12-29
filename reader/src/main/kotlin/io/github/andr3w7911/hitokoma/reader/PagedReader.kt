@@ -35,6 +35,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
@@ -128,12 +130,18 @@ private val Dimming = Color.Black.copy(alpha = 0.8f)
 /** How much of the screen's width counts as its side, for a tap there. */
 private const val SIDE = 0.3f
 
+/** How much of the screen's width is left between its sides. A button has to fit in there. */
+const val MIDDLE = 1 - 2 * SIDE
+
 /** How far a finger has to move to go to another panel. With less, it may have slipped during a tap. */
 private val MinSwipe = 24.dp
 
 /**
  * Shows a book one whole page at a time. Swiping goes to the next page, in the direction the book is read. Pinching or
  * tapping twice zooms in, and then dragging moves the page until its edge is reached.
+ *
+ * After the last page comes the [end] of the book, for which the [state] needs one more page than there are. [onPastEnd]
+ * is called when the user goes on from there, once it has moved into place.
  *
  * [explain] says why a page couldn't be loaded, or returns null if there's nothing to add. [tapLabel] says what [onTap]
  * does, for screen readers. [onLoaded] tells when the image of a page is there, and when it's gone again.
@@ -151,8 +159,10 @@ fun PagedReader(
     tapLabel: String,
     onTap: () -> Unit,
     onLoaded: (index: Int, isLoaded: Boolean) -> Unit,
+    onPastEnd: () -> Unit,
     modifier: Modifier = Modifier,
     steps: PanelSteps? = null,
+    end: @Composable () -> Unit,
 ) {
     // Images in memory are used without asking the server, so only for as long as the book is open. It may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
@@ -164,7 +174,7 @@ fun PagedReader(
         HorizontalPager(
             state = state,
             beyondViewportPageCount = 1,
-            key = { pages[it].number },
+            key = { pages.getOrNull(it)?.number ?: "end" },
             userScrollEnabled = steps?.isTurning != true,
             modifier = modifier
                 .fillMaxSize()
@@ -174,14 +184,17 @@ fun PagedReader(
                 .pointerInput(steps, rightToLeft) {
                     if (steps != null) detectSwipes(steps, rightToLeft)
                 }
-                .pageKeys(state, isTurning = { steps?.isTurning == true }, onTurn = { pageTurn = PageTurn(it) })
+                .pageKeys(
+                    state,
+                    isTurning = { steps?.isTurning == true },
+                    onTurn = { pageTurn = PageTurn(it) },
+                    // Keys that are pressed quickly mustn't go past the end before it's on screen.
+                    onPastEnd = { if (pageTurn == null) onPastEnd() },
+                )
                 // Compose's "page left" and "page right" go the wrong way in manga. They can't be swapped, because its
                 // "scroll forward" uses them too. With this role, screen readers only get the ones that scroll.
                 .semantics { if (rightToLeft) role = Role.Carousel },
         ) { index ->
-            // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
-            val isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f }
-            val zoom = rememberZoom(isOffScreen)
             val focus = remember { FocusRequester() }
             val turn = pageTurn
             if (index == turn?.index) LaunchedEffect(turn) {
@@ -189,6 +202,13 @@ fun PagedReader(
                 focus.requestFocus()
                 pageTurn = null
             }
+            if (index == pages.size) {
+                End(isCurrent = state.currentPage == index, state, rightToLeft, steps, focus, tapLabel, onTap, onPastEnd, end)
+                return@HorizontalPager
+            }
+            // `settledPage` changes too early, when the finger is lifted and part of this page is still on screen.
+            val isOffScreen = { abs(state.getOffsetDistanceInPages(index)) > 0.99f }
+            val zoom = rememberZoom(isOffScreen)
             LaunchedEffect(steps) { snapshotFlow(isOffScreen).filter { it }.collect { steps?.goToPanel(index) } }
             Page(
                 pages[index],
@@ -214,27 +234,116 @@ fun PagedReader(
 fun Modifier.arrowKeys(steps: PanelSteps?, rightToLeft: Boolean) = onPreviewKeyEvent { event ->
     val isRight = event.key == Key.DirectionRight
     if (steps == null || !isRight && event.key != Key.DirectionLeft) return@onPreviewKeyEvent false
-    if (event.type == KeyEventType.KeyDown) steps.step(forward = isRight != rightToLeft)
+    // A key that's held down turns pages, but doesn't go on to another book.
+    val goesTooFar = event.isRepeated && steps.isAtEnd
+    if (event.type == KeyEventType.KeyDown && !goesTooFar) steps.step(forward = isRight != rightToLeft)
     true
 }
+
+private val KeyEvent.isRepeated get() = nativeKeyEvent.repeatCount > 0
+private val KeyEvent.isFirstPress get() = type == KeyEventType.KeyDown && !isRepeated
+
+/** What comes after the last page. Going on from there works like turning a page, also with a keyboard. */
+@Composable
+private fun End(
+    isCurrent: Boolean,
+    state: PagerState,
+    rightToLeft: Boolean,
+    steps: PanelSteps?,
+    focus: FocusRequester,
+    tapLabel: String,
+    onTap: () -> Unit,
+    onPastEnd: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val latestOnPastEnd by rememberUpdatedState(onPastEnd)
+    val scope = rememberCoroutineScope()
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(state, rightToLeft) {
+                detectSwipesPast(state) { isLeft -> if (isLeft != rightToLeft) latestOnPastEnd() }
+            }
+            .onPreviewKeyEvent { event ->
+                val goesOn = event.key == if (rightToLeft) Key.DirectionLeft else Key.DirectionRight
+                if (!goesOn) return@onPreviewKeyEvent false
+                if (state.isAtEnd) {
+                    if (event.isFirstPress) onPastEnd()
+                } else if (event.type == KeyEventType.KeyDown && !state.isScrollInProgress) {
+                    // A swipe turns back without taking the focus along.
+                    scope.launch { state.animateScrollToPage(state.currentPage + 1) }
+                }
+                true
+            }
+            .pointerInput(steps) {
+                // While a step turns the page, the pager doesn't take swipes. One that starts just before that would count
+                // as a tap here, or on the next book.
+                if (steps != null) awaitPointerEventScope {
+                    while (true) {
+                        val touches = awaitPointerEvent(PointerEventPass.Initial).changes
+                        if (steps.isTurning) touches.forEach { it.consume() }
+                    }
+                }
+            }
+            .focusWhile(isCurrent)
+            .focusRequester(focus)
+            .clickable(
+                remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = tapLabel,
+                onClick = onTap,
+            )
+            .stepActions(steps),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/** Lets a screen reader go from panel to panel. */
+@Composable
+private fun Modifier.stepActions(steps: PanelSteps?): Modifier {
+    val nextPanel = stringResource(R.string.reader_next_panel)
+    val previousPanel = stringResource(R.string.reader_previous_panel)
+    return semantics {
+        if (steps != null) customActions = listOf(
+            CustomAccessibilityAction(nextPanel) { steps.step(forward = true); true },
+            CustomAccessibilityAction(previousPanel) { steps.step(forward = false); true },
+        )
+    }
+}
+
+/** The arrow keys go to the pages beside the current one. Tab doesn't, or it would only leave the book at its end. */
+private fun Modifier.focusWhile(isCurrent: Boolean) = this
+    .focusProperties {
+        onEnter = {
+            val isTab = requestedFocusDirection in listOf(FocusDirection.Next, FocusDirection.Previous)
+            if (isTab && !isCurrent) cancelFocusChange()
+        }
+    }
+    .focusGroup()
 
 /** A press of Page Down or Page Up. Each one is new, also if it leads to the same page as the last. */
 private class PageTurn(val index: Int)
 
-/** Page Down goes on and Page Up goes back. In manga, the pager itself would do the opposite. */
-private fun Modifier.pageKeys(state: PagerState, isTurning: () -> Boolean, onTurn: (index: Int) -> Unit) =
-    onPreviewKeyEvent { event ->
-        val isDown = event.key == Key.PageDown
-        if (!isDown && event.key != Key.PageUp || event.isCtrlPressed) return@onPreviewKeyEvent false
-        if (event.type == KeyEventType.KeyDown && !isTurning()) {
-            // While a page moves into place, it's the one to start from. `targetPage` is behind if keys are pressed quickly.
-            val from = if (state.currentPageOffsetFraction == 0f) state.currentPage else state.targetPage
-            val page = (from + if (isDown) 1 else -1).coerceIn(0, state.pageCount - 1)
-            state.requestScrollToPage(page)
-            onTurn(page)
-        }
-        true
+/** Page Down goes on, also past the end, and Page Up goes back. In manga, the pager itself would do the opposite. */
+private fun Modifier.pageKeys(
+    state: PagerState,
+    isTurning: () -> Boolean,
+    onTurn: (index: Int) -> Unit,
+    onPastEnd: () -> Unit,
+) = onPreviewKeyEvent { event ->
+    val isDown = event.key == Key.PageDown
+    if (!isDown && event.key != Key.PageUp || event.isCtrlPressed) return@onPreviewKeyEvent false
+    if (isDown && state.isAtEnd) {
+        if (event.isFirstPress) onPastEnd()
+    } else if (event.type == KeyEventType.KeyDown && !isTurning()) {
+        // While a page moves into place, it's the one to start from. `targetPage` is behind if keys are pressed quickly.
+        val from = if (state.currentPageOffsetFraction == 0f) state.currentPage else state.targetPage
+        val page = (from + if (isDown) 1 else -1).coerceIn(0, state.pageCount - 1)
+        state.requestScrollToPage(page)
+        onTurn(page)
     }
+    true
+}
 
 /**
  * How far a page is zoomed in, and where. It's whole again once it's off the screen.
@@ -300,8 +409,6 @@ private fun Page(
 ) {
     val panel = steps?.panelOn(index)
     val latestOnTap by rememberUpdatedState(onTap)
-    val nextPanel = stringResource(R.string.reader_next_panel)
-    val previousPanel = stringResource(R.string.reader_previous_panel)
     var attempt by remember { mutableIntStateOf(0) }
     val context = LocalPlatformContext.current
     key(attempt) {
@@ -329,7 +436,7 @@ private fun Page(
                     ) {
                         Text(stringResource(R.string.reader_page_failed, page.number), color = Color.White)
                         explain(failure.result.throwable)?.let { Text(it, color = Color.White, textAlign = TextAlign.Center) }
-                        Box(Modifier.fillMaxWidth(1 - 2 * SIDE), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth(MIDDLE), contentAlignment = Alignment.Center) {
                             Button({ attempt++ }) {
                                 Text(stringResource(R.string.reader_retry), textAlign = TextAlign.Center)
                             }
@@ -385,14 +492,7 @@ private fun Page(
             // `detectTaps` is for a loaded page. This is for one that isn't, and for screen readers.
             modifier = Modifier
                 .fillMaxSize()
-                // The arrow keys go to the pages beside this one. Tab doesn't, or it would only leave the book at its end.
-                .focusProperties {
-                    onEnter = {
-                        val isTab = requestedFocusDirection in listOf(FocusDirection.Next, FocusDirection.Previous)
-                        if (isTab && !isCurrent) cancelFocusChange()
-                    }
-                }
-                .focusGroup()
+                .focusWhile(isCurrent)
                 .focusRequester(focus)
                 .clickable(
                     remember { MutableInteractionSource() },
@@ -402,12 +502,7 @@ private fun Page(
                     // count as a tap here.
                     onClick = { if (steps?.isTurning != true) onTap() },
                 )
-                .semantics {
-                    if (steps != null) customActions = listOf(
-                        CustomAccessibilityAction(nextPanel) { steps.step(forward = true); true },
-                        CustomAccessibilityAction(previousPanel) { steps.step(forward = false); true },
-                    )
-                },
+                .stepActions(steps),
         )
     }
 }
@@ -526,6 +621,24 @@ private suspend fun PointerInputScope.detectSwipes(steps: PanelSteps, rightToLef
         }
     } while (!isLifted)
 }
+
+/**
+ * For the end of the book, where the pager can't go any further. This only watches the touches, because the pager still
+ * goes back. Like in [detectSwipes], it may be Android's back swipe until the finger is lifted.
+ */
+private suspend fun PointerInputScope.detectSwipesPast(state: PagerState, onSwipe: (isLeft: Boolean) -> Unit) =
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (!state.isAtEnd) return@awaitEachGesture // This may be the swipe that goes there.
+        while (true) {
+            val touches = awaitPointerEvent(PointerEventPass.Initial).changes
+            if (touches.size > 1 || touches.any { it.isConsumed }) return@awaitEachGesture
+            if (touches.any { it.pressed }) continue
+            val moved = touches.first().position - down.position
+            if (abs(moved.x) > maxOf(MinSwipe.toPx(), abs(moved.y))) onSwipe(moved.x < 0)
+            return@awaitEachGesture
+        }
+    }
 
 /**
  * Null if it wasn't a tap. With [waitForTap], one would be lost while a page is still moving, because the pager then takes

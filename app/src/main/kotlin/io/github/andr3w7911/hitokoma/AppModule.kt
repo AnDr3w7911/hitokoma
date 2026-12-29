@@ -23,6 +23,7 @@ import io.github.andr3w7911.hitokoma.ui.browse.ReadListsViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SearchViewModel
 import io.github.andr3w7911.hitokoma.ui.browse.SeriesViewModel
 import io.github.andr3w7911.hitokoma.ui.connect.ConnectViewModel
+import io.github.andr3w7911.hitokoma.ui.read.NextBookViewModel
 import io.github.andr3w7911.hitokoma.ui.read.PanelsViewModel
 import io.github.andr3w7911.hitokoma.ui.read.ReaderViewModel
 import io.ktor.client.engine.HttpClientEngine
@@ -98,5 +99,6 @@ val appModule = module {
     viewModel { (bookId: String, incognito: Boolean) ->
         ReaderViewModel(bookId, incognito, get(), get(), get(), get())
     }
+    viewModel { (bookId: String, readListId: String?) -> NextBookViewModel(bookId, readListId, get()) }
     viewModelOf(::PanelsViewModel)
 }

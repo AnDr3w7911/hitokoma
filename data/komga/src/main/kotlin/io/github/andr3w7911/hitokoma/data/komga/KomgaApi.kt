@@ -117,7 +117,28 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
 
     /** The books in a series in order, [SLICE_SIZE] at a time. [index] starts at 0. */
     suspend fun books(seriesId: String, index: Int): KomgaSlice<KomgaBook> =
-        search(BOOKS, "seriesId" to seriesId, sort = listOf("metadata.numberSort,asc"), index = index)
+        search(BOOKS, "seriesId" to seriesId, sort = IN_SERIES, index = index)
+
+    /**
+     * The book after this one in its series, or null if it's the last. Those that are deleted or have no pages don't count.
+     * Komga has a request for that too, but it leaves out a book with the same number.
+     */
+    suspend fun nextInSeries(book: KomgaBook): KomgaBook? {
+        val number = book.metadata.numberSort
+        var isPast = false
+        var index = 0
+        while (true) {
+            val slice = search<KomgaBook>(
+                BOOKS, "seriesId" to book.seriesId, sort = IN_SERIES, index = index++, size = ROW_SIZE, fromNumber = number,
+            )
+            for (other in slice.content) {
+                // This one isn't there if it's deleted.
+                if ((isPast || other.metadata.numberSort > number) && other.hasPages) return other
+                if (other.id == book.id) isPast = true
+            }
+            if (slice.last || slice.content.isEmpty()) return null
+        }
+    }
 
     /**
      * The books in a library, or in all of them if it's null, as the user chose to see them. [SLICE_SIZE] at a time. By
@@ -150,6 +171,23 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
             parameter("size", SLICE_SIZE)
         }
 
+    suspend fun readList(readListId: String): KomgaReadList = call("$READ_LISTS/${readListId.encodeURLPathPart()}")
+
+    /** Like [nextInSeries], but in the order of a read list. Also null if the book isn't in the [list]. */
+    suspend fun nextInReadList(list: KomgaReadList, bookId: String): KomgaBook? {
+        var id = bookId
+        repeat(list.bookIds.size) {
+            val next = try {
+                call<KomgaBook>("$READ_LISTS/${list.id.encodeURLPathPart()}/books/${id.encodeURLPathPart()}/next")
+            } catch (_: KomgaException.NotFound) {
+                return null
+            }
+            if (next.hasPages && !next.deleted) return next
+            id = next.id
+        }
+        return null
+    }
+
     /** The series with this [text] in their title, in any library. The best match comes first. [ROW_SIZE] at a time. */
     suspend fun findSeries(text: String, index: Int): KomgaSlice<KomgaSeries> = find(text, "title") {
         search(SERIES, sort = emptyList(), index = index, size = ROW_SIZE, text = it)
@@ -157,7 +195,7 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
 
     /** The same for books, but [SLICE_SIZE] at a time, because many can be ebooks made of text, which have no pages. */
     suspend fun findBooks(text: String, index: Int): KomgaSlice<KomgaBook> = find(text, "title") {
-        searchBooks(sort = null, index = index, size = SLICE_SIZE, text = it)
+        searchBooks(sort = emptyList(), index = index, size = SLICE_SIZE, text = it)
     }
 
     /** The same for read lists, by their name. [ROW_SIZE] at a time. */
@@ -197,7 +235,7 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     }
 
     private suspend fun nextWithPages(seriesId: String): KomgaBook? =
-        searchBooks("seriesId" to seriesId, "readStatus" to "UNREAD", sort = "metadata.numberSort,asc", index = 0)
+        searchBooks("seriesId" to seriesId, "readStatus" to "UNREAD", sort = IN_SERIES, index = 0)
             .content.find { it.hasPages }
 
     /** The books that were added last. */
@@ -275,7 +313,7 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     private suspend fun firstBooks(vararg where: Pair<String, String>, sort: String): List<KomgaBook> {
         val found = mutableListOf<KomgaBook>()
         for (index in 0 until MAX_SEARCHES) {
-            val slice = searchBooks(*where, sort = sort, index = index)
+            val slice = searchBooks(*where, sort = listOf(sort), index = index)
             found += slice.content.filter { it.hasPages }
             if (found.size >= ROW_SIZE || slice.last) break
         }
@@ -285,18 +323,17 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
     /** Books that Komga could read. That includes ebooks made of text. */
     private suspend fun searchBooks(
         vararg where: Pair<String, String>,
-        sort: String?,
+        sort: List<String>,
         index: Int,
         size: Int = ROW_SIZE,
         text: String? = null,
-    ): KomgaSlice<KomgaBook> {
-        val order = listOfNotNull(sort)
-        return search(BOOKS, "mediaStatus" to "READY", *where, sort = order, index = index, size = size, text = text)
-    }
+    ): KomgaSlice<KomgaBook> =
+        search(BOOKS, "mediaStatus" to "READY", *where, sort = sort, index = index, size = size, text = text)
 
     /**
      * Finds what isn't deleted and has these values for the fields in [where]. What's the same in one [sort] order goes by
-     * the next. The [text] comes from [searchFor]. What matches it best comes first if there's no [sort].
+     * the next. The [text] comes from [searchFor]. What matches it best comes first if there's no [sort]. With
+     * [fromNumber], only books with that number in their series or a later one count.
      */
     private suspend inline fun <reified T> search(
         path: String,
@@ -306,13 +343,14 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
         size: Int = SLICE_SIZE,
         text: String? = null,
         filter: ListFilter = ListFilter.Everything,
+        fromNumber: Float? = null,
     ): KomgaSlice<T> = call(path) {
         method = HttpMethod.Post
         parameter("page", index)
         parameter("size", size)
         sort.forEach { parameter("sort", it) }
         contentType(ContentType.Application.Json)
-        setBody(notDeletedWhere(*where, text = text, filter = filter).toString())
+        setBody(notDeletedWhere(*where, text = text, filter = filter, fromNumber = fromNumber).toString())
     }
 
     private suspend inline fun <reified T> call(
@@ -378,6 +416,9 @@ class KomgaApi(private val http: HttpClient, private val server: () -> KomgaServ
         const val SLICE_SIZE = 50
         const val ROW_SIZE = 20
         private const val MAX_SEARCHES = 5
+
+        /** The file name decides between books with the same number, so that they're always in the same order. */
+        private val IN_SERIES = listOf("metadata.numberSort,asc", "name,asc")
         private const val SERIES = "/api/v1/series/list"
         private const val BOOKS = "/api/v1/books/list"
         private const val READ_LISTS = "/api/v1/readlists"
@@ -395,6 +436,7 @@ private fun notDeletedWhere(
     vararg where: Pair<String, String>,
     text: String?,
     filter: ListFilter,
+    fromNumber: Float?,
 ): JsonObject = buildJsonObject {
     if (text != null) put("fullTextSearch", text)
     putJsonObject("condition") {
@@ -406,6 +448,13 @@ private fun notDeletedWhere(
                 ListFilter.Everything -> {}
                 ListFilter.Unfinished -> addCondition("readStatus", "isNot", "READ")
                 ListFilter.Reading -> addCondition("readStatus", "is", "IN_PROGRESS")
+            }
+            if (fromNumber != null) addJsonObject {
+                putJsonArray("anyOf") {
+                    for (operator in listOf("is", "greaterThan")) addJsonObject {
+                        putJsonObject("numberSort") { put("operator", operator); put("value", fromNumber) }
+                    }
+                }
             }
             addJsonObject { putJsonObject("deleted") { put("operator", "isFalse") } }
         }
