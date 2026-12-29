@@ -78,11 +78,12 @@ class NextBookViewModel(
     private val loader = Loader(viewModelScope, eager = false) {
         val listId = readListId ?: if (inSeries) null else places.findReadList(bookId)
         val list = listId?.let { findList(it) }
-        if (listId != null && list == null) forgetReadList()
         if (list != null) {
             NextBook(api.nextInReadList(list, bookId).withCover(), list.name, list.id)
         } else {
             val book = api.book(bookId)
+            // Only now, because a server that's starting can say for a while that nothing is there.
+            if (listId != null) forgetReadList()
             NextBook(api.nextInSeries(book).withCover(), book.seriesTitle, readListId = null)
         }
     }
