@@ -117,7 +117,9 @@ internal fun ReaderScreen(
     onGoOn: (ReaderRoute) -> Unit,
     onBack: () -> Unit,
     model: ReaderViewModel = koinViewModel { parametersOf(route.bookId, route.incognito) },
-    next: NextBookViewModel = koinViewModel { parametersOf(route.bookId, route.readListId) },
+    next: NextBookViewModel = koinViewModel {
+        parametersOf(route.bookId, route.readListId, route.inSeries, route.incognito)
+    },
     panels: PanelsViewModel = koinViewModel(),
     thumbnails: PageThumbnails = koinInject(),
 ) {
@@ -206,7 +208,9 @@ private fun Book(
             is Load.Failed -> next.look()
             is Load.Ready -> found.value.book?.item?.let {
                 val atPanels = isGuided && !showBar
-                onGoOn(ReaderRoute(it.id, incognito, it.metadata.title, found.value.readListId, atPanels, direction))
+                val list = found.value.readListId
+                next.onGoOn()
+                onGoOn(ReaderRoute(it.id, incognito, it.metadata.title, list, inSeries = list == null, atPanels, direction))
             }
         }
     }

@@ -12,11 +12,17 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyChild
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -40,11 +46,13 @@ import io.github.andr3w7911.hitokoma.data.komga.LocalNetworkException
 import io.github.andr3w7911.hitokoma.detection.Detection
 import io.github.andr3w7911.hitokoma.detection.PageBox
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.koin.core.context.GlobalContext
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.io.ByteArrayOutputStream
@@ -415,6 +423,141 @@ class NextBookTest : WholeAppTest() {
             repeat(3) { goOn() }
             waitForEnd(of = "Volume 1")
             waitFor("Next in Manga")
+        }
+    }
+
+    private val places get() = GlobalContext.get().get<ReadingPlaces>()
+
+    /** The read list that's remembered for each book of the manga. */
+    private fun rememberedLists() = runBlocking { listOf("volume", "volume2", "volume3").map { places.findReadList(it) } }
+
+    /** In this row, a cover has the title of the series first too. */
+    private fun findOnHome(book: String): SemanticsNodeInteraction {
+        val row = hasAnyAncestor(hasAnyChild(isHeading() and hasText("Continue reading")))
+        val cover = hasClickAction() and row and hasText(book)
+        waitFor(cover)
+        return compose.onNode(cover)
+    }
+
+    private fun turnPages(from: Int, of: Int) {
+        for (page in from..of) {
+            waitForPage(page, of)
+            goOn()
+        }
+    }
+
+    @Test
+    fun `a book opened from Home goes on in the read list it was opened from before`() {
+        komga.replaceFile("volume2", pages = 3)
+        komga.readLists["Crossover"] = listOf("volume", "volume2", "strip")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openReadList("Crossover")
+            tapInList("Volume 1")
+            waitForPage(1, of = 3)
+            goOn()
+            waitForPage(2, of = 3)
+            repeat(2) { goBack() }
+            openTab("Home")
+            findOnHome("Volume 1").performClick()
+            turnPages(from = 2, of = 3)
+            waitForEnd(of = "Volume 1")
+            waitFor("Next in Crossover")
+            assertEquals(listOf("Crossover", null, null), rememberedLists())
+            goOn()
+            waitForPage(1, of = 3)
+            assertEquals("Only for the book that's open now", listOf(null, "Crossover", null), rememberedLists())
+            goOn()
+            waitForPage(2, of = 3)
+            goBack()
+            findOnHome("Volume 2").performClick()
+            turnPages(from = 2, of = 3)
+            waitForEnd(of = "Volume 2")
+            waitFor("Next in Crossover")
+            waitFor("Zebra")
+        }
+    }
+
+    @Test
+    fun `a book opened from its series goes on there from then on, and so does the next one`() {
+        komga.readLists["Crossover"] = listOf("volume", "volume2", "strip")
+        for (book in listOf("volume", "volume2", "volume3")) places.saveReadList(book, "Crossover")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 1")
+            waitForPage(1, of = 3)
+            assertEquals(listOf(null, "Crossover", "Crossover"), rememberedLists())
+            turnPages(from = 1, of = 3)
+            waitForEnd(of = "Volume 1")
+            waitFor("Next in Manga")
+            goOn()
+            turnPages(from = 1, of = 2)
+            waitForEnd(of = "Volume 2")
+            waitFor("Next in Manga")
+            assertEquals(listOf(null, null, "Crossover"), rememberedLists())
+        }
+    }
+
+    @Test
+    fun `reading incognito from a read list isn't remembered`() {
+        komga.readLists["Crossover"] = listOf("volume", "volume2", "strip")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openReadList("Crossover")
+            waitFor(hasText("Volume 1", substring = true))
+            compose.onNodeWithText("Volume 1", substring = true).performTouchInput { longClick() }
+            tap("Read incognito")
+            turnPages(from = 1, of = 3)
+            waitForEnd(of = "Volume 1")
+            waitFor("Next in Crossover")
+            goOn()
+            waitForPage(1, of = 2)
+            assertEquals(listOf(null, null, null), rememberedLists())
+        }
+    }
+
+    @Test
+    fun `reading incognito goes on in the read list that's remembered, and doesn't change that`() {
+        komga.readLists["Crossover"] = listOf("volume", "volume2", "strip")
+        komga.progress["volume"] = FakeKomga.Progress(2)
+        places.saveReadList("volume", "Crossover")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            findOnHome("Volume 1").performTouchInput { longClick() }
+            tap("Read incognito")
+            turnPages(from = 2, of = 3)
+            waitForEnd(of = "Volume 1")
+            waitFor("Next in Crossover")
+            goOn()
+            waitForPage(1, of = 2)
+            assertEquals(listOf("Crossover", null, null), rememberedLists())
+            goBack()
+            openComics()
+            tap("Manga")
+            holdAndTap("Volume 1", "Read incognito")
+            turnPages(from = 2, of = 3)
+            waitForEnd(of = "Volume 1")
+            waitFor("Next in Manga")
+            assertEquals(listOf("Crossover", null, null), rememberedLists())
+        }
+    }
+
+    @Test
+    fun `forgets a read list that the book isn't in any more, but not one that can't be loaded`() {
+        komga.readLists["Crossover"] = listOf("strip")
+        komga.progress["volume"] = FakeKomga.Progress(2)
+        places.saveReadList("volume", "Crossover")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            signIn()
+            findOnHome("Volume 1").performClick()
+            waitForPage(2, of = 3)
+            waitFor(hasContentDescription("Page 3"))
+            komga.failure = IOException()
+            turnPages(from = 2, of = 3)
+            waitForEnd(of = "Volume 1")
+            waitFor("Try again")
+            assertEquals(listOf("Crossover", null, null), rememberedLists())
+            komga.failure = null
+            tap("Try again")
+            waitFor("Next in Manga")
+            assertEquals(listOf(null, null, null), rememberedLists())
         }
     }
 

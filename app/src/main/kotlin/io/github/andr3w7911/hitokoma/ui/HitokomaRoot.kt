@@ -60,7 +60,8 @@ internal data class FoundRoute(val kind: FoundKind, val text: String = "")
 internal data class ReadListRoute(val readListId: String, val title: String = "")
 
 /**
- * A book opened from the read list with the ID [readListId] goes on in that list. One that comes after another starts
+ * A book opened from the read list with the ID [readListId] goes on in that list. One opened from its series goes on
+ * [inSeries]. From anywhere else, it goes on where the user was reading it before. One that comes after another starts
  * [atPanels] if the user was reading those, with the screen turned to the same [direction].
  */
 @Serializable
@@ -69,6 +70,7 @@ internal data class ReaderRoute(
     val incognito: Boolean,
     val title: String = "",
     val readListId: String? = null,
+    val inSeries: Boolean = false,
     val atPanels: Boolean = false,
     val direction: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
 )
@@ -142,11 +144,14 @@ private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownload
         }
         composable<BooksRoute> { entry ->
             val route = entry.toRoute<BooksRoute>()
+            val openInSeries = { book: KomgaBook, incognito: Boolean ->
+                nav.navigate(ReaderRoute(book.id, incognito, book.metadata.title, inSeries = true))
+            }
             BooksScreen(
                 seriesId = route.seriesId,
                 title = route.title,
                 rightToLeft = route.rightToLeft,
-                onOpen = openBook,
+                onOpen = openInSeries,
                 onBack = nav::navigateUp,
             )
         }

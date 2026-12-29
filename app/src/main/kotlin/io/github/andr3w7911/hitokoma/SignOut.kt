@@ -13,7 +13,7 @@ import java.io.IOException
 
 /**
  * Forgets the server, its key, the library that was picked on it, how the user wanted to see the lists, every image saved
- * from it, what was found on its pages and where the user was in its books.
+ * from it, what was found on its pages, where the user was in its books and which read lists they read them in.
  * Komga forgets the key too, if the app made it.
  */
 class SignOut(
