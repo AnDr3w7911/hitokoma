@@ -1,5 +1,6 @@
 package io.github.andr3w7911.hitokoma
 
+import android.app.Application
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -28,8 +29,11 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.andr3w7911.hitokoma.data.komga.LocalNetworkException
 import io.github.andr3w7911.hitokoma.detection.Detection
 import io.github.andr3w7911.hitokoma.detection.PageBox
 import kotlinx.coroutines.CompletableDeferred
@@ -39,6 +43,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.abs
@@ -293,6 +298,41 @@ class NextBookTest : WholeAppTest() {
             goOn()
             waitForEnd(of = "Volume 1")
             waitFor("Next in Manga")
+        }
+    }
+
+    @Test
+    fun `offers to allow access if Android blocks the network at home`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 1")
+            waitForPage(1, of = 3)
+            goOn()
+            waitForPage(2, of = 3)
+            komga.failure = LocalNetworkException(IOException("blocked"))
+            repeat(2) { goOn() }
+            waitForEnd(of = "Volume 1")
+            waitFor("Allow access")
+            compose.onNodeWithText("Try again").assertDoesNotExist()
+            compose.onNodeWithText("Close book").assertIsDisplayed()
+            shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(LOCAL_NETWORK_PERMISSION)
+            komga.failure = null
+            tap("Allow access")
+            waitFor("Next in Manga")
+        }
+    }
+
+    @Test
+    fun `finds a next book that Komga only got after the user finished this one`() {
+        komga.deleted += listOf("volume2", "volume3")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            readMangaToTheEnd()
+            waitFor("That was the last book in Manga")
+            scenario.moveToState(Lifecycle.State.CREATED)
+            komga.deleted.clear()
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitFor("Next in Manga")
+            goOn()
+            waitForPage(1, of = 2)
         }
     }
 

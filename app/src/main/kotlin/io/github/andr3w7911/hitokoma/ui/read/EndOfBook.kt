@@ -21,7 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -33,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewModelScope
@@ -52,6 +52,7 @@ import io.github.andr3w7911.hitokoma.ui.browse.bookCaption
 import io.github.andr3w7911.hitokoma.ui.browse.detail
 import io.github.andr3w7911.hitokoma.ui.browse.readState
 import io.github.andr3w7911.hitokoma.ui.errorText
+import io.github.andr3w7911.hitokoma.ui.rememberLocalNetworkRequest
 import java.util.UUID
 
 /**
@@ -87,18 +88,22 @@ class NextBookViewModel(
 
     private fun KomgaBook?.withCover() = this?.let { Covered(it, api.bookCoverUrl(it.id)) }
 
-    /** Does nothing if the book is known by now, or still being looked for. */
+    /** Does nothing if the book is known by now, or still being looked for. If there was none, Komga may have one now. */
     fun look() {
-        if (hasLooked && state.value !is Load.Failed) return
+        val before = state.value
+        when {
+            !hasLooked || before is Load.Failed -> loader.load()
+            before is Load.Ready && before.value.book == null -> loader.refresh()
+        }
         hasLooked = true
-        loader.load()
     }
 }
 
 /**
  * Says that the user has finished the book with this [title], and shows the next one. [onGoOn] opens that, or tries again
- * if it couldn't be found. It's looked for as soon as this is beside the page on screen, and once more when it [isShown]
- * if that failed. The [bars] are what covers the edges of the screen, besides what Android shows there.
+ * if it couldn't be found. It's looked for as soon as this is beside the page on screen. If there was none, or that failed,
+ * it's looked for again when this [isShown] and when the user comes back to the app. The [bars] are what covers the edges
+ * of the screen, besides what Android shows there.
  */
 @Composable
 fun EndOfBook(
@@ -110,7 +115,10 @@ fun EndOfBook(
     onGoOn: () -> Unit,
     onClose: () -> Unit,
 ) {
-    LaunchedEffect(isShown) { model.look() }
+    LifecycleStartEffect(model, isShown) {
+        model.look()
+        onStopOrDispose {}
+    }
     val state by model.state.collectAsStateWithLifecycle()
     HitokomaTheme(darkTheme = true) { // It's on black, like the pages.
         MaterialTheme(typography = MaterialTheme.typography.withOwnDirection()) {
@@ -132,7 +140,12 @@ fun EndOfBook(
                         Load.Loading -> CircularProgressIndicator()
                         is Load.Failed -> {
                             Message(errorText(now.error))
-                            Middle { Button(onGoOn) { ButtonText(R.string.retry) } }
+                            if (now.error is KomgaException.LocalNetworkBlocked) {
+                                val ask = rememberLocalNetworkRequest(onAnswer = model::look)
+                                Middle { Button(ask) { ButtonText(R.string.allow_access) } }
+                            } else {
+                                Middle { Button(onGoOn) { ButtonText(R.string.retry) } }
+                            }
                             CloseButton(onClose)
                         }
                         is Load.Ready -> Next(now.value, rightToLeft, onGoOn, onClose)
