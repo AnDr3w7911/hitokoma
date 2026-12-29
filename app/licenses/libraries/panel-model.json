@@ -1,0 +1,13 @@
+{
+  "uniqueId": "panel-model",
+  "name": "rf-detr-nano, the panel model",
+  "developers": [
+    {
+      "name": "Snd-R"
+    }
+  ],
+  "website": "https://github.com/Snd-R/komelia-onnxruntime",
+  "licenses": [
+    "Apache-2.0"
+  ]
+}

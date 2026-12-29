@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.aboutlibraries.android)
 }
 
 android {
@@ -40,12 +41,19 @@ android {
     }
 }
 
+// Lists the libraries for the screen with their licenses.
+aboutLibraries {
+    offlineMode = true // The texts are in the folder below. Otherwise each build would download them.
+    collect { configPath = file("licenses") }
+}
+
 dependencies {
     implementation(project(":data:komga"))
     implementation(project(":data:local"))
     implementation(project(":reader"))
     implementation(project(":detection"))
 
+    implementation(libs.aboutlibraries.core)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.androidx.activity.compose)

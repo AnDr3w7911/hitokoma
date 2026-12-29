@@ -1,0 +1,13 @@
+{
+  "uniqueId": "balloon-model",
+  "name": "detector-v4-s_int8, the speech balloon model",
+  "developers": [
+    {
+      "name": "ogkalu"
+    }
+  ],
+  "website": "https://huggingface.co/ogkalu/comic-text-and-bubble-detector",
+  "licenses": [
+    "Apache-2.0"
+  ]
+}

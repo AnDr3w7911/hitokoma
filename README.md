@@ -180,4 +180,5 @@ only installs it once you've signed it.
 
 ## License
 
-[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for the models and the work this builds on.
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for the models and the work this builds on. The app shows the licenses
+of everything it's made with under "Licenses", in the menu at the top of each tab.

@@ -27,7 +27,7 @@ import io.github.andr3w7911.hitokoma.data.local.ServerStore
 import io.github.andr3w7911.hitokoma.detection.Detection
 import io.github.andr3w7911.hitokoma.detection.PagePixels
 import io.github.andr3w7911.hitokoma.detection.PanelDetector
-import io.github.andr3w7911.hitokoma.ui.SignOutMenu
+import io.github.andr3w7911.hitokoma.ui.AppMenu
 import io.github.andr3w7911.hitokoma.ui.SignOutViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -108,7 +108,7 @@ class SignOutTest {
         storage.full = true
         val model = SignOutViewModel(signOut)
         val activity = ActivityScenario.launch(MainActivity::class.java)
-        activity.onActivity { it.setContent { SignOutMenu(model) } }
+        activity.onActivity { it.setContent { AppMenu(onLicenses = {}, model) } }
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Sign out").performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
