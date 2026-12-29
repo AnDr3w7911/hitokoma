@@ -244,6 +244,58 @@ class AppTest : WholeAppTest() {
     }
 
     @Test
+    fun `shows the password and the API key when asked, and hides them again`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            showAndHide("Password", show = "Show password", hide = "Hide password")
+            compose.onNodeWithContentDescription("Show password").performClick()
+            tap("Use an API key instead")
+            showAndHide("API key", show = "Show API key", hide = "Hide API key")
+            tap("Use email and password instead")
+            type("Password", "secret")
+            compose.onNodeWithText("Password").assert(hasText("••••••"))
+        }
+    }
+
+    private fun showAndHide(label: String, show: String, hide: String) {
+        type(label, "secret")
+        compose.onNodeWithContentDescription(show).performClick()
+        compose.onNodeWithText(label).assert(hasText("secret"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentType, ContentType.Password))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+        compose.onNodeWithContentDescription(hide).performClick()
+        compose.onNodeWithText(label).assert(hasText("••••••"))
+    }
+
+    @Test
+    fun `hides the password and the API key after leaving the app, and when Android restores it`() {
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            waitFor("Connect to Komga")
+            hidesAfterReturning(screen, "Password", show = "Show password")
+            tap("Use an API key instead")
+            hidesAfterReturning(screen, "API key", show = "Show API key")
+        }
+    }
+
+    private fun hidesAfterReturning(screen: ActivityScenario<MainActivity>, label: String, show: String) {
+        type(label, "secret")
+        val returns = listOf(
+            {
+                screen.moveToState(Lifecycle.State.CREATED)
+                screen.moveToState(Lifecycle.State.RESUMED)
+            },
+            { screen.recreate() },
+        )
+        for (comeBack in returns) {
+            compose.onNodeWithContentDescription(show).performClick()
+            compose.onNodeWithText(label).assert(hasText("secret"))
+            comeBack()
+            waitFor(label)
+            compose.onNodeWithText(label).assert(hasText("••••••"))
+        }
+    }
+
+    @Test
     fun `a sign-in that the app was closed on doesn't replace a newer one`() {
         val answer = CompletableDeferred<Unit>()
         komga.readyToMakeKeys = answer
