@@ -59,6 +59,12 @@ internal data class FoundRoute(val kind: FoundKind, val text: String = "")
 @Serializable
 internal data class ReadListRoute(val readListId: String, val title: String = "")
 
+@Serializable
+internal data object LicensesRoute
+
+@Serializable
+internal data class LicenseRoute(val libraryId: String, val name: String = "")
+
 /**
  * A book opened from the read list with the ID [readListId] goes on in that list. One opened from its series goes on
  * [inSeries]. From anywhere else, it goes on where the user was reading it before. One that comes after another starts
@@ -127,7 +133,20 @@ private fun Comics(progress: ProgressSaver = koinInject(), models: ModelDownload
         exitTransition = { fadeOut(tween(FADE_MILLIS)) },
     ) {
         composable<TabsRoute> {
-            TabsScreen(openBook, openSeries, openReadList, onSearch = { nav.navigate(SearchRoute) })
+            TabsScreen(
+                openBook,
+                openSeries,
+                openReadList,
+                onSearch = { nav.navigate(SearchRoute) },
+                onLicenses = { nav.navigate(LicensesRoute) },
+            )
+        }
+        composable<LicensesRoute> {
+            LicensesScreen(onOpen = { nav.navigate(LicenseRoute(it.uniqueId, it.name)) }, onBack = nav::navigateUp)
+        }
+        composable<LicenseRoute> { entry ->
+            val route = entry.toRoute<LicenseRoute>()
+            LicenseScreen(route.libraryId, route.name, onBack = nav::navigateUp)
         }
         composable<SearchRoute> {
             SearchScreen(

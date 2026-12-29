@@ -1,0 +1,13 @@
+{
+  "uniqueId": "rf-detr",
+  "name": "RF-DETR",
+  "developers": [
+    {
+      "name": "Roboflow"
+    }
+  ],
+  "website": "https://github.com/roboflow/rf-detr",
+  "licenses": [
+    "Apache-2.0"
+  ]
+}

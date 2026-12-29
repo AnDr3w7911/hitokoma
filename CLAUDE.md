@@ -92,6 +92,9 @@ the saved server and API key from the phone, but leaves the key in Komga.
 - **Detection never gets in the way of reading.** If it fails or isn't sure, show the whole page.
 - **ONNX Runtime's telemetry stays off.** It's on by default and starts with the app. `:detection` turns it off in its
   manifest, in `Models.kt`, and in `build.gradle.kts` for the tests. Check all three when updating it.
+- **Licenses:** the app lists its libraries under "Licenses". The build collects them, but the texts and the models come
+  from `app/licenses`, so that it needs no internet. `LicensesTest` fails if a text is missing. When updating ONNX Runtime,
+  put the new version's `LICENSE` and `ThirdPartyNotices.txt` in `onnxruntime.json` there.
 - **Some versions are held back on purpose.** Compose and Coil stay where they are until the project moves to SDK 37.1.
   The comments in [libs.versions.toml](gradle/libs.versions.toml) say why, and lint's "newer version" warnings for them
   are expected. For anything else lint says is out of date, mention it and ask before updating.

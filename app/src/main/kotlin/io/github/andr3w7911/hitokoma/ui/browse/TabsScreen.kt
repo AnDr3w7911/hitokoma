@@ -23,8 +23,8 @@ import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaReadList
 import io.github.andr3w7911.hitokoma.data.komga.KomgaSeries
+import io.github.andr3w7911.hitokoma.ui.AppMenu
 import io.github.andr3w7911.hitokoma.ui.Load
-import io.github.andr3w7911.hitokoma.ui.SignOutMenu
 import org.koin.compose.viewmodel.koinViewModel
 
 private enum class Tab(@StringRes val title: Int, @DrawableRes val icon: Int) {
@@ -41,6 +41,7 @@ fun TabsScreen(
     onOpenSeries: (KomgaSeries) -> Unit,
     onOpenReadList: (KomgaReadList) -> Unit,
     onSearch: () -> Unit,
+    onLicenses: () -> Unit,
     model: LibrariesViewModel = koinViewModel(),
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
@@ -62,7 +63,7 @@ fun TabsScreen(
         topBar = {
             LibraryTitleBar(stringResource(tab.title), libraries, library, isPicking, onPick = { isPicking = true }) {
                 SearchButton(onSearch)
-                SignOutMenu()
+                AppMenu(onLicenses)
             }
         },
         bottomBar = {

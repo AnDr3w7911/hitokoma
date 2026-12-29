@@ -5,6 +5,7 @@ compileSdk = "37"
 minSdk = "29"
 targetSdk = "37"
 
+aboutlibraries = "15.3.0"
 agp = "9.5.3"
 kotlin = "2.4.21"
 composeBom = "2026.09.00" # Newest that compiles with SDK 37.0; later ones need 37.1.
@@ -26,6 +27,7 @@ serialization = "1.13.0"
 telephoto = "0.19.0"
 
 [libraries]
+aboutlibraries-core = { module = "com.mikepenz:aboutlibraries-core", version.ref = "aboutlibraries" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 androidx-room-compiler = { module = "androidx.room3:room3-compiler", version.ref = "room" }
@@ -57,6 +59,7 @@ telephoto-zoomable = { module = "me.saket.telephoto:zoomable", version.ref = "te
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 
 [plugins]
+aboutlibraries-android = { id = "com.mikepenz.aboutlibraries.plugin.android", version.ref = "aboutlibraries" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

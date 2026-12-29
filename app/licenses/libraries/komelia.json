@@ -1,0 +1,13 @@
+{
+  "uniqueId": "komelia",
+  "name": "Komelia",
+  "developers": [
+    {
+      "name": "Snd-R"
+    }
+  ],
+  "website": "https://github.com/Snd-R/Komelia",
+  "licenses": [
+    "Apache-2.0"
+  ]
+}
