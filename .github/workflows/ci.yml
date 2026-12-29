@@ -22,7 +22,9 @@ jobs:
         with:
           cache-provider: basic # The open-source cache; the default one is proprietary.
       - name: Build, test and lint
-        run: ./gradlew assembleDebug testDebugUnitTest :app:lintDebug :data:local:assembleDebugAndroidTest :app:assembleRelease
+        # The cache only fits the same Gradle files, so a change to them downloads everything again. Maven Central can then
+        # answer 429 (too many requests). Gradle's 3 tries give up after 3 seconds; 8 tries wait up to about 2 minutes.
+        run: ./gradlew -Dorg.gradle.internal.repository.max.tentatives=8 assembleDebug testDebugUnitTest :app:lintDebug :data:local:assembleDebugAndroidTest :app:assembleRelease
       - name: Upload reports
         if: failure()
         uses: actions/upload-artifact@v7
