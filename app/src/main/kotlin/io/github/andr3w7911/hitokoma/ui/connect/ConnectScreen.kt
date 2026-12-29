@@ -1,5 +1,7 @@
 package io.github.andr3w7911.hitokoma.ui.connect
 
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,17 +17,25 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentType
@@ -34,7 +44,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.andr3w7911.hitokoma.R
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
 import io.github.andr3w7911.hitokoma.ui.errorText
@@ -72,6 +85,8 @@ fun ConnectScreen(model: ConnectViewModel = koinViewModel()) {
                     onValueChange = model::onKeyChange,
                     label = stringResource(R.string.connect_key),
                     help = stringResource(R.string.connect_key_help),
+                    show = stringResource(R.string.connect_key_show),
+                    hide = stringResource(R.string.connect_key_hide),
                     enabled = !model.connecting,
                     onGo = model::connect,
                 )
@@ -94,6 +109,8 @@ fun ConnectScreen(model: ConnectViewModel = koinViewModel()) {
                     onValueChange = model::onPasswordChange,
                     label = stringResource(R.string.connect_password),
                     help = stringResource(R.string.connect_password_help),
+                    show = stringResource(R.string.connect_password_show),
+                    hide = stringResource(R.string.connect_password_hide),
                     enabled = !model.connecting,
                     onGo = model::connect,
                 )
@@ -134,23 +151,39 @@ private fun ErrorMessage(text: String) {
     )
 }
 
+/** Starts hidden, and is again when the user comes back. [show] and [hide] are what screen readers call the button. */
 @Composable
 private fun SecretField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
     help: String,
+    show: String,
+    hide: String,
     enabled: Boolean,
     onGo: () -> Unit,
 ) {
+    var shown by remember { mutableStateOf(false) }
+    // Not when the user leaves, so that the window stays secure until they're back.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { shown = false }
+    if (shown) SecureWindow()
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
         supportingText = { Text(help) },
+        trailingIcon = {
+            // It also works while signing in, so it shouldn't get the field's disabled color.
+            IconButton(
+                onClick = { shown = !shown },
+                colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+            ) {
+                Icon(painterResource(if (shown) R.drawable.ic_eye_off else R.drawable.ic_eye), if (shown) hide else show)
+            }
+        },
         singleLine = true,
         enabled = enabled,
-        visualTransformation = PasswordVisualTransformation(),
+        visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(
             autoCorrectEnabled = false,
             keyboardType = KeyboardType.Password, // Compose also tells password managers about it.
@@ -159,6 +192,16 @@ private fun SecretField(
         keyboardActions = KeyboardActions(onGo = { onGo() }),
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/** Keeps the screen out of Recents, which would still show the text after leaving the app, and Android's content capture. */
+@Composable
+private fun SecureWindow() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        window.addFlags(FLAG_SECURE)
+        onDispose { window.clearFlags(FLAG_SECURE) }
+    }
 }
 
 @Composable

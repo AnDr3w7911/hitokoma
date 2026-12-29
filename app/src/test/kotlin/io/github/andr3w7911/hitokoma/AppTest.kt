@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Looper
 import android.os.Parcel
 import android.view.MotionEvent
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.BackEventCompat
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.ui.autofill.ContentType
@@ -21,6 +22,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
 import androidx.compose.ui.test.captureToImage
@@ -240,6 +242,101 @@ class AppTest : WholeAppTest() {
             tap("Use an API key instead")
             type("API key", "secret")
             compose.onNodeWithText("API key").assert(hasText("••••••"))
+        }
+    }
+
+    @Test
+    fun `shows the password and the API key when asked, and hides them again`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("Connect to Komga")
+            showAndHide("Password", show = "Show password", hide = "Hide password")
+            compose.onNodeWithContentDescription("Show password").performClick()
+            tap("Use an API key instead")
+            showAndHide("API key", show = "Show API key", hide = "Hide API key")
+            tap("Use email and password instead")
+            type("Password", "secret")
+            compose.onNodeWithText("Password").assert(hasText("••••••"))
+        }
+    }
+
+    private fun showAndHide(label: String, show: String, hide: String) {
+        type(label, "secret")
+        compose.onNodeWithContentDescription(show).performClick()
+        compose.onNodeWithText(label).assert(hasText("secret"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentType, ContentType.Password))
+        compose.onNodeWithContentDescription(hide).performClick()
+        compose.onNodeWithText(label).assert(hasText("••••••"))
+    }
+
+    @Test
+    fun `hides the password and the API key after leaving the app, and when Android restores it`() {
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            waitFor("Connect to Komga")
+            hidesAfterReturning(screen, "Password", show = "Show password")
+            tap("Use an API key instead")
+            hidesAfterReturning(screen, "API key", show = "Show API key")
+        }
+    }
+
+    private fun ActivityScenario<MainActivity>.isSecure(): Boolean {
+        var isSecure = false
+        onActivity { isSecure = it.window.attributes.flags and FLAG_SECURE != 0 }
+        return isSecure
+    }
+
+    @Test
+    fun `keeps a shown password out of Recents until it's hidden`() {
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            waitFor("Connect to Komga")
+            assertFalse(screen.isSecure())
+            compose.onNodeWithContentDescription("Show password").performClick()
+            compose.waitForIdle()
+            assertTrue(screen.isSecure())
+            screen.moveToState(Lifecycle.State.CREATED)
+            compose.waitForIdle()
+            assertTrue(screen.isSecure())
+            screen.moveToState(Lifecycle.State.RESUMED)
+            waitFor(hasContentDescription("Show password"))
+            assertFalse(screen.isSecure())
+        }
+    }
+
+    @Test
+    fun `can still hide the password while signing in`() {
+        komga.readyToMakeKeys = CompletableDeferred()
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            waitFor("Connect to Komga")
+            compose.onNodeWithContentDescription("Show password").performClick()
+            type("Server address", "komga.example.com")
+            type("Email", FakeKomga.EMAIL)
+            type("Password", FakeKomga.PASSWORD)
+            tap("Connect")
+            waitUntil { komga.askedForKey.isCompleted }
+            compose.onNodeWithContentDescription("Hide password").assertIsEnabled().performClick()
+            waitFor(hasContentDescription("Show password"))
+            assertFalse(screen.isSecure())
+            compose.onNodeWithContentDescription("Show password").performClick()
+            komga.readyToMakeKeys.complete(Unit)
+            waitForLibraries()
+            assertFalse(screen.isSecure())
+        }
+    }
+
+    private fun hidesAfterReturning(screen: ActivityScenario<MainActivity>, label: String, show: String) {
+        type(label, "secret")
+        val returns = listOf(
+            {
+                screen.moveToState(Lifecycle.State.CREATED)
+                screen.moveToState(Lifecycle.State.RESUMED)
+            },
+            { screen.recreate() },
+        )
+        for (comeBack in returns) {
+            compose.onNodeWithContentDescription(show).performClick()
+            compose.onNodeWithText(label).assert(hasText("secret"))
+            comeBack()
+            waitFor(label)
+            compose.onNodeWithText(label).assert(hasText("••••••"))
         }
     }
 
