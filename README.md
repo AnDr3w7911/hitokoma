@@ -81,6 +81,19 @@ It's built for phones running Android 10 or later.
 
 None yet. They'll go in [docs/screenshots](docs/screenshots).
 
+## Installing
+
+Hitokoma isn't in an app store. [Obtainium](https://github.com/ImranR98/Obtainium) installs it from here, and tells you
+when there's a new version:
+
+1. Install Obtainium from [its releases](https://github.com/ImranR98/Obtainium/releases).
+2. In Obtainium, tap "Add app", paste `https://github.com/AnDr3w7911/hitokoma` and tap "Add".
+3. Install Hitokoma from there. Android first asks whether Obtainium may install apps.
+
+Obtainium picks the right file for your phone. To do without it, download the APK from the
+[releases](https://github.com/AnDr3w7911/hitokoma/releases) yourself. Most phones need the one for `arm64-v8a`. You then
+also have to look for new versions yourself, and install them over the old one.
+
 ## Connecting to Komga
 
 You need Komga 1.20 or newer, its HTTPS address, and the email and password you use for Komga's web page. Hitokoma uses
@@ -160,7 +173,7 @@ CI runs the same command on every pull request, and on `main` after each merge.
 
 There's one APK for each processor type, in `app/build/outputs/apk`. Most phones need the one for `arm64-v8a`. A debug
 build is called "Hitokoma Debug" and can be installed next to a release. A release build is unsigned, and Android
-only installs it once you've signed it.
+only installs it once you've signed it. [docs/releasing.md](docs/releasing.md) says how a release is made.
 
 | Module | Holds |
 | --- | --- |
