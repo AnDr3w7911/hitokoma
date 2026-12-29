@@ -66,6 +66,9 @@ library. Android only installs a signed one. To sign it with your debug key, use
 apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --out build/release.apk app/build/outputs/apk/release/app-x86_64-release-unsigned.apk
 ```
 
+The real key only signs in the release job, which a version tag starts. [docs/releasing.md](docs/releasing.md) has the
+steps. Never read the key or ask for its password, and only push a tag or publish a release when the user says so.
+
 CI also skips the test that compares panel detection with the prototype, because it needs the models and real comic
 pages. After changing how `:detection` finds panels or balloons, run it with folders from outside this repo:
 
