@@ -2,6 +2,7 @@ package io.github.andr3w7911.hitokoma.ui.read
 
 import androidx.lifecycle.SavedStateHandle
 import io.github.andr3w7911.hitokoma.NoPlaces
+import io.github.andr3w7911.hitokoma.NoReadLists
 import io.github.andr3w7911.hitokoma.ProgressSaver
 import io.github.andr3w7911.hitokoma.ReadingPlaces
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
@@ -68,7 +69,7 @@ class ReaderViewModelTest {
     @Test fun `a book opens when all of Komga's answers are there before the view model is`() = runTest {
         Dispatchers.setMain(FinishesFirstLaunch())
         val api = KomgaApi(komgaHttpClient(MockEngine { answer(it) }) { server }) { server }
-        val places = ReadingPlaces(NoPlaces, backgroundScope)
+        val places = ReadingPlaces(NoPlaces, NoReadLists, backgroundScope)
         val saver = ProgressSaver(api, places, { server }, backgroundScope)
         val model = ReaderViewModel("a", incognito = false, api, saver, places, SavedStateHandle())
         assertEquals(Load.Ready(OpenBook(emptyList(), emptyList(), start = 0, rightToLeft = true)), model.state.value)
@@ -87,7 +88,7 @@ class ReaderViewModelTest {
             },
         )
         val api = KomgaApi(komgaHttpClient(engine) { server }) { server }
-        val places = ReadingPlaces(NoPlaces, backgroundScope)
+        val places = ReadingPlaces(NoPlaces, NoReadLists, backgroundScope)
         val saver = ProgressSaver(api, places, { server }, backgroundScope)
         saver.save("a", 3)
         val model = ReaderViewModel("a", incognito = false, api, saver, places, SavedStateHandle())

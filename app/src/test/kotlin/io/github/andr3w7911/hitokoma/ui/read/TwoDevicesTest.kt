@@ -3,6 +3,7 @@ package io.github.andr3w7911.hitokoma.ui.read
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import io.github.andr3w7911.hitokoma.NoPlaces
+import io.github.andr3w7911.hitokoma.NoReadLists
 import io.github.andr3w7911.hitokoma.ProgressSaver
 import io.github.andr3w7911.hitokoma.ReadingPlaces
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
@@ -127,7 +128,7 @@ private class RandomReading(private val test: TestScope, private val seed: Int) 
         },
     )
     private val api = KomgaApi(komgaHttpClient(engine) { server }) { server }
-    private val places = ReadingPlaces(NoPlaces, test.backgroundScope)
+    private val places = ReadingPlaces(NoPlaces, NoReadLists, test.backgroundScope)
     private var saver = newSaver()
     private var savedState = SavedStateHandle()
     private var model = newModel()

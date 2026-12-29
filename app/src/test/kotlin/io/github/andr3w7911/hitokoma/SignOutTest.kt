@@ -88,7 +88,7 @@ class SignOutTest {
         override suspend fun detect(page: PagePixels) = Detection.ModelsMissing
     }
     private val detections = PageDetections(detector, database.detections(), "version")
-    private val places = ReadingPlaces(database.places(), scope)
+    private val places = ReadingPlaces(database.places(), database.readLists(), scope)
     private val thumbnails = PageThumbnails(app)
     private val signOut = SignOut(app, store, api, detections, places, thumbnails)
 
@@ -154,13 +154,15 @@ class SignOutTest {
     }
 
     @Test
-    fun `forgets what was found on the pages, and where the user was`() = runBlocking {
+    fun `forgets what was found on the pages, where the user was and which read list they were reading`() = runBlocking {
         store.save(server)
         database.detections().save(SavedDetection("page", "version", emptyList(), emptyList()))
         places.save(SavedPlace("book", page = 3, panel = 1))
+        places.saveReadList("book", "list")
         assertTrue(signOut())
         assertEquals(null, database.detections().find("page", "version"))
         assertEquals(null, database.places().find("book"))
+        assertEquals(null, database.readLists().find("book"))
     }
 
     @OptIn(DelicateCoilApi::class)

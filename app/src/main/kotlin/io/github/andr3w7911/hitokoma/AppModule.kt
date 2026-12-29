@@ -71,7 +71,8 @@ val appModule = module {
     single { HitokomaDatabase.open(androidContext()) }
     single { get<HitokomaDatabase>().detections() }
     single { get<HitokomaDatabase>().places() }
-    single { ReadingPlaces(get(), CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
+    single { get<HitokomaDatabase>().readLists() }
+    single { ReadingPlaces(get(), get(), CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
     single { PageThumbnails(androidContext()) }
     single { SignOut(androidContext(), get(), get(), get(), get(), get()) }
     single {
@@ -99,6 +100,8 @@ val appModule = module {
     viewModel { (bookId: String, incognito: Boolean) ->
         ReaderViewModel(bookId, incognito, get(), get(), get(), get())
     }
-    viewModel { (bookId: String, readListId: String?) -> NextBookViewModel(bookId, readListId, get()) }
+    viewModel { (bookId: String, readListId: String?, inSeries: Boolean, incognito: Boolean) ->
+        NextBookViewModel(bookId, readListId, inSeries, incognito, get(), get())
+    }
     viewModelOf(::PanelsViewModel)
 }

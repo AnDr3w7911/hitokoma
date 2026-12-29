@@ -65,7 +65,7 @@ class ProgressSaverTest {
             },
         )
         val api = KomgaApi(komgaHttpClient(engine) { server }) { server }
-        return ProgressSaver(api, ReadingPlaces(NoPlaces, backgroundScope), { server }, backgroundScope)
+        return ProgressSaver(api, ReadingPlaces(NoPlaces, NoReadLists, backgroundScope), { server }, backgroundScope)
     }
 
     private fun TestScope.letItSend() = advanceTimeBy(10.seconds)

@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewModelScope
 import io.github.andr3w7911.hitokoma.R
+import io.github.andr3w7911.hitokoma.ReadingPlaces
 import io.github.andr3w7911.hitokoma.data.komga.KomgaApi
 import io.github.andr3w7911.hitokoma.data.komga.KomgaBook
 import io.github.andr3w7911.hitokoma.data.komga.KomgaException
@@ -61,23 +62,46 @@ import java.util.UUID
  */
 data class NextBook(val book: Covered<KomgaBook>?, val place: String, val readListId: String?)
 
-/** Finds the book after this one, in the read list it was opened from if there's a [readListId], or else in its series. */
+/**
+ * Finds the book after this one, in the read list it was opened from if there's a [readListId], or else in its series. If
+ * it was opened from neither, which is when it isn't [inSeries] either, it goes on in the list that [places] remembers.
+ * When reading [incognito], nothing that's remembered changes.
+ */
 class NextBookViewModel(
     private val bookId: String,
     private val readListId: String?,
+    private val inSeries: Boolean,
+    private val incognito: Boolean,
     private val api: KomgaApi,
+    private val places: ReadingPlaces,
 ) : ViewModel() {
     private val loader = Loader(viewModelScope, eager = false) {
-        val list = readListId?.let { findList(it) }
+        val listId = readListId ?: if (inSeries) null else places.findReadList(bookId)
+        // A server that's starting can say for a while that nothing is there. Once it has the book, a list that it can't
+        // find is really gone.
+        val book = api.book(bookId)
+        val list = listId?.let { findList(it) }
         if (list != null) {
             NextBook(api.nextInReadList(list, bookId).withCover(), list.name, list.id)
         } else {
-            val book = api.book(bookId)
-            NextBook(api.nextInSeries(book).withCover(), book.seriesTitle, readListId = null)
+            val next = api.nextInSeries(book).withCover()
+            if (listId != null) forgetReadList() // Not before that, because the server may also have stopped just now.
+            NextBook(next, book.seriesTitle, readListId = null)
         }
     }
     val state = loader.state
     private var hasLooked = false
+
+    init {
+        when {
+            readListId != null -> if (!incognito) places.saveReadList(bookId, readListId)
+            inSeries -> forgetReadList()
+        }
+    }
+
+    private fun forgetReadList() {
+        if (!incognito) places.forgetReadList(bookId)
+    }
 
     /** Null if the list is gone, or the book isn't in it any more. */
     private suspend fun findList(id: String): KomgaReadList? = try {

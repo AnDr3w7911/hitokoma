@@ -8,13 +8,14 @@ import androidx.room3.RoomDatabase
 import androidx.sqlite.driver.AndroidSQLiteDriver
 
 @Database(
-    entities = [SavedDetection::class, SavedPlace::class],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    entities = [SavedDetection::class, SavedPlace::class, SavedReadList::class],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class HitokomaDatabase : RoomDatabase() {
     abstract fun detections(): DetectionDao
     abstract fun places(): PlaceDao
+    abstract fun readLists(): ReadListDao
 
     companion object {
         fun open(context: Context): HitokomaDatabase =
