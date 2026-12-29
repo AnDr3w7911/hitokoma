@@ -35,6 +35,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -160,6 +161,7 @@ fun PagedReader(
 ) {
     // Images in memory are used without asking the server, so only for as long as the book is open. It may change later.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
+    val scope = rememberCoroutineScope()
     // The book decides the direction, not the phone's language. `reverseLayout` would do that too, but then the pager never
     // stops moving once a page beside the one on screen gets the focus, and screen readers go back instead of forward.
     CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -171,9 +173,14 @@ fun PagedReader(
             modifier = modifier
                 .fillMaxSize()
                 .onPreviewKeyEvent { event ->
-                    // The pager turns pages with this key itself, but the focus stays on the page where it was.
-                    if (event.key != Key.PageDown || state.currentPage < pages.size) return@onPreviewKeyEvent false
-                    if (event.isFirstPress && state.isAtEnd) onPastEnd()
+                    // The pager turns pages with these keys itself. In a book that's read from right to left, Page Up goes
+                    // on. It can't go past the end, and doesn't hear of a key if a button there has the focus.
+                    val isKey = event.key == Key.PageUp || event.key == Key.PageDown
+                    if (!isKey || state.currentPage < pages.size) return@onPreviewKeyEvent false
+                    val goesOn = (event.key == Key.PageUp) == rightToLeft
+                    if (event.isFirstPress && state.isAtEnd) {
+                        if (goesOn) onPastEnd() else scope.launch { state.animateScrollToPage(pages.lastIndex) }
+                    }
                     true
                 }
                 .pointerInput(steps, rightToLeft) {
@@ -236,6 +243,7 @@ private fun End(
     content: @Composable () -> Unit,
 ) {
     val latestOnPastEnd by rememberUpdatedState(onPastEnd)
+    val scope = rememberCoroutineScope()
     Box(
         Modifier
             .fillMaxSize()
@@ -244,8 +252,24 @@ private fun End(
             }
             .onPreviewKeyEvent { event ->
                 val goesOn = event.key == if (rightToLeft) Key.DirectionLeft else Key.DirectionRight
-                if (goesOn && event.isFirstPress && state.isAtEnd) onPastEnd()
-                goesOn
+                if (!goesOn) return@onPreviewKeyEvent false
+                if (state.isAtEnd) {
+                    if (event.isFirstPress) onPastEnd()
+                } else if (event.type == KeyEventType.KeyDown && !state.isScrollInProgress) {
+                    // Page Up and Page Down turn back without taking the focus along.
+                    scope.launch { state.animateScrollToPage(state.currentPage + 1) }
+                }
+                true
+            }
+            .pointerInput(steps) {
+                // While a step turns the page, the pager doesn't take swipes. One that starts just before that would count
+                // as a tap here, or on the next book.
+                if (steps != null) awaitPointerEventScope {
+                    while (true) {
+                        val touches = awaitPointerEvent(PointerEventPass.Initial).changes
+                        if (steps.isTurning) touches.forEach { it.consume() }
+                    }
+                }
             }
             .focusWhile(isCurrent)
             .clickable(

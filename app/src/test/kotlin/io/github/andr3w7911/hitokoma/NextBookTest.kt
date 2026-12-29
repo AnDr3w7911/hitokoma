@@ -631,6 +631,30 @@ class NextBookTest : WholeAppTest() {
     }
 
     @Test
+    fun `a flick right after a tap that goes back isn't a tap on the end or the next book`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            readOnePageInGuidedView()
+            for (y in listOf(100f, 350f)) { // Above everything, and on the cover.
+                tapLeft()
+                waitForEnd(of = "Volume 1")
+                compose.mainClock.autoAdvance = false
+                compose.onRoot().performTouchInput {
+                    down(Offset(right - 20f, centerY))
+                    up()
+                    down(Offset(200f, y))
+                    repeat(2) { moveBy(Offset(-20f, 0f)) }
+                    up()
+                }
+                compose.mainClock.autoAdvance = true
+                waitForPanel(1, bottom)
+                waitABit()
+                assertNoTitle()
+                waitForPanel(1, bottom)
+            }
+        }
+    }
+
+    @Test
     fun `a tap while the end moves into place doesn't open the next book`() {
         findPanels()
         komga.replaceFile("volume", pages = 1)
@@ -710,6 +734,35 @@ class NextBookTest : WholeAppTest() {
             waitFor("Next in Crossover")
             press(Key.PageDown)
             waitForPage(1, of = 1)
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `in manga, Page Up goes on and Page Down goes back, also at the end and from one of its buttons`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 1")
+            waitForPage(1, of = 3)
+            compose.onNodeWithContentDescription("Page 1").requestFocus()
+            press(Key.PageUp)
+            waitForPage(2, of = 3)
+            press(Key.PageUp)
+            waitForPage(3, of = 3)
+            press(Key.PageUp)
+            waitForEnd(of = "Volume 1")
+            waitFor("Next in Manga")
+            press(Key.PageDown)
+            waitForPage(3, of = 3)
+            press(Key.PageUp)
+            waitForEnd(of = "Volume 1")
+            compose.onNodeWithText("Read").requestFocus()
+            press(Key.PageDown)
+            waitForPage(3, of = 3)
+            press(Key.DirectionLeft)
+            waitForEnd(of = "Volume 1")
+            press(Key.PageUp)
+            waitForPage(1, of = 2)
         }
     }
 

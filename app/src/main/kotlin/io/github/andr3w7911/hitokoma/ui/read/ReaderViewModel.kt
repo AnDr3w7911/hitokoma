@@ -66,8 +66,11 @@ class ReaderViewModel(
      */
     private var reached: Int? = null
 
+    /** True if [reached] was the last page when the user got to the end. It isn't if they only read on there after a jump. */
+    private var reachedEnd = false
+
     /** That's [reached], but the user may also have got to the end and turned back. */
-    private val furthest get() = listOfNotNull(reached, unsaved.takeIf { finished && reached == shown }).maxOrNull()
+    private val furthest get() = listOfNotNull(reached, unsaved.takeIf { finished && reachedEnd }).maxOrNull()
 
     /** The last page the user turned to, until Komga has it. */
     private var unsaved: Int? = null
@@ -209,7 +212,10 @@ class ReaderViewModel(
     private fun saveAgain() {
         newer = null
         leftAt = null
-        if (!isLooking) reached = shown
+        if (!isLooking) {
+            reached = shown
+            reachedEnd = finished
+        }
         unsaved?.let { save(it) }
     }
 
@@ -262,7 +268,7 @@ class ReaderViewModel(
         readAt(page, isNext = before == reached)
         val atEnd = index == book.pages.lastIndex
         if (atEnd || !finished) saveReached(page)
-        if (atEnd) finished = true
+        if (atEnd) onFinished(page)
     }
 
     /**
@@ -277,7 +283,12 @@ class ReaderViewModel(
         jump = jump?.copy(readOn = true)
         readAt(page, isNext = page == reached)
         saveReached(page)
+        onFinished(page)
+    }
+
+    private fun onFinished(lastPage: Int) {
         finished = true
+        reachedEnd = reached == lastPage
     }
 
     /**
@@ -303,6 +314,7 @@ class ReaderViewModel(
         if (!before.readOn || marked) return
         shown?.let { readAt(it, isNext = false) }
         finished = before.wasFinished
+        reachedEnd = finished && reached == shown
         // Komga marks a book as read when it gets the last page.
         (if (before.wasRead) lastPage else shown)?.let { saveReached(it) }
     }
