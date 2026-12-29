@@ -4,8 +4,10 @@ import android.app.Application
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -28,6 +30,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.withKeyDown
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -779,30 +782,85 @@ class NextBookTest : WholeAppTest() {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
-    fun `in manga, Page Up goes on and Page Down goes back, also at the end and from one of its buttons`() {
+    fun `in manga, Page Down goes on too, and Page Up goes back from the end or one of its buttons`() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         ActivityScenario.launch(MainActivity::class.java).use {
             openManga("Volume 1")
             waitForPage(1, of = 3)
             compose.onNodeWithContentDescription("Page 1").requestFocus()
-            press(Key.PageUp)
+            press(Key.PageDown)
             waitForPage(2, of = 3)
-            press(Key.PageUp)
-            waitForPage(3, of = 3)
-            press(Key.PageUp)
+            compose.onRoot().performKeyInput {
+                keyDown(Key.PageDown)
+                advanceEventTime(3_000)
+                keyUp(Key.PageDown)
+            }
             waitForEnd(of = "Volume 1")
             waitFor("Next in Manga")
-            press(Key.PageDown)
-            waitForPage(3, of = 3)
+            waitABit()
+            assertTrue("A key that's held down stops here", isShown("You’ve finished Volume 1"))
+            assertEquals("volume" to 3, sentProgress("volume").last())
             press(Key.PageUp)
-            waitForEnd(of = "Volume 1")
-            compose.onNodeWithText("Read").requestFocus()
-            press(Key.PageDown)
             waitForPage(3, of = 3)
             press(Key.DirectionLeft)
             waitForEnd(of = "Volume 1")
+            press(Key.DirectionRight)
+            waitForPage(3, of = 3)
+            press(Key.PageDown)
+            waitForEnd(of = "Volume 1")
+            compose.onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.PageDown) } }
+            waitABit()
+            assertTrue("With Ctrl it's for something else", isShown("You’ve finished Volume 1"))
+            compose.onNodeWithText("Read").requestFocus()
             press(Key.PageUp)
+            waitForPage(3, of = 3)
+            press(Key.DirectionRight)
+            waitForPage(2, of = 3)
+            repeat(2) { press(Key.PageDown) }
+            waitForEnd(of = "Volume 1")
+            press(Key.PageDown)
             waitForPage(1, of = 2)
+        }
+    }
+
+    @Test
+    fun `quick presses of Page Down stop at the end`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 1")
+            waitForPage(1, of = 3)
+            compose.onNodeWithContentDescription("Page 1").requestFocus()
+            press(Key.PageDown)
+            press(Key.PageDown)
+            waitForPage(3, of = 3)
+            waitFor("Next in Manga")
+            val view = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+            compose.runOnUiThread { // Faster than the screen is drawn, as when the app is busy for a moment.
+                repeat(3) {
+                    view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PAGE_DOWN))
+                    view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PAGE_DOWN))
+                }
+            }
+            waitForEnd(of = "Volume 1")
+            waitABit()
+            assertTrue(isShown("You’ve finished Volume 1"))
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `the arrow key still goes on after a swipe back from the end`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openManga("Volume 1")
+            waitForPage(1, of = 3)
+            compose.onNodeWithContentDescription("Page 1").requestFocus()
+            repeat(3) { press(Key.DirectionLeft) }
+            waitForEnd(of = "Volume 1")
+            turnBack()
+            waitForPage(3, of = 3)
+            press(Key.DirectionLeft)
+            waitForEnd(of = "Volume 1")
         }
     }
 
