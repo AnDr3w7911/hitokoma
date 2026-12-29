@@ -59,7 +59,12 @@ After changing `:data:local`, run it with a phone or emulator connected:
 
 The release build at the end is unsigned, so it needs no key. R8 shrinks it, which can break code that's looked up by
 name, such as from native code. CI doesn't run the app, so try a release build on an emulator after adding or updating a
-library.
+library. Android only installs a signed one. To sign it with your debug key, use `apksigner` from the SDK's
+`build-tools`:
+
+```
+apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --out build/release.apk app/build/outputs/apk/release/app-x86_64-release-unsigned.apk
+```
 
 CI also skips the test that compares panel detection with the prototype, because it needs the models and real comic
 pages. After changing how `:detection` finds panels or balloons, run it with folders from outside this repo:

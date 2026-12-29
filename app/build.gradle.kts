@@ -22,7 +22,8 @@ android {
     }
 
     // One APK for each processor type, because ONNX Runtime takes 26 to 45 MB for each. They share a version code.
-    // Not x86: only old emulators use it.
+    // Not x86: only old emulators use it. An app bundle for Google Play can't be built like this. It needs the splits
+    // turned off, and the same types in `ndk.abiFilters`.
     splits {
         abi {
             isEnable = true
