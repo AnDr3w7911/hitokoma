@@ -19,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -150,7 +151,7 @@ private fun ErrorMessage(text: String) {
     )
 }
 
-/** Starts hidden, and hides again when the user leaves the app. [show] and [hide] are what screen readers call the button. */
+/** Starts hidden, and is again when the user comes back. [show] and [hide] are what screen readers call the button. */
 @Composable
 private fun SecretField(
     value: String,
@@ -163,7 +164,8 @@ private fun SecretField(
     onGo: () -> Unit,
 ) {
     var shown by remember { mutableStateOf(false) }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shown = false }
+    // Not when the user leaves, so that the window stays secure until they're back.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { shown = false }
     if (shown) SecureWindow()
     OutlinedTextField(
         value = value,
@@ -171,7 +173,11 @@ private fun SecretField(
         label = { Text(label) },
         supportingText = { Text(help) },
         trailingIcon = {
-            IconButton({ shown = !shown }, enabled = enabled) {
+            // It also works while signing in, so it shouldn't get the field's disabled color.
+            IconButton(
+                onClick = { shown = !shown },
+                colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+            ) {
                 Icon(painterResource(if (shown) R.drawable.ic_eye_off else R.drawable.ic_eye), if (shown) hide else show)
             }
         },

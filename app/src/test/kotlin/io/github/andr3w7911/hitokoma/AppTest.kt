@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
 import androidx.compose.ui.test.captureToImage
@@ -292,6 +293,7 @@ class AppTest : WholeAppTest() {
             compose.waitForIdle()
             assertTrue(screen.isSecure())
             screen.moveToState(Lifecycle.State.CREATED)
+            compose.waitForIdle()
             assertTrue(screen.isSecure())
             screen.moveToState(Lifecycle.State.RESUMED)
             waitFor(hasContentDescription("Show password"))
@@ -300,7 +302,7 @@ class AppTest : WholeAppTest() {
     }
 
     @Test
-    fun `can't show or hide the password while signing in`() {
+    fun `can still hide the password while signing in`() {
         komga.readyToMakeKeys = CompletableDeferred()
         ActivityScenario.launch(MainActivity::class.java).use { screen ->
             waitFor("Connect to Komga")
@@ -310,7 +312,10 @@ class AppTest : WholeAppTest() {
             type("Password", FakeKomga.PASSWORD)
             tap("Connect")
             waitUntil { komga.askedForKey.isCompleted }
-            compose.onNodeWithContentDescription("Hide password").assertIsNotEnabled()
+            compose.onNodeWithContentDescription("Hide password").assertIsEnabled().performClick()
+            waitFor(hasContentDescription("Show password"))
+            assertFalse(screen.isSecure())
+            compose.onNodeWithContentDescription("Show password").performClick()
             komga.readyToMakeKeys.complete(Unit)
             waitForLibraries()
             assertFalse(screen.isSecure())
